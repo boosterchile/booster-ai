@@ -97,6 +97,7 @@ describe('integration: análisis de combustible (0094)', () => {
     return armarAnalisisCombustible({
       puntos: [],
       capacidadDeclaradaL: 560,
+      fuenteCombustibleCan: '83',
       cargas: [],
       desde: new Date(desdeIso),
       hasta: new Date(hastaIso),

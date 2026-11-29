@@ -10,6 +10,7 @@ import {
   analizarCombustibleFlota,
   armarAnalisisCombustible,
   balancesMesDe,
+  consumosNivelDe,
   desviacionesConfirmadasDe,
   filaASerie,
   inicioMesSantiago,
@@ -33,6 +34,7 @@ function armar(
   return armarAnalisisCombustible({
     puntos: s.points,
     capacidadDeclaradaL: 560,
+    fuenteCombustibleCan: '83',
     cargas: [],
     desde,
     hasta: ahora,
@@ -157,6 +159,7 @@ describe('armarAnalisisCombustible', () => {
     const analisis = armarAnalisisCombustible({
       puntos: [],
       capacidadDeclaradaL: null,
+      fuenteCombustibleCan: '83',
       cargas: [],
       desde: new Date('2026-10-30T12:00:00Z'),
       hasta: ahora,
@@ -166,6 +169,52 @@ describe('armarAnalisisCombustible', () => {
     expect(analisis.calibracion.origen).toBe('ninguna');
     expect(analisis.desviaciones).toEqual([]);
     expect(analisis.balance_detenciones.estado).toBe('descartada');
+  });
+});
+
+describe('consumo por nivel en el análisis (plan 3c)', () => {
+  function dias(s: SeriesBuilder, n: number): SeriesBuilder {
+    for (let d = 0; d < n; d++) {
+      s.drive(240, 70, 32).stop(30).drive(240, 70, 32);
+      s.refuel(560, { stopMin: 20 });
+    }
+    return s.drive(240, 70, 32);
+  }
+
+  it('con capacidad: litros, km y L/100 km de las bajadas, y el motor de los mismos tramos', () => {
+    const analisis = armar(dias(camion(), 3));
+    const c = analisis.consumo_nivel;
+    expect(c).not.toBeNull();
+    expect(c?.cargas).toBe(3);
+    expect(c?.tramos).toBeGreaterThanOrEqual(3);
+    expect(c?.km ?? 0).toBeGreaterThan(1000);
+    // El L/100 km por nivel calza con el del motor sobre los mismos tramos.
+    const porMotor = (100 * (c?.motor_l ?? 0)) / (c?.km ?? 1);
+    expect((c?.litros_por_100_km ?? 0) / porMotor).toBeGreaterThan(0.9);
+    expect((c?.litros_por_100_km ?? 0) / porMotor).toBeLessThan(1.1);
+    expect((c?.litros ?? 0) / (c?.motor_l ?? 1)).toBeGreaterThan(0.9);
+    expect((c?.litros ?? 0) / (c?.motor_l ?? 1)).toBeLessThan(1.1);
+    expect(analisisCombustibleSchema.safeParse(analisis).success).toBe(true);
+  });
+
+  it('sin contador del motor igual hay consumo por nivel, con motor_l en null', () => {
+    const c = armar(dias(camion({ motor: false }), 3)).consumo_nivel;
+    expect(c?.motor_l).toBeNull();
+    expect(c?.litros ?? 0).toBeGreaterThan(400);
+    expect(c?.litros_por_100_km ?? 0).toBeGreaterThan(40);
+  });
+
+  it('sin capacidad ni calibración no hay litros que publicar', () => {
+    const s = dias(camion({ motor: false }), 3);
+    expect(armar(s, { capacidadDeclaradaL: null }).consumo_nivel).toBeNull();
+  });
+
+  it('sin bajadas sostenidas no hay consumo por nivel', () => {
+    expect(armar(camion().drive(60, 60, 20)).consumo_nivel).toBeNull();
+  });
+
+  it('la versión del método es la 2', () => {
+    expect(VERSION_METODO_COMBUSTIBLE).toBe(2);
   });
 });
 
@@ -224,9 +273,9 @@ describe('filaASerie', () => {
 describe('analizarCombustibleFlota', () => {
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const vehiculos = [
-    { id: 'v-1', empresaId: 'e-1', capacidadEstanqueL: 560 },
-    { id: 'v-2', empresaId: 'e-1', capacidadEstanqueL: null },
-    { id: 'v-3', empresaId: 'e-2', capacidadEstanqueL: 760 },
+    { id: 'v-1', empresaId: 'e-1', capacidadEstanqueL: 560, fuenteCombustibleCan: '83' },
+    { id: 'v-2', empresaId: 'e-1', capacidadEstanqueL: null, fuenteCombustibleCan: '83' },
+    { id: 'v-3', empresaId: 'e-2', capacidadEstanqueL: 760, fuenteCombustibleCan: '89' },
   ];
 
   it('analiza camión por camión y un camión que falla no corta a los demás', async () => {
@@ -272,6 +321,7 @@ describe('analizarCombustibleFlota', () => {
     );
     expect(guardar.mock.calls[0]?.[0].analisis.calibracion.capacidad_declarada_l).toBe(760);
     expect(guardar.mock.calls[0]?.[0].empresaId).toBe('e-2');
+    expect(guardar.mock.calls[0]?.[0].analisis.fuente_combustible_can).toBe('89');
   });
 });
 
@@ -281,6 +331,7 @@ describe('desviacionesConfirmadasDe', () => {
     return armarAnalisisCombustible({
       puntos: [],
       capacidadDeclaradaL: 560,
+      fuenteCombustibleCan: '83',
       cargas: [],
       desde: new Date('2026-10-30T12:00:00Z'),
       hasta: ahora,
@@ -405,6 +456,7 @@ describe('balancesMesDe', () => {
       ...armarAnalisisCombustible({
         puntos: [],
         capacidadDeclaradaL: 560,
+        fuenteCombustibleCan: '83',
         cargas: [],
         desde: new Date('2026-10-30T12:00:00Z'),
         hasta: ahora,
@@ -465,5 +517,50 @@ describe('balancesMesDe', () => {
       ]),
     );
     expect(r).toEqual({ balances: [], sinCargas: [] });
+  });
+});
+
+describe('consumosNivelDe (plan 3c)', () => {
+  function con(fuente: string, consumo: AnalisisCombustible['consumo_nivel']): AnalisisCombustible {
+    const ahora = new Date('2026-11-29T12:00:00Z');
+    return {
+      ...armarAnalisisCombustible({
+        puntos: [],
+        capacidadDeclaradaL: 560,
+        fuenteCombustibleCan: fuente,
+        cargas: [],
+        desde: new Date('2026-10-30T12:00:00Z'),
+        hasta: ahora,
+        ahora,
+      }),
+      consumo_nivel: consumo,
+    };
+  }
+  const consumo = {
+    tramos: 9,
+    cargas: 8,
+    km: 3000,
+    litros: 1290,
+    litros_por_100_km: 43,
+    motor_l: null,
+  };
+
+  it('solo los camiones con sensor de nivel (89 u 84) y con consumo calculado', () => {
+    const r = consumosNivelDe(
+      new Map([
+        ['nivel-89', con('89', consumo)],
+        ['nivel-84', con('84', consumo)],
+        ['contador', con('83', consumo)],
+        ['sin-consumo', con('89', null)],
+      ]),
+    );
+    expect(r).toEqual([
+      { vehiculoId: 'nivel-89', km: 3000, litros: 1290, litrosPor100Km: 43 },
+      { vehiculoId: 'nivel-84', km: 3000, litros: 1290, litrosPor100Km: 43 },
+    ]);
+  });
+
+  it('el análisis guarda la fuente con que se calculó', () => {
+    expect(con('89', null).fuente_combustible_can).toBe('89');
   });
 });

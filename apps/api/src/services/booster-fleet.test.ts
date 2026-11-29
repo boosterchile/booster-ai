@@ -11,6 +11,7 @@ function analisisConConfirmada(): AnalisisCombustible {
     desde: '2026-10-30T12:00:00.000Z',
     hasta: '2026-11-29T12:00:00.000Z',
     puntos: 40_000,
+    fuente_combustible_can: '83',
     calibracion: {
       litros_por_punto: 5.6,
       origen: 'camion',
@@ -47,6 +48,7 @@ function analisisConConfirmada(): AnalisisCombustible {
       estado: 'descartada',
     },
     balance_mes: null,
+    consumo_nivel: null,
     cargas: [],
   };
 }

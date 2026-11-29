@@ -35,11 +35,12 @@ export class SeriesBuilder {
     return this.tMs;
   }
 
-  drive(minutes: number, kmh = 60, litersPerHour = 30): this {
+  /** `noise(i)` are extra points the sensor reads at minute `i` of the leg. */
+  drive(minutes: number, kmh = 60, litersPerHour = 30, noise?: (i: number) => number): this {
     for (let i = 0; i < minutes; i++) {
       this.lng += (kmh / 60) * DEG_PER_KM;
       this.burn(litersPerHour / 60);
-      this.push(kmh);
+      this.push(kmh, noise?.(i) ?? 0);
     }
     return this;
   }

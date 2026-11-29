@@ -599,7 +599,7 @@ describe('listarTrayectosTeltonika', () => {
       patente: 'JLKT54',
       litrosIniciales: 100,
       litrosFinales: 80,
-      litrosConsumidos: 20,
+      litrosConsumidos: null,
       fuenteCombustible: 'nivel_litros',
     });
   });
@@ -648,7 +648,7 @@ describe('listarTrayectosTeltonika', () => {
       patente: 'JLKT54',
       litrosIniciales: 160,
       litrosFinales: 120,
-      litrosConsumidos: 40,
+      litrosConsumidos: null,
       nivelPctInicial: 80,
       nivelPctFinal: 60,
       fuenteCombustible: 'nivel_litros',

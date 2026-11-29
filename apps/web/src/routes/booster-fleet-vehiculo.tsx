@@ -231,30 +231,64 @@ function Contenido({
               id="semana-combustible"
               className="flex items-center gap-2 px-4 py-3 font-semibold text-neutral-900"
             >
-              <Fuel className="h-4 w-4" aria-hidden /> Combustible de la semana
+              <Fuel className="h-4 w-4" aria-hidden />{' '}
+              {vehiculo.consumo_nivel ? 'Combustible entre cargas' : 'Combustible de la semana'}
             </h2>
-            <dl>
-              <Dato
-                nombre="Litros"
-                valor={vehiculo.litros != null ? `${formatoNumero(vehiculo.litros)} L` : '—'}
-              />
-              <Dato
-                nombre="Kilómetros con lectura"
-                valor={vehiculo.km != null ? `${formatoNumero(vehiculo.km)} km` : '—'}
-              />
-              <Dato
-                nombre="Consumo"
-                valor={
-                  vehiculo.litros_por_100_km != null
-                    ? `${formatoNumero(vehiculo.litros_por_100_km)} L/100 km`
-                    : 'Sin lectura confiable'
-                }
-              />
-              <Dato
-                nombre="Mediana de la flota"
-                valor={mediana != null ? `${formatoNumero(mediana)} L/100 km` : 'Sin comparación'}
-              />
-            </dl>
+            {vehiculo.consumo_nivel ? (
+              <>
+                <p className="border-neutral-200 border-t px-4 py-3 text-neutral-700 text-sm">
+                  Con sensor de nivel, el consumo se mide entre cargas: son las bajadas del estanque
+                  en marcha de los últimos {vehiculo.consumo_nivel.dias} días.
+                </p>
+                <dl>
+                  <Dato
+                    nombre="Litros"
+                    valor={`${formatoNumero(vehiculo.consumo_nivel.litros)} L`}
+                  />
+                  <Dato
+                    nombre="Kilómetros con lectura"
+                    valor={`${formatoNumero(vehiculo.consumo_nivel.km)} km`}
+                  />
+                  <Dato
+                    nombre="Consumo"
+                    valor={
+                      vehiculo.consumo_nivel.litros_por_100_km != null
+                        ? `${formatoNumero(vehiculo.consumo_nivel.litros_por_100_km)} L/100 km`
+                        : 'Sin lectura confiable'
+                    }
+                  />
+                  <Dato
+                    nombre="Mediana de la flota"
+                    valor={
+                      mediana != null ? `${formatoNumero(mediana)} L/100 km` : 'Sin comparación'
+                    }
+                  />
+                </dl>
+              </>
+            ) : (
+              <dl>
+                <Dato
+                  nombre="Litros"
+                  valor={vehiculo.litros != null ? `${formatoNumero(vehiculo.litros)} L` : '—'}
+                />
+                <Dato
+                  nombre="Kilómetros con lectura"
+                  valor={vehiculo.km != null ? `${formatoNumero(vehiculo.km)} km` : '—'}
+                />
+                <Dato
+                  nombre="Consumo"
+                  valor={
+                    vehiculo.litros_por_100_km != null
+                      ? `${formatoNumero(vehiculo.litros_por_100_km)} L/100 km`
+                      : 'Sin lectura confiable'
+                  }
+                />
+                <Dato
+                  nombre="Mediana de la flota"
+                  valor={mediana != null ? `${formatoNumero(mediana)} L/100 km` : 'Sin comparación'}
+                />
+              </dl>
+            )}
             <p className="border-neutral-200 border-t px-4 py-3 text-neutral-600 text-xs leading-relaxed">
               Booster muestra qué pasó, cuándo y dónde; no a quién apuntar. Una desviación puede ser
               una falla del sensor, y un consumo alto puede venir de la vía: congestión, desvíos,

@@ -16,6 +16,7 @@ import { mantencionesVehiculo, vehicles } from '../db/schema.js';
 import { getBusinessHistogram } from '../observability/business-metrics.js';
 import {
   balancesMesDe,
+  consumosNivelDe,
   desviacionesConfirmadasDe,
   leerAnalisisDeEmpresa,
 } from './analisis-combustible.js';
@@ -153,6 +154,7 @@ export async function armarPanelBoosterFleet(opts: {
       fuenteCombustible: trayecto.fuenteCombustible,
     })),
     desviacionesConfirmadas: desviacionesConfirmadasDe(analisis),
+    consumosNivel: consumosNivelDe(analisis),
     balancesMes: balanceMes.balances,
     vehiculosSinCargasMes: balanceMes.sinCargas,
     mantenciones,

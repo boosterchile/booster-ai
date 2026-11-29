@@ -408,6 +408,27 @@ describe('BoosterFleetVehiculoRoute', () => {
     expect(screen.queryByRole('region', { name: 'Balance del mes' })).not.toBeInTheDocument();
   });
 
+  it('con sensor de nivel muestra el consumo entre cargas de 30 días, no el de la semana', async () => {
+    const datos = panel();
+    const fila = datos.combustible.vehiculos[0];
+    if (fila) {
+      fila.litros = null;
+      fila.km = null;
+      fila.litros_por_100_km = 43;
+      fila.consumo_nivel = { km: 3000, litros: 1290, litros_por_100_km: 43, dias: 30 };
+    }
+    entrar(datos);
+    const bloque = within(await screen.findByRole('region', { name: 'Combustible entre cargas' }));
+    expect(bloque.getByText('1.290,0 L')).toBeInTheDocument();
+    expect(bloque.getByText('3.000,0 km')).toBeInTheDocument();
+    expect(bloque.getByText('43,0 L/100 km')).toBeInTheDocument();
+    expect(bloque.getByText(/últimos 30 días/)).toBeInTheDocument();
+    expect(bloque.getByText(/se mide entre cargas/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole('region', { name: 'Combustible de la semana' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('la semana ubica cada trayecto en su día y marca el de la desviación', async () => {
     entrar();
     expect(await screen.findByRole('heading', { name: 'La semana de AAAA11' })).toBeInTheDocument();

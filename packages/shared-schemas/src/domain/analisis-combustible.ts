@@ -9,7 +9,7 @@ import { z } from 'zod';
  */
 
 /** Sube cuando cambia el método: un análisis de otra versión se trata como ausente. */
-export const VERSION_METODO_COMBUSTIBLE = 1;
+export const VERSION_METODO_COMBUSTIBLE = 2;
 
 /** Días de telemetría que mira el análisis. */
 export const DIAS_ANALISIS_COMBUSTIBLE = 30;
@@ -49,6 +49,8 @@ export const analisisCombustibleSchema = z.object({
   desde: z.string(),
   hasta: z.string(),
   puntos: z.number().int().min(0),
+  /** La fuente CAN del camión cuando se calculó (`83`, `89`, `84` o `sin_sensor`). */
+  fuente_combustible_can: z.string(),
   calibracion: z.object({
     litros_por_punto: z.number().nullable(),
     origen: z.enum(['camion', 'declarada', 'ninguna']),
@@ -80,6 +82,22 @@ export const analisisCombustibleSchema = z.object({
       faltante_l: z.number(),
       tolerancia_l: z.number(),
       supera: z.boolean(),
+    })
+    .nullable(),
+  /**
+   * Consumo según el sensor de nivel: bajadas sostenidas del nivel en marcha
+   * (plan 3c). `litros` y `km` son de esas bajadas; las horas después de cada
+   * carga no cuentan. `motor_l` son los litros del contador en los mismos
+   * tramos, si el camión lo tiene. Null sin litros por punto o sin bajadas.
+   */
+  consumo_nivel: z
+    .object({
+      tramos: z.number().int().min(1),
+      cargas: z.number().int().min(0),
+      km: z.number(),
+      litros: z.number(),
+      litros_por_100_km: z.number().nullable(),
+      motor_l: z.number().nullable(),
     })
     .nullable(),
   cargas: z.array(

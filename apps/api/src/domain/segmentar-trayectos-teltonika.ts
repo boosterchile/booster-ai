@@ -177,6 +177,14 @@ export const NOTA_SIN_LECTURA =
 export const NOTA_COBERTURA_PARCIAL =
   'El camión no informó combustible durante todo el trayecto. No calculamos km/L.';
 export const NOTA_FALTA_CAPACIDAD = 'Falta la capacidad del estanque.';
+/**
+ * Con un sensor de nivel (89 u 84) el consumo no se calcula por trayecto:
+ * sumado así sale inflado (+12 % a +42 % contra el contador del mismo camión),
+ * porque solo cuentan los trayectos donde el nivel bajó. Se mide entre cargas,
+ * en el análisis de combustible (`.specs/desviacion-combustible-confiable`, 3c).
+ */
+export const NOTA_NIVEL_ENTRE_CARGAS =
+  'Con sensor de nivel, el consumo se mide entre cargas, no por trayecto.';
 export const NOTA_IO84_INUSABLE =
   'El IO 84 no trae un porcentaje de estanque usable. No calculamos litros.';
 export const NOTA_IO83_INUSABLE = 'El IO 83 no trae un consumo usable. No calculamos litros.';
@@ -1050,11 +1058,13 @@ function combustibleSegunFuente(
   const base = baseCombustible(distanciaKm, null, null);
 
   if (fuente === '89') {
-    return combustibleDesdeNivelPct(
-      puntos,
-      lecturasDe(puntos, nivelPctDe),
-      capacidadEstanqueL,
-      NOTA_IO89_INUSABLE,
+    return sinConsumoPorTrayecto(
+      combustibleDesdeNivelPct(
+        puntos,
+        lecturasDe(puntos, nivelPctDe),
+        capacidadEstanqueL,
+        NOTA_IO89_INUSABLE,
+      ),
     );
   }
 
@@ -1080,12 +1090,34 @@ function combustibleSegunFuente(
     };
   }
 
-  return combustibleDesdeNivelPct(
-    puntos,
-    lecturasDe(puntos, porcentajeDeIo84),
-    capacidadEstanqueL,
-    NOTA_IO84_INUSABLE,
+  return sinConsumoPorTrayecto(
+    combustibleDesdeNivelPct(
+      puntos,
+      lecturasDe(puntos, porcentajeDeIo84),
+      capacidadEstanqueL,
+      NOTA_IO84_INUSABLE,
+    ),
   );
+}
+
+/**
+ * Con un sensor de nivel provisionado el trayecto conserva el nivel inicial y
+ * final, pero no publica litros ni km/L (`NOTA_NIVEL_ENTRE_CARGAS`). Si el
+ * trayecto no llegó a tener litros (falta la capacidad o el IO no es usable),
+ * la nota que lo explica se mantiene.
+ */
+function sinConsumoPorTrayecto(combustible: CombustibleTrayecto): CombustibleTrayecto {
+  if (combustible.litrosIniciales == null || combustible.litrosFinales == null) {
+    return combustible;
+  }
+  return {
+    ...combustible,
+    litrosConsumidos: null,
+    kmCubiertos: null,
+    kmPorLitro: null,
+    litrosPor100Km: null,
+    notaCombustible: NOTA_NIVEL_ENTRE_CARGAS,
+  };
 }
 
 /**
