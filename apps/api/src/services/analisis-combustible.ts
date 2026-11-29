@@ -3,12 +3,14 @@ import {
   type DeviationStatus,
   type FuelPoint,
   analyzeFuel,
+  levelConsumption,
   reconcilePeriod,
   reconcileRefuels,
 } from '@booster-ai/fuel-deviation';
 import {
   type AnalisisCombustible,
   type BalanceMesEntrada,
+  type ConsumoNivelEntrada,
   DIAS_ANALISIS_COMBUSTIBLE,
   type DesviacionConfirmadaEntrada,
   type EstadoDesviacion,
@@ -185,6 +187,8 @@ function redondear1(v: number): number {
 export function armarAnalisisCombustible(opts: {
   puntos: readonly FuelPoint[];
   capacidadDeclaradaL: number | null;
+  /** La fuente CAN provisionada del camión; null se guarda como `sin_sensor`. */
+  fuenteCombustibleCan: string | null;
   cargas: readonly CargaParaAnalisis[];
   desde: Date;
   hasta: Date;
@@ -229,6 +233,21 @@ export function armarAnalisisCombustible(opts: {
         })
       : null;
 
+  // Consumo por nivel: bajadas sostenidas en marcha (plan 3c).
+  const nivel = lpp != null ? levelConsumption(opts.puntos) : null;
+  const consumoNivel =
+    nivel && lpp != null && nivel.legs.length > 0
+      ? {
+          tramos: nivel.legs.length,
+          cargas: nivel.refuels,
+          km: redondear1(nivel.km),
+          litros: redondear1(nivel.dropPts * lpp),
+          litros_por_100_km:
+            nivel.km > 0 ? redondear1((100 * nivel.dropPts * lpp) / nivel.km) : null,
+          motor_l: nivel.engineL != null ? redondear1(nivel.engineL) : null,
+        }
+      : null;
+
   const b = analisis.stopBalance;
   return {
     version_metodo: VERSION_METODO_COMBUSTIBLE,
@@ -236,6 +255,7 @@ export function armarAnalisisCombustible(opts: {
     desde: opts.desde.toISOString(),
     hasta: opts.hasta.toISOString(),
     puntos: opts.puntos.length,
+    fuente_combustible_can: opts.fuenteCombustibleCan ?? 'sin_sensor',
     calibracion: {
       litros_por_punto: lpp != null ? Math.round(lpp * 100) / 100 : null,
       origen: ORIGEN[cal.source],
@@ -281,6 +301,7 @@ export function armarAnalisisCombustible(opts: {
           supera: periodo.exceeds,
         }
       : null,
+    consumo_nivel: consumoNivel,
     cargas: opts.cargas.map((c, i) => {
       const r = conciliadas[i];
       return {
@@ -299,6 +320,7 @@ export interface VehiculoParaAnalisis {
   id: string;
   empresaId: string;
   capacidadEstanqueL: number | null;
+  fuenteCombustibleCan: string | null;
 }
 
 export interface DepsAnalisisFlota {
@@ -338,6 +360,7 @@ export async function analizarCombustibleFlota(opts: {
       const analisis = armarAnalisisCombustible({
         puntos,
         capacidadDeclaradaL: vehiculo.capacidadEstanqueL,
+        fuenteCombustibleCan: vehiculo.fuenteCombustibleCan,
         cargas,
         desde,
         hasta,
@@ -371,6 +394,7 @@ export function depsAnalisisDb(db: Db): DepsAnalisisFlota {
           id: vehicles.id,
           empresaId: vehicles.empresaId,
           capacidadEstanqueL: vehicles.capacidadEstanqueL,
+          fuenteCombustibleCan: vehicles.fuenteCombustibleCan,
         })
         .from(vehicles)
         .where(
@@ -384,6 +408,7 @@ export function depsAnalisisDb(db: Db): DepsAnalisisFlota {
         id: f.id,
         empresaId: f.empresaId,
         capacidadEstanqueL: f.capacidadEstanqueL != null ? Number(f.capacidadEstanqueL) : null,
+        fuenteCombustibleCan: f.fuenteCombustibleCan,
       }));
     },
     leerSerie: (vehiculoId, desde, hasta) => leerSerieCombustible(db, vehiculoId, desde, hasta),
@@ -593,4 +618,31 @@ export function balancesMesDe(analisisPorVehiculo: ReadonlyMap<string, AnalisisC
     }
   }
   return { balances, sinCargas };
+}
+
+/** Fuentes CAN que son un sensor de nivel: el consumo no sale de los trayectos. */
+const FUENTES_DE_NIVEL = new Set(['89', '84']);
+
+/**
+ * El consumo por nivel para Booster Fleet (plan 3c): solo de los camiones cuya
+ * fuente es un sensor de nivel y que ya tienen bajadas medidas. Los camiones
+ * con contador del motor siguen con el consumo de sus trayectos.
+ */
+export function consumosNivelDe(
+  analisisPorVehiculo: ReadonlyMap<string, AnalisisCombustible>,
+): ConsumoNivelEntrada[] {
+  const lista: ConsumoNivelEntrada[] = [];
+  for (const [vehiculoId, analisis] of analisisPorVehiculo) {
+    const consumo = analisis.consumo_nivel;
+    if (!consumo || !FUENTES_DE_NIVEL.has(analisis.fuente_combustible_can)) {
+      continue;
+    }
+    lista.push({
+      vehiculoId,
+      km: consumo.km,
+      litros: consumo.litros,
+      litrosPor100Km: consumo.litros_por_100_km,
+    });
+  }
+  return lista;
 }

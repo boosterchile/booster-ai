@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   type BalanceMesEntrada,
+  type ConsumoNivelEntrada,
   type DesviacionConfirmadaEntrada,
   type EntradaPanelBoosterFleet,
   type MantencionEntrada,
@@ -654,6 +655,73 @@ describe('balance del mes en el panel', () => {
     const fila = panel.combustible.vehiculos[0];
     expect(fila && 'balance_mes' in fila).toBe(false);
     expect(fila && 'registrar_cargas' in fila).toBe(false);
+  });
+});
+
+describe('consumo por nivel en el panel (plan 3c)', () => {
+  const B = '22222222-2222-4222-8222-222222222222';
+  const porNivel: ConsumoNivelEntrada = {
+    vehiculoId: A,
+    km: 3000,
+    litros: 1290,
+    litrosPor100Km: 43,
+  };
+
+  it('el camión con sensor de nivel muestra el consumo del análisis, no la suma de trayectos', () => {
+    const panel = componerPanelBoosterFleet(
+      entrada({
+        vehiculos: [vehiculo(A, 'NIVE11'), vehiculo(B, 'CONT22')],
+        // Los trayectos del camión con nivel no traen litros (plan 3c).
+        trayectos: [
+          trayecto(A, { litrosConsumidos: null, kmCubiertos: null, kmPorLitro: null }),
+          trayecto(B),
+        ],
+        consumosNivel: [porNivel],
+      }),
+    );
+    const nivel = panel.combustible.vehiculos.find((v) => v.vehiculo_id === A);
+    expect(nivel).toMatchObject({
+      litros: null,
+      km: null,
+      litros_por_100_km: 43,
+      consumo_nivel: { km: 3000, litros: 1290, litros_por_100_km: 43, dias: 30 },
+    });
+    expect(nivel?.senal).toBe('en_orden');
+    // Los totales de la flota (7 días) son solo de los camiones con contador.
+    expect(panel.combustible.litros).toBe(30);
+    expect(panel.combustible.km).toBe(100);
+    expect(panelBoosterFleetSchema.safeParse(panel).success).toBe(true);
+  });
+
+  it('el consumo por nivel entra a la comparación contra la mediana de la flota', () => {
+    const C = '33333333-3333-4333-8333-333333333333';
+    const panel = componerPanelBoosterFleet(
+      entrada({
+        vehiculos: [vehiculo(A, 'NIVE11'), vehiculo(B, 'CONT22'), vehiculo(C, 'CONT33')],
+        trayectos: [
+          trayecto(A, { litrosConsumidos: null, kmCubiertos: null, kmPorLitro: null }),
+          trayecto(B),
+          trayecto(C),
+        ],
+        consumosNivel: [{ ...porNivel, litrosPor100Km: 60, litros: 1800 }],
+      }),
+    );
+    // B y C: 30 L/100 km. El de nivel, 60: sobre 1,25 × la mediana.
+    expect(panel.combustible.vehiculos.find((v) => v.vehiculo_id === A)?.senal).toBe(
+      'consumo_alto',
+    );
+  });
+
+  it('con sensor de nivel y todavía sin análisis no inventa consumo', () => {
+    const panel = componerPanelBoosterFleet(
+      entrada({
+        vehiculos: [vehiculo(A, 'NIVE11')],
+        trayectos: [trayecto(A, { litrosConsumidos: null, kmCubiertos: null, kmPorLitro: null })],
+      }),
+    );
+    const fila = panel.combustible.vehiculos[0];
+    expect(fila).toMatchObject({ litros: null, km: null, litros_por_100_km: null });
+    expect(fila && 'consumo_nivel' in fila).toBe(false);
   });
 });
 

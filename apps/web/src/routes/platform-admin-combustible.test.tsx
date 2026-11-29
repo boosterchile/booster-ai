@@ -35,6 +35,7 @@ function analisis(extra: Partial<AnalisisCombustible> = {}): AnalisisCombustible
     desde: '2026-10-30T17:19:17.000Z',
     hasta: '2026-11-29T17:19:17.000Z',
     puntos: 127958,
+    fuente_combustible_can: '83',
     calibracion: {
       litros_por_punto: 5.28,
       origen: 'camion',
@@ -85,6 +86,14 @@ function analisis(extra: Partial<AnalisisCombustible> = {}): AnalisisCombustible
       estado: 'descartada',
     },
     balance_mes: null,
+    consumo_nivel: {
+      tramos: 17,
+      cargas: 18,
+      km: 8596,
+      litros: 3926,
+      litros_por_100_km: 45.7,
+      motor_l: 3646,
+    },
     cargas: [],
     ...extra,
   };
@@ -137,6 +146,51 @@ describe('PlatformAdminCombustibleRoute', () => {
     expect(detalle.getByText('Sin confirmar: hay una carga cerca')).toBeInTheDocument();
     expect(detalle.getByText(/158 detenciones/)).toBeInTheDocument();
     expect(detalle.getByText(/139,9 L/)).toBeInTheDocument();
+  });
+
+  it('el detalle compara el consumo por nivel con el del contador en los mismos tramos', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({ vehiculos: [fila()] });
+    const user = userEvent.setup();
+    wrap(<PlatformAdminCombustibleRoute />);
+    await user.click(await screen.findByRole('button', { name: 'Ver el detalle de KFKW23' }));
+    const detalle = within(screen.getByTestId('detalle-KFKW23'));
+    expect(
+      detalle.getByText(
+        'Por nivel: 3.926,0 L en 8.596 km, 45,7 L/100 km (17 tramos entre 18 cargas). Contador en los mismos tramos: 3.646,0 L; el nivel da +8 %.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('sin contador, el consumo por nivel se muestra sin comparación; sin consumo, lo dice', async () => {
+    const sinContador = analisis();
+    sinContador.consumo_nivel = {
+      tramos: 4,
+      cargas: 4,
+      km: 2964,
+      litros: 1771,
+      litros_por_100_km: 59.7,
+      motor_l: null,
+    };
+    vi.spyOn(api, 'get').mockResolvedValue({
+      vehiculos: [
+        fila({ patente: 'AAAA11', vehiculo_id: 'a', analisis: sinContador }),
+        fila({ patente: 'BBBB22', vehiculo_id: 'b', analisis: analisis({ consumo_nivel: null }) }),
+      ],
+    });
+    const user = userEvent.setup();
+    wrap(<PlatformAdminCombustibleRoute />);
+    await user.click(await screen.findByRole('button', { name: 'Ver el detalle de AAAA11' }));
+    expect(
+      within(screen.getByTestId('detalle-AAAA11')).getByText(
+        'Por nivel: 1.771,0 L en 2.964 km, 59,7 L/100 km (4 tramos entre 4 cargas). Sin contador del motor para comparar.',
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Ver el detalle de BBBB22' }));
+    expect(
+      within(screen.getByTestId('detalle-BBBB22')).getByText(
+        'Sin bajadas del nivel que medir todavía.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('marca la capacidad a revisar, las cargas que no calzan y las incompletas', async () => {

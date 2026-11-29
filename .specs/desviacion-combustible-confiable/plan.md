@@ -37,13 +37,64 @@ La 3a está en producción desde el 2026-11-29 (`61fd7d23`, run 46284377929); el
 2. Probado en la app local: ficha con balance, ficha sin cargas, y la vista del panel de Booster.
 3. `pnpm run ci` en verde.
 
-## Entrega 3c — encender el 89
+## Entrega 3c — consumo por nivel, y recién después el 89
 
-Con 3a y 3b en producción y el trabajo corriendo: JLKT54 → `89`; JWTH77 → `89` después de revisar su sensor (46 «cargas» en 30 días) y cargar su capacidad.
+La 3b está en producción desde el 2026-11-29 (`701148b3`, run 46290719047).
 
-## Criterios de éxito (3a)
+### Por qué no se encendió el 89 (hallazgo del 2026-11-29, contradice D2 tal como estaba)
 
-1. Tests por regla, con rojo exhibido: lectura de la serie (mapeo de IO, tope), análisis (balance del mes solo con contador y cargas, cargas conciliadas), trabajo (un camión que falla no corta a los demás), Booster Fleet (solo confirmadas; los avisos viejos no llegan al cliente) y el endpoint del panel (solo personal de Booster).
-2. Integración contra Postgres: la lectura al minuto y la tabla de análisis (upsert, versión).
-3. Corrido en local sobre los datos exportados de los seis camiones: el resultado coincide con la prueba retrospectiva de la entrega 1 (0 al cliente en los seis; KFKW23 13 ciclos, 3 sin confirmar y 6 descartadas).
+D2 decía que los camiones solo con IO 89 mostrarían litros por trayecto y km/L. Con el código real, sobre 30 días de los tres camiones que tienen las dos fuentes, el consumo calculado desde el nivel sale inflado frente al contador del motor (la referencia):
+
+| Camión | Contador (83) | Nivel (89), cálculo por trayecto | Diferencia |
+|---|---|---|---|
+| KFKW23 | 41,6 L/100 km | 59,1 L/100 km | +42 % |
+| LFGR63 | 40,3 L/100 km | 49,5 L/100 km | +23 % |
+| KZXB64 | 34,2 L/100 km | 38,2 L/100 km | +12 % |
+
+JLKT54 con `89` y 760 L mostraría 85,9 L/100 km. Causa: el cálculo por trayecto solo suma los trayectos donde el nivel bajó y descarta aquellos donde subió o no se movió; el sensor oscila en los dos sentidos, así que se queda con las oscilaciones hacia abajo. El PO decidió (2026-11-29) arreglar el cálculo antes de encender el 89.
+
+Además, JWTH77: de sus 46 «cargas» en 30 días, 19 son reales (el nivel sube y se queda; 11 en la misma estación, hasta ~100 %) y 27 son subidas de 8 a 20 puntos con el camión detenido que vuelven en menos de una hora.
+
+### El cálculo nuevo: bajadas sostenidas del nivel en marcha
+
+`levelConsumption` en `packages/fuel-deviation`:
+
+1. **Serie en marcha.** Mediana del nivel por tramos de 30 min, solo con lecturas a ≥ 20 km/h (≥ 3 lecturas por tramo). Detenido, el nivel de algunos camiones sube solo; en marcha no.
+2. **Bajadas sostenidas.** Sobre esa serie, pivotes con histéresis de 8 puntos: una subida de ≥ 8 puntos es una carga y una bajada de ≥ 8 puntos cierra la carga. Las oscilaciones menores se cancelan dentro de cada tramo entre pivotes.
+3. **Máximo asentado.** El máximo después de una carga es la mediana de los 5 tramos que parten en el máximo (≈ 2,5 h), nunca menos que la lectura que confirma la bajada: después de una carga parcial el sensor marca alto durante horas.
+4. **Consumo.** Litros = Σ puntos de las bajadas × L/pt. Kilómetros = los recorridos dentro de esas mismas bajadas. L/100 km = litros / km. Lo que pasa durante una subida (la carga, y cualquier hueco de datos que la contenga) no entra ni en litros ni en km.
+
+### Validación con el código real (30 días de prod, solo lectura)
+
+Consumo por nivel contra el contador del motor, medidos sobre los mismos tramos:
+
+| Camión | Con la capacidad declarada | Con los litros por punto del camión | L/100 km por nivel |
+|---|---|---|---|
+| KFKW23 | +8 % (560 L) | +1 % (5,28 L/pt) | 43,0 |
+| LFGR63 | 0 % (560 L) | +3 % (5,72 L/pt) | 43,7 |
+| KZXB64 | +2 % (500 L) | +2 % (5,01 L/pt) | 35,7 |
+
+Criterio 2 cumplido (±10 %). Es estable al mover los parámetros: con 5 a 9 tramos de asentamiento y 8 a 10 puntos de histéresis sigue dentro de ±10 %; con 6 puntos de histéresis KFKW23 se va a +19 %, por eso el umbral es 8.
+
+Los dos camiones sin contador no se pueden validar así:
+
+- **JLKT54** (760 L declarados): 59,7 L/100 km en 2.964 km, 4 tramos. Es 30 a 60 % más que los otros. La única boleta que tenemos (28-oct, 100 L → +18 puntos asentados) da ~5,6 L por punto, no 7,6; con eso serían ~44 L/100 km. Una sola carga parcial no alcanza para afirmarlo.
+- **JWTH77** (sin capacidad cargada; suponiendo 560 L): 32,5 L/100 km en 12.962 km, 20 tramos.
+
+Para un camión sin contador, los litros por punto solo se pueden medir con cargas registradas (litros de la boleta contra la subida asentada del nivel). Queda propuesto como paso siguiente: calibrar con las cargas registradas cuando no hay contador.
+
+### Dónde se usa
+
+- El análisis guardado (`analisis_combustible.resultado`) agrega `consumo_nivel`: `km`, `litros`, `litros_por_100_km`, `tramos`, y `motor_l` de los mismos tramos cuando hay contador. Sube `VERSION_METODO_COMBUSTIBLE` a 2 (los análisis guardados se recalculan en la siguiente hora).
+- **Booster Fleet, camiones con fuente de nivel (`89` u `84`):** litros, km y L/100 km del camión salen de `consumo_nivel` (30 días), no de la suma de trayectos. La fila del trayecto conserva el nivel inicial y final, pero no muestra km/L: la nota dice «Con sensor de nivel, el consumo se mide entre cargas». Los camiones con contador (`83`) no cambian.
+- Panel de Booster: la fila del camión muestra el consumo por nivel y, si hay contador, la diferencia contra él.
+
+### Criterios de éxito (3c)
+
+1. Tests por regla con rojo exhibido: serie en marcha, pivotes, máximo asentado, una subida detenido que vuelve no es carga ni consumo, kilómetros solo de las bajadas.
+2. **Validación con el código real** sobre los 30 días exportados, con la capacidad declarada: el consumo por nivel queda dentro de **±10 % del contador** en KFKW23, LFGR63 y KZXB64, medido sobre los mismos tramos.
+3. Booster Fleet con fuente de nivel muestra el consumo del análisis y no km/L por trayecto (tests de la composición del panel y del segmentador).
 4. `pnpm run ci` en verde.
+
+Después, con esto en producción: JLKT54 → `89` (desde el panel, resolviendo su solicitud abierta). JWTH77 → `89` cuando tenga su capacidad cargada.
+

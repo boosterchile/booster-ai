@@ -104,6 +104,27 @@ function resumenCargas(analisis: AnalisisCombustible): string {
   ].join(' · ');
 }
 
+/**
+ * El consumo según el sensor de nivel (bajadas sostenidas en marcha) y, si el
+ * camión tiene contador, cuánto se aparta de él en los mismos tramos. Es lo
+ * que valida el sensor antes de mostrarle ese consumo a un cliente.
+ */
+function textoConsumoNivel(analisis: AnalisisCombustible): string {
+  const c = analisis.consumo_nivel;
+  if (!c) {
+    return 'Sin bajadas del nivel que medir todavía.';
+  }
+  const consumo =
+    c.litros_por_100_km != null ? `, ${UN_DECIMAL.format(c.litros_por_100_km)} L/100 km` : '';
+  const base = `Por nivel: ${litros(c.litros)} en ${ENTERO.format(c.km)} km${consumo} (${plural(c.tramos, 'tramo', 'tramos')} entre ${plural(c.cargas, 'carga', 'cargas')}).`;
+  if (c.motor_l == null || c.motor_l <= 0) {
+    return `${base} Sin contador del motor para comparar.`;
+  }
+  const diferencia = Math.round((c.litros / c.motor_l - 1) * 100);
+  const signo = diferencia > 0 ? '+' : diferencia < 0 ? '−' : '';
+  return `${base} Contador en los mismos tramos: ${litros(c.motor_l)}; el nivel da ${signo}${Math.abs(diferencia)} %.`;
+}
+
 function RevisionCombustible() {
   const [abierto, setAbierto] = useState<string | null>(null);
   const listaQ = useQuery({
@@ -303,6 +324,11 @@ function Detalle({ analisis }: { analisis: AnalisisCombustible }) {
           {det.piso_l != null ? ` · se vería desde ${litros(det.piso_l)}` : ''}
           {det.supera ? ' · supera lo que explica el ruido' : ' · dentro del ruido del sensor'}
         </p>
+      </section>
+
+      <section>
+        <h3 className="font-semibold text-neutral-900">Consumo por nivel</h3>
+        <p className="mt-1 text-neutral-700">{textoConsumoNivel(analisis)}</p>
       </section>
 
       <section>

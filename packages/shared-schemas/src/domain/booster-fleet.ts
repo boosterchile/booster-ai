@@ -189,6 +189,19 @@ export const panelBoosterFleetSchema = z.object({
         litros_por_100_km: z.number().nullable(),
         alertas: z.array(z.enum(['golpe', 'hormiga', 'falta_capacidad'])),
         desviacion: desviacionCombustibleSchema.optional(),
+        /**
+         * Camiones con sensor de nivel (89 u 84): el consumo sale del análisis
+         * entre cargas de los últimos `dias`, no de la suma de trayectos. En
+         * ellos `litros` y `km` de la ventana vienen en null.
+         */
+        consumo_nivel: z
+          .object({
+            km: z.number(),
+            litros: z.number(),
+            litros_por_100_km: z.number().nullable(),
+            dias: z.number().int(),
+          })
+          .optional(),
         /** Solo si hay cargas registradas en el mes y contador del motor. */
         balance_mes: balanceMesCombustibleSchema.optional(),
         /** El camión puede cuadrar el mes y no tiene cargas registradas en él. */
@@ -325,6 +338,17 @@ export interface BalanceMesEntrada {
   supera: boolean;
 }
 
+/** El consumo por nivel de un camión con fuente `89` u `84`, del análisis guardado. */
+export interface ConsumoNivelEntrada {
+  vehiculoId: string;
+  km: number;
+  litros: number;
+  litrosPor100Km: number | null;
+}
+
+/** Días que mira el análisis de combustible del que sale el consumo por nivel. */
+export const DIAS_CONSUMO_NIVEL = 30;
+
 export interface EntradaPanelBoosterFleet {
   hoy: string;
   desde: string;
@@ -337,6 +361,8 @@ export interface EntradaPanelBoosterFleet {
   desviacionesConfirmadas?: readonly DesviacionConfirmadaEntrada[] | undefined;
   /** Balance del mes de los camiones con cargas registradas y contador del motor. */
   balancesMes?: readonly BalanceMesEntrada[] | undefined;
+  /** Consumo por nivel de los camiones con sensor de nivel (plan 3c). */
+  consumosNivel?: readonly ConsumoNivelEntrada[] | undefined;
   /** Camiones que pueden cuadrar el mes y no tienen cargas registradas en él. */
   vehiculosSinCargasMes?: readonly string[] | undefined;
   /** Con `truncado`, desde cuándo son los puntos que se leyeron. */
@@ -454,6 +480,8 @@ interface AcumuladoCombustible {
   hayFuente: boolean;
   notaNoConfiable: boolean;
   desviaciones: DesviacionConfirmadaEntrada[];
+  /** Con sensor de nivel: el consumo es el del análisis, no el de los trayectos. */
+  porNivel: ConsumoNivelEntrada | null;
 }
 
 function vacioAcumulado(): AcumuladoCombustible {
@@ -469,6 +497,7 @@ function vacioAcumulado(): AcumuladoCombustible {
     hayFuente: false,
     notaNoConfiable: false,
     desviaciones: [],
+    porNivel: null,
   };
 }
 
@@ -609,7 +638,23 @@ function armarCombustible(entrada: EntradaPanelBoosterFleet): PanelBoosterFleet[
     acumulado.golpe = acumulado.golpe || desviacion.tipo === 'golpe';
     acumulado.hormiga = acumulado.hormiga || desviacion.tipo === 'hormiga';
   }
+  // Con sensor de nivel el consumo sale del análisis entre cargas (30 días).
+  // Sirve para comparar el L/100 km, pero no entra a los totales de la ventana.
+  for (const consumo of entrada.consumosNivel ?? []) {
+    const acumulado = porVehiculo.get(consumo.vehiculoId);
+    if (!acumulado) {
+      continue;
+    }
+    acumulado.porNivel = consumo;
+    acumulado.hayLitros = false;
+    acumulado.litrosMedidos = 0;
+    acumulado.kmConfiables = consumo.km;
+    acumulado.litrosConfiables = consumo.litros;
+  }
   for (const acumulado of porVehiculo.values()) {
+    if (acumulado.porNivel) {
+      continue;
+    }
     if (acumulado.hayLitros) {
       litrosFlota += acumulado.litrosMedidos;
       hayLitrosFlota = true;
@@ -667,10 +712,23 @@ function armarCombustible(entrada: EntradaPanelBoosterFleet): PanelBoosterFleet[
         patente: vehiculo.patente,
         senal: senalDe(vehiculo, acumulado, consumoAlto),
         litros: acumulado.hayLitros ? redondear1(acumulado.litrosMedidos) : null,
-        km: acumulado.kmConfiables > 0 ? redondear1(acumulado.kmConfiables) : null,
+        km:
+          !acumulado.porNivel && acumulado.kmConfiables > 0
+            ? redondear1(acumulado.kmConfiables)
+            : null,
         litros_por_100_km: ratio,
         alertas,
         ...(desviacion ? { desviacion } : {}),
+        ...(acumulado.porNivel
+          ? {
+              consumo_nivel: {
+                km: redondear1(acumulado.porNivel.km),
+                litros: redondear1(acumulado.porNivel.litros),
+                litros_por_100_km: ratio,
+                dias: DIAS_CONSUMO_NIVEL,
+              },
+            }
+          : {}),
         ...(balance
           ? {
               balance_mes: {

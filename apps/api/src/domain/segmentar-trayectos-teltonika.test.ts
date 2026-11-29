@@ -18,6 +18,7 @@ import {
   NOTA_IO84_INUSABLE,
   NOTA_IO89_INUSABLE,
   NOTA_KM_POR_LITRO_NO_CONFIABLE,
+  NOTA_NIVEL_ENTRE_CARGAS,
   NOTA_NIVEL_SUBIO,
   NOTA_SIN_BAJA,
   NOTA_SIN_LECTURA,
@@ -1339,13 +1340,14 @@ describe('provisioning de fuente CAN y capacidad de estanque', () => {
       fuenteCombustible: 'nivel_litros',
       litrosIniciales: 100,
       litrosFinales: 80,
-      litrosConsumidos: 20,
+      // Plan 3c: con sensor de nivel el trayecto no publica litros consumidos.
+      litrosConsumidos: null,
       nivelPctInicial: 50,
       nivelPctFinal: 40,
       sensorCombustible: 'presente',
       ctaSensor: false,
       ctaCapacidadEstanque: false,
-      notaCombustible: null,
+      notaCombustible: NOTA_NIVEL_ENTRE_CARGAS,
       posibleRoboCombustible: false,
     });
   });
@@ -1407,10 +1409,10 @@ describe('provisioning de fuente CAN y capacidad de estanque', () => {
       nivelPctFinal: 60,
       litrosIniciales: 160,
       litrosFinales: 120,
-      litrosConsumidos: 40,
+      litrosConsumidos: null,
       sensorCombustible: 'presente',
       ctaCapacidadEstanque: false,
-      notaCombustible: null,
+      notaCombustible: NOTA_NIVEL_ENTRE_CARGAS,
       posibleRoboCombustible: false,
     });
     expect(
@@ -1577,6 +1579,73 @@ describe('km/L de JLKT54 (294,93 km / 24,0 L)', () => {
   });
 });
 
+describe('sensor de nivel provisionado (89 u 84): el consumo no se calcula por trayecto', () => {
+  // .specs/desviacion-combustible-confiable (plan 3c): sumado por trayecto, el
+  // nivel infla el consumo (+12 % a +42 % contra el contador del mismo camión).
+  function tramoDeNivel(fuente: '89' | '84') {
+    return segmentarTrayectosTeltonika([
+      punto({
+        tMs: T0,
+        fuenteCombustibleCan: fuente,
+        capacidadEstanqueL: 500,
+        io: { '239': 1, '240': 1, '89': 60, '84': 1200 },
+      }),
+      punto({
+        tMs: T0 + 30_000,
+        lat: -33.45 - 0.9,
+        fuenteCombustibleCan: fuente,
+        capacidadEstanqueL: 500,
+        io: { '239': 1, '240': 1, '89': 52, '84': 1040 },
+      }),
+    ]);
+  }
+
+  it.each(['89', '84'] as const)(
+    'fuente %s: nivel inicial y final sí, litros y km/L no',
+    (fuente) => {
+      const [trayecto] = tramoDeNivel(fuente);
+      expect(trayecto?.distanciaKm).toBeGreaterThan(90);
+      expect(trayecto).toMatchObject({
+        litrosIniciales: 300,
+        litrosFinales: 260,
+        litrosConsumidos: null,
+        kmCubiertos: null,
+        kmPorLitro: null,
+        litrosPor100Km: null,
+        notaCombustible: NOTA_NIVEL_ENTRE_CARGAS,
+      });
+    },
+  );
+
+  it('con fuente 89 y sin capacidad la nota sigue pidiendo la capacidad', () => {
+    const [trayecto] = segmentarTrayectosTeltonika([
+      punto({ tMs: T0, fuenteCombustibleCan: '89', io: { '239': 1, '240': 1, '89': 60 } }),
+      punto({
+        tMs: T0 + 30_000,
+        lat: -33.45 - 0.9,
+        fuenteCombustibleCan: '89',
+        io: { '239': 1, '240': 1, '89': 52 },
+      }),
+    ]);
+    expect(trayecto?.notaCombustible).toBe(NOTA_FALTA_CAPACIDAD);
+    expect(trayecto?.ctaCapacidadEstanque).toBe(true);
+  });
+
+  it('el contador 83 no cambia: sigue dando litros y km/L por trayecto', () => {
+    const [trayecto] = segmentarTrayectosTeltonika([
+      punto({ tMs: T0, fuenteCombustibleCan: '83', io: { '239': 1, '240': 1, '83': 100_000 } }),
+      punto({
+        tMs: T0 + 30_000,
+        lat: -33.45 - 0.9,
+        fuenteCombustibleCan: '83',
+        io: { '239': 1, '240': 1, '83': 100_400 },
+      }),
+    ]);
+    expect(trayecto?.litrosConsumidos).toBe(40);
+    expect(trayecto?.kmPorLitro).not.toBeNull();
+  });
+});
+
 describe('guardrail de km/L', () => {
   it('con fuente 89 y estanque de 200 L el mismo 12,29 tampoco se muestra', () => {
     const trayectos = segmentarTrayectosTeltonika([
@@ -1595,18 +1664,18 @@ describe('guardrail de km/L', () => {
       }),
     ]);
     expect(trayectos[0]?.distanciaKm).toBeGreaterThan(290);
-    // 200 L es la capacidad declarada. 12 puntos de IO 89 × 200 = 24,0 L.
-    // El guardrail oculta el km/L. No reescribe esa fórmula.
+    // 200 L es la capacidad declarada: el nivel inicial y final salen de ahí.
+    // Con sensor de nivel el trayecto no publica litros ni km/L (plan 3c).
     expect(trayectos[0]).toMatchObject({
       litrosIniciales: 132,
       litrosFinales: 108,
-      litrosConsumidos: 24,
+      litrosConsumidos: null,
       kmPorLitro: null,
-      notaCombustible: NOTA_KM_POR_LITRO_NO_CONFIABLE,
+      notaCombustible: NOTA_NIVEL_ENTRE_CARGAS,
     });
   });
 
-  it('la fila y el hub usan los mismos litros: 62,4 km / 9,96 L se publica como 6,24', () => {
+  it('con fuente 89 la fila no publica litros ni km/L, aunque el nivel haya bajado', () => {
     // 6 puntos de IO 89 × 166 L = 9,96 L. Con esos litros el km/L daría 6,27,
     // pero se publica 10,0 L y el hub cuenta con 10,0. Las dos cuentas usan 10,0.
     const trayectos = segmentarTrayectosTeltonika([
@@ -1625,11 +1694,15 @@ describe('guardrail de km/L', () => {
       }),
     ]);
     const fila = trayectos[0];
+    // Plan 3c: con fuente 89 la fila ya no publica litros ni km/L; el consumo
+    // del camión sale del análisis entre cargas, y la fila no entra al Σ.
     expect(fila).toMatchObject({
-      litrosConsumidos: 10,
-      kmPorLitro: 6.24,
-      litrosPor100Km: 16,
-      notaCombustible: null,
+      litrosIniciales: 109.6,
+      litrosFinales: 99.6,
+      litrosConsumidos: null,
+      kmPorLitro: null,
+      litrosPor100Km: null,
+      notaCombustible: NOTA_NIVEL_ENTRE_CARGAS,
     });
     expect(fila && razonExclusionKmPorLitro(fila)).toBeNull();
   });
@@ -1829,8 +1902,8 @@ describe('guardrail de km/L', () => {
     ]);
     expect(trayectos.every((t) => t.eventLat === -33.45 && t.eventLon === -70.65)).toBe(true);
     expect(trayectos[0]?.distanciaKm).toBeCloseTo(2.324, 3);
-    expect(trayectos[2]?.notaCombustible).toBeNull();
-    expect(trayectos[0]?.notaCombustible).toBe(NOTA_SIN_BAJA);
+    expect(trayectos[2]?.notaCombustible).toBe(NOTA_NIVEL_ENTRE_CARGAS);
+    expect(trayectos[0]?.notaCombustible).toBe(NOTA_NIVEL_ENTRE_CARGAS);
   }, 30_000);
 });
 
