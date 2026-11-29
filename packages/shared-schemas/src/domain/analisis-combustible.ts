@@ -53,7 +53,9 @@ export const analisisCombustibleSchema = z.object({
   fuente_combustible_can: z.string(),
   calibracion: z.object({
     litros_por_punto: z.number().nullable(),
-    origen: z.enum(['camion', 'declarada', 'ninguna']),
+    /** `camion`: ciclos del contador del motor. `cargas`: cargas registradas contra la subida del nivel. */
+    origen: z.enum(['camion', 'cargas', 'declarada', 'ninguna']),
+    /** Ciclos del contador (`camion`) o cargas registradas usadas (`cargas`). */
     ciclos: z.number().int().min(0),
     capacidad_implicita_l: z.number().nullable(),
     capacidad_declarada_l: z.number().nullable(),

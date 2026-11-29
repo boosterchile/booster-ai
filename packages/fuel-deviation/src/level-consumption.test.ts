@@ -9,6 +9,35 @@ function truck(startLiters = 500): SeriesBuilder {
   return new SeriesBuilder({ capacityL: 560, startLiters });
 }
 
+/**
+ * A series with one level per 30-minute window (five moving readings each), to
+ * state exactly what the sensor said. `'gap'` is 14 days without data.
+ */
+function fromWindows(levels: ReadonlyArray<number | 'gap'>): FuelPoint[] {
+  const points: FuelPoint[] = [];
+  let tMs = Date.UTC(2026, 9, 28, 12);
+  let lng = -70.6;
+  for (const level of levels) {
+    if (level === 'gap') {
+      tMs += 14 * 24 * 3_600_000;
+      continue;
+    }
+    for (let i = 0; i < 5; i++) {
+      lng += 0.05;
+      points.push({
+        tMs: tMs + i * 5 * 60_000,
+        lat: -33.45,
+        lng,
+        speedKmh: 60,
+        levelPct: level,
+        engineFuelL: null,
+      });
+    }
+    tMs += 30 * 60_000;
+  }
+  return points;
+}
+
 /** Litres the engine burned between the first and last point, from the counter. */
 function burned(points: readonly FuelPoint[]): number {
   const c = points.filter((p) => p.engineFuelL != null).map((p) => p.engineFuelL as number);
@@ -82,6 +111,35 @@ describe('levelConsumption', () => {
     // gap is never counted.
     expect(c.km).toBeGreaterThan(before * 1.3);
     expect(c.km).toBeLessThan(before * 2.05);
+  });
+
+  it('a second refuel inside the settling window does not lift the top of the drop', () => {
+    // JWTH77, 13-nov: 34 → 45, back to 30 and then a fill to 100. The settled
+    // level of the first rise is not the 100 of the next one.
+    const points = fromWindows([50, 50, 42, 34, 45, 30, 100, 100, 100, 100, 100, 92, 84, 76]);
+    const c = levelConsumption(points);
+    expect(c.rises.length).toBeGreaterThanOrEqual(1);
+    expect(c.rises.every((r) => r.settledPct <= r.peakPct)).toBe(true);
+    // 50 → 34 is 16 points and 100 → 76 is at most 24: never the 70 of the fill.
+    expect(c.legs.every((leg) => leg.dropPts <= 26)).toBe(true);
+  });
+
+  it('a data gap after a refuel does not borrow the level from days later', () => {
+    // JLKT54, 28-oct: 2 → 42, three windows going down, and no data for 14 days.
+    const points = fromWindows([60, 60, 40, 20, 42, 38, 34, 'gap', 99, 99, 99, 99, 99, 91, 83, 75]);
+    const c = levelConsumption(points);
+    expect(c.rises.every((r) => r.settledPct <= r.peakPct)).toBe(true);
+    const first = c.rises[0];
+    expect(first?.peakPct).toBe(42);
+    expect(first?.settledPct ?? 0).toBeLessThanOrEqual(42);
+    // No drop is measured across the 14 days without data. The load made in
+    // the gap is still a rise, a long one: the calibration leaves it out.
+    expect(c.legs.every((leg) => leg.endMs - leg.startMs < 12 * 3_600_000)).toBe(true);
+    expect(c.rises.at(-1)?.peakPct).toBe(99);
+    expect((c.rises.at(-1)?.endMs ?? 0) - (c.rises.at(-1)?.startMs ?? 0)).toBeGreaterThan(
+      13 * 24 * 3_600_000,
+    );
+    expect(c.legs.every((leg) => leg.dropPts <= 45)).toBe(true);
   });
 
   it('km and engine litres are those inside the drops only', () => {

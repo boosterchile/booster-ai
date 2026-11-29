@@ -36,13 +36,14 @@ export interface Stop {
   kind: 'refuel' | 'normal';
 }
 
-export type CalibrationSource = 'truck' | 'declared' | 'none';
+/** `truck`: engine counter cycles. `loads`: registered loads against the level rise. */
+export type CalibrationSource = 'truck' | 'loads' | 'declared' | 'none';
 
 export interface Calibration {
   /** Litres per level point. From the truck's own cycles when there are enough. */
   litersPerPoint: number | null;
   source: CalibrationSource;
-  /** Valid cycles between refuels used for `litersPerPoint`. */
+  /** Cycles between refuels (`truck`) or registered loads (`loads`) used for `litersPerPoint`. */
   cycles: number;
   /** `litersPerPoint × 100` when it comes from the truck. */
   impliedCapacityL: number | null;

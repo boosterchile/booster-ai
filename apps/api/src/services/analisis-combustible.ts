@@ -60,7 +60,12 @@ const MOTIVO: Record<DeviationReason, MotivoDesviacion> = {
   refuel_nearby: 'carga_cercana',
 };
 
-const ORIGEN = { truck: 'camion', declared: 'declarada', none: 'ninguna' } as const;
+const ORIGEN = {
+  truck: 'camion',
+  loads: 'cargas',
+  declared: 'declarada',
+  none: 'ninguna',
+} as const;
 
 const ZONA = 'America/Santiago';
 
@@ -194,11 +199,15 @@ export function armarAnalisisCombustible(opts: {
   hasta: Date;
   ahora: Date;
 }): AnalisisCombustible {
-  const analisis = analyzeFuel(opts.puntos, { declaredCapacityL: opts.capacidadDeclaradaL });
+  const registros = opts.cargas.map((c) => ({ tMs: c.cargadaEn.getTime(), liters: c.litros }));
+  // Sin contador del motor, las cargas registradas calibran los litros por punto (plan 3d).
+  const analisis = analyzeFuel(opts.puntos, {
+    declaredCapacityL: opts.capacidadDeclaradaL,
+    records: registros,
+  });
   const cal = analisis.calibration;
   const lpp = cal.litersPerPoint;
   const tieneContador = opts.puntos.some((p) => p.engineFuelL != null);
-  const registros = opts.cargas.map((c) => ({ tMs: c.cargadaEn.getTime(), liters: c.litros }));
 
   const conciliadas =
     lpp != null
