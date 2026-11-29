@@ -1,0 +1,560 @@
+import {
+  type DeviationReason,
+  type DeviationStatus,
+  type FuelPoint,
+  analyzeFuel,
+  reconcilePeriod,
+  reconcileRefuels,
+} from '@booster-ai/fuel-deviation';
+import {
+  type AnalisisCombustible,
+  DIAS_ANALISIS_COMBUSTIBLE,
+  type DesviacionConfirmadaEntrada,
+  type EstadoDesviacion,
+  type MotivoDesviacion,
+  VERSION_METODO_COMBUSTIBLE,
+  analisisCombustibleSchema,
+} from '@booster-ai/shared-schemas';
+import { type SQL, and, eq, gte, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import type { Db } from '../db/client.js';
+import {
+  analisisCombustible,
+  cargasCombustible,
+  empresas,
+  telemetryPoints,
+  vehicles,
+} from '../db/schema.js';
+
+/**
+ * Análisis de combustible por camión (`.specs/desviacion-combustible-confiable`,
+ * plan, entrega 3a). Un trabajo programado lo calcula camión por camión sobre
+ * 30 días y lo guarda en `analisis_combustible`; las pantallas leen lo guardado.
+ */
+
+const MS_DIA = 86_400_000;
+/**
+ * Tope de puntos de un camión por análisis. Un camión manda de 80.000 a
+ * 175.000 puntos en 30 días; con más, se quedan los más recientes. Cada punto
+ * convertido pesa ~150 bytes: 250.000 son ~40 MB, de a un camión por vez.
+ */
+export const MAX_PUNTOS_SERIE = 250_000;
+/** Filas por consulta: en memoria queda una tanda de filas y los puntos ya convertidos. */
+export const FILAS_POR_TANDA_SERIE = 5_000;
+
+const ESTADO: Record<DeviationStatus, EstadoDesviacion> = {
+  confirmed: 'confirmada',
+  unconfirmed: 'sin_confirmar',
+  discarded: 'descartada',
+};
+
+const MOTIVO: Record<DeviationReason, MotivoDesviacion> = {
+  missing_liters: 'faltan_litros',
+  balance_ok: 'balance_cuadra',
+  no_engine_counter: 'sin_contador_motor',
+  no_calibration: 'sin_calibracion',
+  no_data: 'sin_datos',
+  refuel_nearby: 'carga_cercana',
+};
+
+const ORIGEN = { truck: 'camion', declared: 'declarada', none: 'ninguna' } as const;
+
+const ZONA = 'America/Santiago';
+
+/** Minutos que Santiago está adelantado (negativo: atrasado) respecto de UTC en ese instante. */
+function desfaseSantiagoMin(instante: Date): number {
+  const partes = new Intl.DateTimeFormat('en-US', {
+    timeZone: ZONA,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).formatToParts(instante);
+  const v = (tipo: string) => Number(partes.find((p) => p.type === tipo)?.value);
+  const comoUtc = Date.UTC(v('year'), v('month') - 1, v('day'), v('hour'), v('minute'));
+  return Math.round((comoUtc - Math.floor(instante.getTime() / 60_000) * 60_000) / 60_000);
+}
+
+/** El día 1 del mes en curso a las 00:00 de Santiago. */
+export function inicioMesSantiago(ahora: Date): Date {
+  const local = new Date(ahora.getTime() + desfaseSantiagoMin(ahora) * 60_000);
+  const medianocheComoUtc = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), 1);
+  let instante = medianocheComoUtc;
+  for (let i = 0; i < 2; i++) {
+    instante = medianocheComoUtc - desfaseSantiagoMin(new Date(instante)) * 60_000;
+  }
+  return new Date(instante);
+}
+
+const filaSerieSchema = z.object({
+  t: z.coerce.date(),
+  lat: z.union([z.string(), z.number()]).nullable(),
+  lng: z.union([z.string(), z.number()]).nullable(),
+  v: z.union([z.string(), z.number()]).nullable(),
+  n89: z.union([z.string(), z.number()]).nullable(),
+  c83: z.union([z.string(), z.number()]).nullable(),
+});
+export type FilaSerie = z.input<typeof filaSerieSchema>;
+
+function numero(valor: string | number | null): number | null {
+  if (valor == null) {
+    return null;
+  }
+  const n = typeof valor === 'number' ? valor : Number(valor);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Una fila de la lectura al minuto como punto del método. IO 83 viene en décimas de litro. */
+export function filaASerie(fila: FilaSerie): FuelPoint {
+  const f = filaSerieSchema.parse(fila);
+  const nivel = numero(f.n89);
+  const contador = numero(f.c83);
+  return {
+    tMs: f.t.getTime(),
+    lat: numero(f.lat),
+    lng: numero(f.lng),
+    speedKmh: numero(f.v),
+    levelPct: nivel != null && nivel >= 0 && nivel <= 100 ? nivel : null,
+    engineFuelL: contador != null && contador > 0 ? contador / 10 : null,
+  };
+}
+
+/**
+ * Todos los puntos de un camión en la ventana, solo con lo que usa el método.
+ * Sin reducir: el sensor manda lecturas sueltas muy fuera de lugar y la
+ * mediana de cada borde de detención las absorbe solo con todos los puntos
+ * (con uno cada 10 s, KZXB64 pasaba a mostrar una desviación falsa). Se lee
+ * de la más nueva a la más vieja, por tandas, hasta el tope.
+ */
+export async function leerSerieCombustible(
+  db: Db,
+  vehiculoId: string,
+  desde: Date,
+  hasta: Date,
+): Promise<FuelPoint[]> {
+  const t = telemetryPoints;
+  const puntos: FuelPoint[] = [];
+  let antesDe: Date | null = null;
+  while (puntos.length < MAX_PUNTOS_SERIE) {
+    const limite = Math.min(FILAS_POR_TANDA_SERIE, MAX_PUNTOS_SERIE - puntos.length);
+    const corte: SQL = antesDe ? sql`AND ${t.timestampDevice} < ${antesDe}` : sql``;
+    // rls-allowlist: trabajo programado de Booster; el vehículo viene de la flota activa.
+    const resultado: { rows: unknown[] } = await db.execute(sql`
+      SELECT
+        ${t.timestampDevice} AS t,
+        ${t.latitude} AS lat,
+        ${t.longitude} AS lng,
+        ${t.speedKmh} AS v,
+        ${t.ioData} ->> '89' AS n89,
+        ${t.ioData} ->> '83' AS c83
+      FROM ${t}
+      WHERE ${t.vehicleId} = ${vehiculoId}
+        AND ${t.timestampDevice} >= ${desde}
+        AND ${t.timestampDevice} <= ${hasta}
+        ${corte}
+      ORDER BY ${t.timestampDevice} DESC
+      LIMIT ${limite}
+    `);
+    const tanda: FuelPoint[] = (resultado.rows as FilaSerie[]).map(filaASerie);
+    for (const punto of tanda) {
+      puntos.push(punto);
+    }
+    const ultimo: FuelPoint | undefined = tanda[tanda.length - 1];
+    if (tanda.length < limite || !ultimo) {
+      break;
+    }
+    antesDe = new Date(ultimo.tMs);
+  }
+  return puntos.reverse();
+}
+
+export interface CargaParaAnalisis {
+  id: string;
+  cargadaEn: Date;
+  litros: number;
+}
+
+function redondear1(v: number): number {
+  return Math.round(v * 10) / 10;
+}
+
+/** El análisis de un camión a partir de su serie y sus cargas registradas. Puro. */
+export function armarAnalisisCombustible(opts: {
+  puntos: readonly FuelPoint[];
+  capacidadDeclaradaL: number | null;
+  cargas: readonly CargaParaAnalisis[];
+  desde: Date;
+  hasta: Date;
+  ahora: Date;
+}): AnalisisCombustible {
+  const analisis = analyzeFuel(opts.puntos, { declaredCapacityL: opts.capacidadDeclaradaL });
+  const cal = analisis.calibration;
+  const lpp = cal.litersPerPoint;
+  const tieneContador = opts.puntos.some((p) => p.engineFuelL != null);
+  const registros = opts.cargas.map((c) => ({ tMs: c.cargadaEn.getTime(), liters: c.litros }));
+
+  const conciliadas =
+    lpp != null
+      ? reconcileRefuels({
+          points: opts.puntos,
+          stops: analisis.stops,
+          records: registros,
+          litersPerPoint: lpp,
+        })
+      : registros.map((record) => ({
+          record,
+          matched: false,
+          deliveredL: null,
+          incomplete: false,
+        }));
+
+  const inicioMes = inicioMesSantiago(opts.ahora);
+  const cargasDelMes = registros.filter(
+    (r) => r.tMs > inicioMes.getTime() && r.tMs <= opts.hasta.getTime(),
+  );
+  const periodo =
+    tieneContador && lpp != null && cargasDelMes.length > 0
+      ? reconcilePeriod({
+          points: opts.puntos,
+          records: registros,
+          litersPerPoint: lpp,
+          startMs: Math.max(inicioMes.getTime(), opts.puntos[0]?.tMs ?? inicioMes.getTime()),
+          endMs: opts.hasta.getTime(),
+        })
+      : null;
+
+  const b = analisis.stopBalance;
+  return {
+    version_metodo: VERSION_METODO_COMBUSTIBLE,
+    calculado_en: opts.ahora.toISOString(),
+    desde: opts.desde.toISOString(),
+    hasta: opts.hasta.toISOString(),
+    puntos: opts.puntos.length,
+    calibracion: {
+      litros_por_punto: lpp != null ? Math.round(lpp * 100) / 100 : null,
+      origen: ORIGEN[cal.source],
+      ciclos: cal.cycles,
+      capacidad_implicita_l: cal.impliedCapacityL,
+      capacidad_declarada_l: opts.capacidadDeclaradaL,
+      revisar_capacidad: cal.capacityMismatch,
+      ruido_puntos: redondear1(cal.stopNoisePts),
+      sigma_puntos: redondear1(cal.stopSigmaPts),
+    },
+    tiene_contador_motor: tieneContador,
+    desviaciones: analisis.deviations.map((d) => ({
+      desde: new Date(d.startMs).toISOString(),
+      hasta: new Date(d.endMs).toISOString(),
+      lat: d.lat,
+      lng: d.lng,
+      baja_puntos: redondear1(d.dropPts),
+      nivel_antes_pct: d.levelBeforePct != null ? redondear1(d.levelBeforePct) : null,
+      nivel_despues_pct: d.levelAfterPct != null ? redondear1(d.levelAfterPct) : null,
+      motor_l: d.engineL,
+      faltante_l: d.missingL,
+      tolerancia_l: d.toleranceL,
+      estado: ESTADO[d.status],
+      motivo: MOTIVO[d.reason],
+    })),
+    balance_detenciones: {
+      detenciones: b.stops,
+      neto_puntos: b.netPts,
+      neto_l: b.netL,
+      piso_l: b.floorL,
+      supera: b.exceeds,
+      estado: ESTADO[b.status],
+    },
+    balance_mes: periodo
+      ? {
+          desde: inicioMes.toISOString(),
+          hasta: opts.hasta.toISOString(),
+          cargado_l: periodo.loadedL,
+          motor_l: periodo.engineL,
+          cambio_estanque_l: periodo.stockChangeL,
+          faltante_l: periodo.missingL,
+          tolerancia_l: periodo.toleranceL,
+          supera: periodo.exceeds,
+        }
+      : null,
+    cargas: opts.cargas.map((c, i) => {
+      const r = conciliadas[i];
+      return {
+        carga_id: c.id,
+        cargada_en: c.cargadaEn.toISOString(),
+        litros: c.litros,
+        calza: r?.matched ?? false,
+        entregado_l: r?.deliveredL ?? null,
+        incompleta: r?.incomplete ?? false,
+      };
+    }),
+  };
+}
+
+export interface VehiculoParaAnalisis {
+  id: string;
+  empresaId: string;
+  capacidadEstanqueL: number | null;
+}
+
+export interface DepsAnalisisFlota {
+  listarVehiculos: () => Promise<VehiculoParaAnalisis[]>;
+  leerSerie: (vehiculoId: string, desde: Date, hasta: Date) => Promise<FuelPoint[]>;
+  leerCargas: (vehiculoId: string, desde: Date, hasta: Date) => Promise<CargaParaAnalisis[]>;
+  guardar: (fila: {
+    vehiculoId: string;
+    empresaId: string;
+    analisis: AnalisisCombustible;
+  }) => Promise<void>;
+}
+
+interface LoggerMinimo {
+  info: (obj: object, msg: string) => void;
+  error: (obj: object, msg: string) => void;
+}
+
+/**
+ * Recorre la flota uno a uno: en memoria queda la serie de un solo camión.
+ * Un camión que falla se registra y no corta a los demás.
+ */
+export async function analizarCombustibleFlota(opts: {
+  ahora: Date;
+  logger: LoggerMinimo;
+  deps: DepsAnalisisFlota;
+}): Promise<{ analizados: number; fallidos: number; confirmadas: number }> {
+  const hasta = opts.ahora;
+  const desde = new Date(hasta.getTime() - DIAS_ANALISIS_COMBUSTIBLE * MS_DIA);
+  let analizados = 0;
+  let fallidos = 0;
+  let confirmadas = 0;
+  for (const vehiculo of await opts.deps.listarVehiculos()) {
+    try {
+      const puntos = await opts.deps.leerSerie(vehiculo.id, desde, hasta);
+      const cargas = await opts.deps.leerCargas(vehiculo.id, desde, hasta);
+      const analisis = armarAnalisisCombustible({
+        puntos,
+        capacidadDeclaradaL: vehiculo.capacidadEstanqueL,
+        cargas,
+        desde,
+        hasta,
+        ahora: opts.ahora,
+      });
+      await opts.deps.guardar({ vehiculoId: vehiculo.id, empresaId: vehiculo.empresaId, analisis });
+      analizados += 1;
+      confirmadas += analisis.desviaciones.filter((d) => d.estado === 'confirmada').length;
+    } catch (err) {
+      fallidos += 1;
+      opts.logger.error(
+        { err, vehiculoId: vehiculo.id },
+        'análisis de combustible falló para un camión',
+      );
+    }
+  }
+  opts.logger.info(
+    { analizados, fallidos, confirmadas },
+    'análisis de combustible de la flota listo',
+  );
+  return { analizados, fallidos, confirmadas };
+}
+
+/** Las dependencias reales del trabajo, contra la base. */
+export function depsAnalisisDb(db: Db): DepsAnalisisFlota {
+  return {
+    listarVehiculos: async () => {
+      // rls-allowlist: trabajo programado de Booster, cruza empresas a propósito.
+      const filas = await db
+        .select({
+          id: vehicles.id,
+          empresaId: vehicles.empresaId,
+          capacidadEstanqueL: vehicles.capacidadEstanqueL,
+        })
+        .from(vehicles)
+        .where(
+          and(
+            isNotNull(vehicles.teltonikaImei),
+            ne(vehicles.fuenteCombustibleCan, 'sin_sensor'),
+            ne(vehicles.vehicleStatus, 'retirado'),
+          ),
+        );
+      return filas.map((f) => ({
+        id: f.id,
+        empresaId: f.empresaId,
+        capacidadEstanqueL: f.capacidadEstanqueL != null ? Number(f.capacidadEstanqueL) : null,
+      }));
+    },
+    leerSerie: (vehiculoId, desde, hasta) => leerSerieCombustible(db, vehiculoId, desde, hasta),
+    leerCargas: async (vehiculoId, desde, hasta) => {
+      // rls-allowlist: trabajo programado de Booster; el vehículo viene de la flota activa.
+      const filas = await db
+        .select({
+          id: cargasCombustible.id,
+          cargadaEn: cargasCombustible.cargadaEn,
+          litros: cargasCombustible.litros,
+        })
+        .from(cargasCombustible)
+        .where(
+          and(
+            eq(cargasCombustible.vehiculoId, vehiculoId),
+            isNull(cargasCombustible.anuladaEn),
+            gte(cargasCombustible.cargadaEn, desde),
+            lte(cargasCombustible.cargadaEn, hasta),
+          ),
+        )
+        .orderBy(cargasCombustible.cargadaEn);
+      return filas.map((f) => ({ id: f.id, cargadaEn: f.cargadaEn, litros: Number(f.litros) }));
+    },
+    guardar: (fila) => guardarAnalisisCombustible(db, fila),
+  };
+}
+
+export async function guardarAnalisisCombustible(
+  db: Db,
+  fila: { vehiculoId: string; empresaId: string; analisis: AnalisisCombustible },
+): Promise<void> {
+  const analisis = analisisCombustibleSchema.parse(fila.analisis);
+  const valores = {
+    empresaId: fila.empresaId,
+    versionMetodo: analisis.version_metodo,
+    calculadoEn: new Date(analisis.calculado_en),
+    desde: new Date(analisis.desde),
+    hasta: new Date(analisis.hasta),
+    resultado: analisis,
+  };
+  await db
+    .insert(analisisCombustible)
+    .values({ vehiculoId: fila.vehiculoId, ...valores })
+    .onConflictDoUpdate({ target: analisisCombustible.vehiculoId, set: valores });
+}
+
+/** Lee y valida un resultado guardado. Null si no valida o es de otra versión del método. */
+export function leerResultado(resultado: unknown): AnalisisCombustible | null {
+  const leido = analisisCombustibleSchema.safeParse(resultado);
+  if (!leido.success || leido.data.version_metodo !== VERSION_METODO_COMBUSTIBLE) {
+    return null;
+  }
+  return leido.data;
+}
+
+/** Los análisis guardados de los camiones de una empresa, por vehículo. */
+export async function leerAnalisisDeEmpresa(
+  db: Db,
+  empresaId: string,
+): Promise<Map<string, AnalisisCombustible>> {
+  const filas = await db
+    .select({
+      vehiculoId: analisisCombustible.vehiculoId,
+      resultado: analisisCombustible.resultado,
+    })
+    .from(analisisCombustible)
+    .where(eq(analisisCombustible.empresaId, empresaId));
+  const porVehiculo = new Map<string, AnalisisCombustible>();
+  for (const fila of filas) {
+    const analisis = leerResultado(fila.resultado);
+    if (analisis) {
+      porVehiculo.set(fila.vehiculoId, analisis);
+    }
+  }
+  return porVehiculo;
+}
+
+/**
+ * Lo que el cliente ve de cada análisis (D1): solo lo confirmado. Una baja
+ * confirmada en una detención es `golpe`, con su lugar. Una pérdida acumulada
+ * confirmada (el balance del mes con cargas, o el de detenciones) es `hormiga`.
+ */
+export function desviacionesConfirmadasDe(
+  analisisPorVehiculo: ReadonlyMap<string, AnalisisCombustible>,
+): DesviacionConfirmadaEntrada[] {
+  const lista: DesviacionConfirmadaEntrada[] = [];
+  for (const [vehiculoId, analisis] of analisisPorVehiculo) {
+    for (const d of analisis.desviaciones) {
+      if (d.estado !== 'confirmada') {
+        continue;
+      }
+      lista.push({
+        vehiculoId,
+        tipo: 'golpe',
+        desde: d.desde,
+        hasta: d.hasta,
+        litros: d.faltante_l,
+        toleranciaL: d.tolerancia_l,
+        lat: d.lat,
+        lon: d.lng,
+      });
+    }
+    const mes = analisis.balance_mes;
+    if (mes?.supera) {
+      lista.push({
+        vehiculoId,
+        tipo: 'hormiga',
+        desde: mes.desde,
+        hasta: mes.hasta,
+        litros: mes.faltante_l,
+        toleranciaL: mes.tolerancia_l,
+        lat: null,
+        lon: null,
+      });
+    }
+    const det = analisis.balance_detenciones;
+    if (det.estado === 'confirmada') {
+      lista.push({
+        vehiculoId,
+        tipo: 'hormiga',
+        desde: analisis.desde,
+        hasta: analisis.hasta,
+        litros: det.neto_l,
+        toleranciaL: det.piso_l,
+        lat: null,
+        lon: null,
+      });
+    }
+  }
+  return lista;
+}
+
+export interface FilaAnalisisPlataforma {
+  vehiculoId: string;
+  patente: string;
+  empresaId: string;
+  empresaNombre: string;
+  fuenteCombustibleCan: string;
+  analisis: AnalisisCombustible | null;
+}
+
+/**
+ * Para el panel de Booster: los camiones con equipo y fuente CAN configurada,
+ * o con un análisis guardado, de todas las empresas.
+ */
+export async function listarAnalisisPlataforma(db: Db): Promise<FilaAnalisisPlataforma[]> {
+  // rls-allowlist: panel de plataforma (requirePlatformAdmin), cruza empresas a propósito.
+  const filas = await db
+    .select({
+      vehiculoId: vehicles.id,
+      patente: vehicles.plate,
+      empresaId: vehicles.empresaId,
+      empresaNombre: empresas.legalName,
+      fuenteCombustibleCan: vehicles.fuenteCombustibleCan,
+      resultado: analisisCombustible.resultado,
+    })
+    .from(vehicles)
+    .innerJoin(empresas, eq(empresas.id, vehicles.empresaId))
+    .leftJoin(analisisCombustible, eq(analisisCombustible.vehiculoId, vehicles.id))
+    .where(
+      and(
+        isNotNull(vehicles.teltonikaImei),
+        or(
+          ne(vehicles.fuenteCombustibleCan, 'sin_sensor'),
+          isNotNull(analisisCombustible.vehiculoId),
+        ),
+      ),
+    )
+    .orderBy(empresas.legalName, vehicles.plate);
+  return filas.map((f) => ({
+    vehiculoId: f.vehiculoId,
+    patente: f.patente,
+    empresaId: f.empresaId,
+    empresaNombre: f.empresaNombre,
+    fuenteCombustibleCan: f.fuenteCombustibleCan ?? 'sin_sensor',
+    analisis: f.resultado != null ? leerResultado(f.resultado) : null,
+  }));
+}

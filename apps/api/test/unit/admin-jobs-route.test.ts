@@ -40,6 +40,11 @@ vi.mock('../../src/services/purgar-posiciones-movil.js', () => ({
   purgarPosicionesMovil: vi.fn(),
 }));
 
+vi.mock('../../src/services/analisis-combustible.js', () => ({
+  analizarCombustibleFlota: vi.fn(),
+  depsAnalisisDb: vi.fn(() => ({ marca: 'deps-db' })),
+}));
+
 vi.mock('../../src/jobs/reap-inert-idp-accounts.js', () => ({
   reapInertIdpAccounts: vi.fn(),
   fetchReaperFacts: vi.fn(),
@@ -62,6 +67,9 @@ const { procesarCobranzaCobraHoy } = await import(
   '../../src/services/procesar-cobranza-cobra-hoy.js'
 );
 const { purgarPosicionesMovil } = await import('../../src/services/purgar-posiciones-movil.js');
+const { analizarCombustibleFlota, depsAnalisisDb } = await import(
+  '../../src/services/analisis-combustible.js'
+);
 const { cobrarMembershipsMensual } = await import(
   '../../src/services/cobrar-memberships-mensual.js'
 );
@@ -222,6 +230,24 @@ describe('POST /admin/jobs/purgar-posiciones-movil', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, deleted: 42, retention_days: 30 });
     expect(purgarPosicionesMovil).toHaveBeenCalledOnce();
+  });
+});
+
+describe('POST /admin/jobs/analizar-combustible', () => {
+  it('analiza la flota con las dependencias de la base y devuelve los conteos', async () => {
+    (analizarCombustibleFlota as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      analizados: 6,
+      fallidos: 1,
+      confirmadas: 0,
+    });
+    const app = await buildApp();
+    const res = await app.request('/admin/jobs/analizar-combustible', { method: 'POST' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, analizados: 6, fallidos: 1, confirmadas: 0 });
+    expect(depsAnalisisDb).toHaveBeenCalledOnce();
+    expect(analizarCombustibleFlota).toHaveBeenCalledWith(
+      expect.objectContaining({ deps: { marca: 'deps-db' }, ahora: expect.any(Date) }),
+    );
   });
 });
 

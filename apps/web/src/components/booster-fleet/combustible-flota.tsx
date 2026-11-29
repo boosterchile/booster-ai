@@ -34,6 +34,13 @@ function EnlaceAccion({
       </Link>
     );
   }
+  if (destino.to === '/app/booster-fleet/vehiculos/$id') {
+    return (
+      <Link to="/app/booster-fleet/vehiculos/$id" params={destino.params} className={className}>
+        {children}
+      </Link>
+    );
+  }
   return (
     <Link to="/app/vehiculos/$id" params={destino.params} className={className}>
       {children}

@@ -3696,3 +3696,30 @@ export const cargasCombustible = pgTable(
   }),
 );
 export type CargaCombustibleRow = typeof cargasCombustible.$inferSelect;
+
+/**
+ * Análisis de combustible guardado por vehículo (entrega 3a de
+ * `.specs/desviacion-combustible-confiable`). Derivado: lo recalcula
+ * `/admin/jobs/analizar-combustible`. `resultado` se valida con
+ * `analisisCombustibleSchema` al escribir y al leer.
+ */
+export const analisisCombustible = pgTable(
+  'analisis_combustible',
+  {
+    vehiculoId: uuid('vehiculo_id')
+      .primaryKey()
+      .references(() => vehicles.id, { onDelete: 'cascade' }),
+    empresaId: uuid('empresa_id')
+      .notNull()
+      .references(() => empresas.id, { onDelete: 'cascade' }),
+    versionMetodo: integer('version_metodo').notNull(),
+    calculadoEn: timestamp('calculado_en', { withTimezone: true }).notNull(),
+    desde: timestamp('desde', { withTimezone: true }).notNull(),
+    hasta: timestamp('hasta', { withTimezone: true }).notNull(),
+    resultado: jsonb('resultado').notNull(),
+  },
+  (table) => ({
+    empresaIdx: index('idx_analisis_combustible_empresa').on(table.empresaId),
+  }),
+);
+export type AnalisisCombustibleRow = typeof analisisCombustible.$inferSelect;

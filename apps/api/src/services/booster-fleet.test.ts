@@ -1,7 +1,55 @@
 import type { Logger } from '@booster-ai/logger';
+import { type AnalisisCombustible, VERSION_METODO_COMBUSTIBLE } from '@booster-ai/shared-schemas';
 import { describe, expect, it, vi } from 'vitest';
 import { armarPanelBoosterFleet, cerrarMantencion, programarMantencion } from './booster-fleet.js';
 import type { LecturaTrayectosFlota } from './listar-trayectos-teltonika.js';
+
+function analisisConConfirmada(): AnalisisCombustible {
+  return {
+    version_metodo: VERSION_METODO_COMBUSTIBLE,
+    calculado_en: '2026-11-29T12:00:00.000Z',
+    desde: '2026-10-30T12:00:00.000Z',
+    hasta: '2026-11-29T12:00:00.000Z',
+    puntos: 40_000,
+    calibracion: {
+      litros_por_punto: 5.6,
+      origen: 'camion',
+      ciclos: 8,
+      capacidad_implicita_l: 560,
+      capacidad_declarada_l: 560,
+      revisar_capacidad: false,
+      ruido_puntos: 0.5,
+      sigma_puntos: 1,
+    },
+    tiene_contador_motor: true,
+    desviaciones: [
+      {
+        desde: '2026-11-20T10:00:00.000Z',
+        hasta: '2026-11-20T10:40:00.000Z',
+        lat: -33.45,
+        lng: -70.6,
+        baja_puntos: 11,
+        nivel_antes_pct: 70,
+        nivel_despues_pct: 40,
+        motor_l: 160,
+        faltante_l: 58,
+        tolerancia_l: 11.2,
+        estado: 'confirmada',
+        motivo: 'faltan_litros',
+      },
+    ],
+    balance_detenciones: {
+      detenciones: 100,
+      neto_puntos: 2,
+      neto_l: 11.2,
+      piso_l: 140,
+      supera: false,
+      estado: 'descartada',
+    },
+    balance_mes: null,
+    cargas: [],
+  };
+}
 
 const EMPRESA = '22222222-2222-4222-8222-222222222222';
 const VEHICULO = '11111111-1111-4111-8111-111111111111';
@@ -271,17 +319,21 @@ describe('armarPanelBoosterFleet', () => {
         puntosLeidos: 0,
         puntosEnVentana: null,
       })),
+      // El trayecto trae la marca de la regla vieja: no cuenta. La desviación
+      // sale del análisis guardado (D1 de .specs/desviacion-combustible-confiable).
+      leerAnalisis: vi.fn(async () => new Map([[VEHICULO, analisisConConfirmada()]])),
     });
     expect(panel.combustible.litros).toBe(12);
     expect(panel.combustible.vehiculos[0]?.desviacion).toEqual({
-      trayecto_id: 'trayecto-1',
-      inicio: '2026-11-16T10:00:00.000Z',
-      fin: '2026-11-16T14:00:00.000Z',
+      trayecto_id: null,
+      inicio: '2026-11-20T10:00:00.000Z',
+      fin: '2026-11-20T10:40:00.000Z',
       tipo: 'golpe',
-      desde: '2026-11-16T12:00:00.000Z',
-      hasta: '2026-11-16T12:04:00.000Z',
-      litros: 30,
-      lat: -33.4,
+      desde: '2026-11-20T10:00:00.000Z',
+      hasta: '2026-11-20T10:40:00.000Z',
+      litros: 58,
+      litros_tolerancia: 11.2,
+      lat: -33.45,
       lon: -70.6,
       total: 1,
     });
@@ -289,7 +341,7 @@ describe('armarPanelBoosterFleet', () => {
     expect(panel.documental.conductores[0]?.rut).toBe('');
 
     const porDefecto = await armarPanelBoosterFleet({
-      db: dbCon([[], [], [], [], [], []]) as never,
+      db: dbCon([[], [], [], [], [], [], []]) as never,
       logger,
       empresaId: EMPRESA,
       ahora: AHORA,

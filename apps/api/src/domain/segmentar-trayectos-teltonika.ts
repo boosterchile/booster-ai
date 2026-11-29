@@ -329,6 +329,12 @@ interface Racha {
 export interface ConfigRoboCombustible {
   uGolpeL: number | null;
   uHormigaL: number | null;
+  /**
+   * `false` apaga los avisos de golpe y hormiga de esta regla. Las pantallas
+   * del cliente lo apagan: la desviación sale del análisis confirmado por
+   * balance (`.specs/desviacion-combustible-confiable`, D1). Por omisión, sí.
+   */
+  emitirAvisos?: boolean;
 }
 
 export const CONFIG_ROBO_DEFAULT: ConfigRoboCombustible = {
@@ -554,14 +560,13 @@ function segmentarVehiculo(
   const sensor = clasificarSensor(resueltos, ctx);
   const leerLitros = lectorLitrosNivel(ctx);
   const rachas = aplicarIo250(resueltos, rachasActivas(resueltos));
-  const robos =
-    sensor === 'presente'
-      ? detectarRobos(resueltos, ctx.capacidadEstanqueL, config.uGolpeL, leerLitros)
-      : [];
-  const episodios =
-    sensor === 'presente'
-      ? detectarEpisodiosHormiga(resueltos, ctx.capacidadEstanqueL, leerLitros)
-      : [];
+  const avisos = sensor === 'presente' && config.emitirAvisos !== false;
+  const robos = avisos
+    ? detectarRobos(resueltos, ctx.capacidadEstanqueL, config.uGolpeL, leerLitros)
+    : [];
+  const episodios = avisos
+    ? detectarEpisodiosHormiga(resueltos, ctx.capacidadEstanqueL, leerLitros)
+    : [];
 
   const crudos: Array<{
     inicioMs: number;

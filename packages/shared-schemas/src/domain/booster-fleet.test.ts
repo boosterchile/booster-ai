@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  type DesviacionConfirmadaEntrada,
   type EntradaPanelBoosterFleet,
   type MantencionEntrada,
   type TrayectoBoosterFleet,
@@ -62,6 +63,23 @@ function trayecto(
   };
 }
 
+function confirmada(
+  vehiculoId: string,
+  extra: Partial<DesviacionConfirmadaEntrada>,
+): DesviacionConfirmadaEntrada {
+  return {
+    vehiculoId,
+    tipo: 'golpe',
+    desde: '2026-11-13T06:00:00.000Z',
+    hasta: '2026-11-13T06:40:00.000Z',
+    litros: 50,
+    toleranciaL: 10,
+    lat: -33.45,
+    lon: -70.6,
+    ...extra,
+  };
+}
+
 function entrada(parcial: Partial<EntradaPanelBoosterFleet> = {}): EntradaPanelBoosterFleet {
   return {
     hoy: HOY,
@@ -111,11 +129,14 @@ describe('fechaEnZona', () => {
 });
 
 describe('combustible', () => {
-  it('el robo gana aunque el camión no tenga Teltonika', () => {
+  it('la desviación confirmada gana aunque el camión no tenga Teltonika', () => {
     const panel = componerPanelBoosterFleet(
       entrada({
         vehiculos: [vehiculo(A, 'ROBO11', { tieneTeltonika: false })],
-        trayectos: [trayecto(A, { posibleRoboCombustible: true, posibleRoboHormiga: true })],
+        desviacionesConfirmadas: [
+          confirmada(A, { tipo: 'golpe' }),
+          confirmada(A, { tipo: 'hormiga', hasta: '2026-11-15T10:00:00.000Z' }),
+        ],
       }),
     );
     expect(panel.configuracion.nombre).toBe('Booster Fleet');
@@ -475,31 +496,31 @@ describe('programarMantencionSchema', () => {
   });
 });
 
-describe('desviación en el panel', () => {
-  const golpe = trayecto(A, {
-    id: 'trayecto-golpe',
-    inicio: '2026-11-12T18:00:00.000Z',
-    fin: '2026-11-13T07:30:00.000Z',
-    posibleRoboCombustible: true,
-    eventoDesde: '2026-11-13T06:12:00.000Z',
-    eventoHasta: '2026-11-13T06:16:00.000Z',
-    eventoLitros: 62,
-    eventLat: -34.98,
-    eventLon: -71.23,
+describe('desviación en el panel: solo la confirmada por balance (D1)', () => {
+  const golpe = confirmada(A, {
+    tipo: 'golpe',
+    desde: '2026-11-13T06:12:00.000Z',
+    hasta: '2026-11-13T06:52:00.000Z',
+    litros: 62,
+    toleranciaL: 11.2,
+    lat: -34.98,
+    lon: -71.23,
   });
 
-  it('el vehículo con desviación trae el trayecto, la ventana, los litros y el lugar', () => {
+  it('trae la ventana, los litros con su tolerancia y el lugar', () => {
     const panel = componerPanelBoosterFleet(
-      entrada({ vehiculos: [vehiculo(A, 'DESV11')], trayectos: [golpe] }),
+      entrada({ vehiculos: [vehiculo(A, 'DESV11')], desviacionesConfirmadas: [golpe] }),
     );
+    expect(panel.combustible.vehiculos[0]?.senal).toBe('posible_robo');
     expect(panel.combustible.vehiculos[0]?.desviacion).toEqual({
-      trayecto_id: 'trayecto-golpe',
-      inicio: '2026-11-12T18:00:00.000Z',
-      fin: '2026-11-13T07:30:00.000Z',
+      trayecto_id: null,
+      inicio: '2026-11-13T06:12:00.000Z',
+      fin: '2026-11-13T06:52:00.000Z',
       tipo: 'golpe',
       desde: '2026-11-13T06:12:00.000Z',
-      hasta: '2026-11-13T06:16:00.000Z',
+      hasta: '2026-11-13T06:52:00.000Z',
       litros: 62,
+      litros_tolerancia: 11.2,
       lat: -34.98,
       lon: -71.23,
       total: 1,
@@ -507,67 +528,82 @@ describe('desviación en el panel', () => {
     expect(panelBoosterFleetSchema.safeParse(panel).success).toBe(true);
   });
 
-  it('un vehículo sin desviación no trae el campo', () => {
+  it('un trayecto marcado por la regla vieja ya no levanta desviación', () => {
     const panel = componerPanelBoosterFleet(
-      entrada({ vehiculos: [vehiculo(A, 'BIEN11')], trayectos: [trayecto(A)] }),
+      entrada({
+        vehiculos: [vehiculo(A, 'BIEN11')],
+        trayectos: [trayecto(A, { posibleRoboCombustible: true, posibleRoboHormiga: true })],
+      }),
     );
     const fila = panel.combustible.vehiculos[0];
-    expect(fila).toBeDefined();
+    expect(fila?.senal).not.toBe('posible_robo');
+    expect(fila?.alertas).toEqual([]);
     expect(fila && 'desviacion' in fila).toBe(false);
   });
 
-  it('con dos desviaciones entrega la más reciente y cuenta dos', () => {
-    const anterior = trayecto(A, {
-      id: 'trayecto-anterior',
-      posibleRoboHormiga: true,
-      eventoDesde: '2026-11-11T02:00:00.000Z',
-      eventoHasta: '2026-11-11T05:00:00.000Z',
-      eventoLitros: 14,
+  it('con dos confirmadas entrega la más reciente y cuenta dos', () => {
+    const anterior = confirmada(A, {
+      tipo: 'hormiga',
+      desde: '2026-11-01T03:00:00.000Z',
+      hasta: '2026-11-11T05:00:00.000Z',
+      litros: 140,
     });
     const panel = componerPanelBoosterFleet(
-      entrada({ vehiculos: [vehiculo(A, 'DESV11')], trayectos: [golpe, anterior] }),
+      entrada({ vehiculos: [vehiculo(A, 'DESV11')], desviacionesConfirmadas: [anterior, golpe] }),
+    );
+    expect(panel.combustible.vehiculos[0]?.desviacion).toMatchObject({ tipo: 'golpe', total: 2 });
+    expect(panel.combustible.vehiculos[0]?.alertas).toEqual(['golpe', 'hormiga']);
+  });
+
+  it('la baja con lugar manda sobre la pérdida acumulada, aunque esta termine después', () => {
+    const acumulada = confirmada(A, {
+      tipo: 'hormiga',
+      desde: '2026-11-01T03:00:00.000Z',
+      hasta: '2026-11-17T12:00:00.000Z',
+      litros: 140,
+      lat: null,
+      lon: null,
+    });
+    const panel = componerPanelBoosterFleet(
+      entrada({ vehiculos: [vehiculo(A, 'DESV11')], desviacionesConfirmadas: [acumulada, golpe] }),
     );
     expect(panel.combustible.vehiculos[0]?.desviacion).toMatchObject({
-      trayecto_id: 'trayecto-golpe',
+      tipo: 'golpe',
+      litros: 62,
       total: 2,
     });
   });
 
-  it('la baja gradual se informa con su tipo y sin lugar si no hubo coordenadas', () => {
-    const gradual = trayecto(A, {
-      id: 'trayecto-gradual',
-      posibleRoboHormiga: true,
-      eventoDesde: '2026-11-14T02:00:00.000Z',
-      eventoHasta: '2026-11-14T05:00:00.000Z',
-      eventoLitros: 12.5,
+  it('la pérdida acumulada se informa como gradual y sin lugar', () => {
+    const acumulada = confirmada(A, {
+      tipo: 'hormiga',
+      desde: '2026-11-01T03:00:00.000Z',
+      hasta: '2026-11-17T12:00:00.000Z',
+      litros: 180,
+      toleranciaL: 70,
+      lat: null,
+      lon: null,
     });
     const panel = componerPanelBoosterFleet(
-      entrada({ vehiculos: [vehiculo(A, 'DESV11')], trayectos: [gradual] }),
+      entrada({ vehiculos: [vehiculo(A, 'DESV11')], desviacionesConfirmadas: [acumulada] }),
     );
     expect(panel.combustible.vehiculos[0]?.desviacion).toMatchObject({
       tipo: 'hormiga',
-      litros: 12.5,
+      litros: 180,
+      litros_tolerancia: 70,
       lat: null,
       lon: null,
     });
   });
 
-  it('un aviso sin ventana se ordena por el fin del trayecto', () => {
-    const sinVentana = trayecto(A, {
-      id: 'trayecto-sin-ventana',
-      fin: '2026-11-16T09:00:00.000Z',
-      posibleRoboCombustible: true,
-    });
+  it('una confirmada de un camión retirado o ajeno no aparece', () => {
     const panel = componerPanelBoosterFleet(
-      entrada({ vehiculos: [vehiculo(A, 'DESV11')], trayectos: [golpe, sinVentana] }),
+      entrada({
+        vehiculos: [vehiculo(A, 'BIEN11')],
+        desviacionesConfirmadas: [confirmada('otro-vehiculo', {})],
+      }),
     );
-    expect(panel.combustible.vehiculos[0]?.desviacion).toMatchObject({
-      trayecto_id: 'trayecto-sin-ventana',
-      desde: null,
-      hasta: null,
-      litros: null,
-      total: 2,
-    });
+    expect(panel.combustible.vehiculos[0]?.senal).not.toBe('posible_robo');
   });
 });
 

@@ -274,13 +274,13 @@ describe('BoosterFleetVehiculoRoute', () => {
     expect(bloque.getByText('vie 13 nov')).toBeInTheDocument();
     expect(bloque.getByText('03:12 a 03:16')).toBeInTheDocument();
     expect(bloque.getByText('-34.9800, -71.2300')).toBeInTheDocument();
-    expect(bloque.getByText('−62,0 L')).toBeInTheDocument();
+    expect(bloque.getByText('62,0 L')).toBeInTheDocument();
     expect(screen.getByTestId('mapa-evento')).toHaveTextContent('-34.98,-71.23');
-    expect(screen.getByRole('link', { name: 'Analizar trayecto' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Ver trayectos' })).toHaveAttribute(
       'href',
-      `/app/trayectos?vehiculo=${VEHICULO}&detalle=trayecto-2`,
+      `/app/trayectos?vehiculo=${VEHICULO}`,
     );
-    expect(screen.getByText(/Puede ser una falla del sensor/)).toBeInTheDocument();
+    expect(screen.getByText(/bajó más de lo que quemó el motor/)).toBeInTheDocument();
     expect(screen.getByText(/puede venir de la vía/)).toBeInTheDocument();
     await screen.findByText('2 trayectos');
     const url = String(get.mock.calls.find((c) => String(c[0]).startsWith('/trayectos'))?.[0]);
@@ -298,20 +298,41 @@ describe('BoosterFleetVehiculoRoute', () => {
       desviacion.desde = null;
       desviacion.hasta = null;
       desviacion.litros = null;
-      desviacion.tipo = 'hormiga';
       desviacion.total = 2;
     }
     entrar(datos);
     expect(
-      await screen.findByRole('heading', {
-        name: 'Desviación gradual de combustible por analizar',
-      }),
+      await screen.findByRole('heading', { name: 'Desviación de combustible por analizar' }),
     ).toBeInTheDocument();
     expect(screen.getByText('Lugar sin dato')).toBeInTheDocument();
     expect(screen.getByText('Hora sin dato')).toBeInTheDocument();
     expect(screen.getByText('Fecha sin dato')).toBeInTheDocument();
     expect(screen.getByText('Litros sin dato')).toBeInTheDocument();
-    expect(screen.getByText(/Hubo 2 desviaciones en la semana/)).toBeInTheDocument();
+    expect(screen.getByText(/Hubo 2 desviaciones en 30 días/)).toBeInTheDocument();
+    expect(screen.queryByTestId('mapa-evento')).not.toBeInTheDocument();
+  });
+
+  it('la pérdida acumulada dice su período y los litros con su margen, sin hora ni lugar', async () => {
+    const datos = panel();
+    const desviacion = datos.combustible.vehiculos[0]?.desviacion;
+    if (desviacion) {
+      desviacion.tipo = 'hormiga';
+      desviacion.lat = null;
+      desviacion.lon = null;
+      desviacion.desde = '2026-11-01T03:00:00.000Z';
+      desviacion.hasta = '2026-11-13T12:00:00.000Z';
+      desviacion.litros = 140;
+      desviacion.litros_tolerancia = 52.4;
+    }
+    entrar(datos);
+    const bloque = within(
+      await screen.findByRole('region', { name: 'Desviación gradual de combustible por analizar' }),
+    );
+    expect(bloque.getByText('dom 1 nov a vie 13 nov')).toBeInTheDocument();
+    expect(bloque.getByText('140,0 L (± 52,4 L)')).toBeInTheDocument();
+    expect(bloque.queryByText('Hora sin dato')).not.toBeInTheDocument();
+    expect(bloque.queryByText('Lugar sin dato')).not.toBeInTheDocument();
+    expect(bloque.getByText(/perdió más combustible del que quemó el motor/)).toBeInTheDocument();
     expect(screen.queryByTestId('mapa-evento')).not.toBeInTheDocument();
   });
 

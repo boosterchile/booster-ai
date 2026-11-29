@@ -24,7 +24,7 @@ import {
   hallazgosDocumentales,
   medianaLectura,
 } from '../components/booster-fleet/reglas.js';
-import { SemanaVehiculo } from '../components/booster-fleet/semana-vehiculo.js';
+import { type EventoSemana, SemanaVehiculo } from '../components/booster-fleet/semana-vehiculo.js';
 import {
   type MeOnboarded,
   puedeVerBoosterFleet,
@@ -217,6 +217,7 @@ function Contenido({
               ...t,
               desviacion: t.posible_robo_combustible || t.posible_robo_hormiga === true,
             }))}
+            eventos={eventosConfirmados(vehiculo)}
           />
         )}
       </div>
@@ -328,6 +329,20 @@ function Dato({ nombre, valor }: { nombre: string; valor: string }) {
   );
 }
 
+/**
+ * La desviación confirmada en la línea de tiempo (D1 de
+ * `.specs/desviacion-combustible-confiable`). Solo la baja en una detención
+ * tiene un instante; la pérdida acumulada es de un período y no se marca.
+ */
+function eventosConfirmados(vehiculo: VehiculoFlota): EventoSemana[] {
+  const d = vehiculo.desviacion;
+  if (!d || d.tipo !== 'golpe') {
+    return [];
+  }
+  const cuando = d.hasta ?? d.desde;
+  return cuando ? [{ id: `desviacion-${cuando}`, cuando, litros: d.litros }] : [];
+}
+
 /** La desviación con sus cuatro datos, siempre en el mismo orden. Lo que falta se dice. */
 function BloqueDesviacion({ vehiculo }: { vehiculo: VehiculoFlota }) {
   const desviacion = vehiculo.desviacion;
@@ -353,26 +368,49 @@ function BloqueDesviacion({ vehiculo }: { vehiculo: VehiculoFlota }) {
         </h2>
         <Link
           to="/app/trayectos"
-          search={{ vehiculo: vehiculo.vehiculo_id, detalle: desviacion.trayecto_id }}
+          search={{ vehiculo: vehiculo.vehiculo_id }}
           className="inline-flex rounded-md bg-danger-600 px-3 py-1.5 font-medium text-sm text-white hover:bg-danger-700"
         >
-          Analizar trayecto
+          Ver trayectos
         </Link>
       </div>
       <dl className="mt-3 flex flex-wrap gap-x-8 gap-y-3">
-        <Hecho nombre="Fecha" valor={fecha || fechaHasta || 'Fecha sin dato'} />
-        <Hecho nombre="Hora" valor={hora ?? 'Hora sin dato'} />
-        <Hecho nombre="Lugar" valor={coordenadas ?? 'Lugar sin dato'} />
+        {desviacion.tipo === 'hormiga' ? (
+          // Una pérdida acumulada es de un período: no tiene hora ni lugar.
+          <Hecho
+            nombre="Período"
+            valor={
+              fecha && fechaHasta && fecha !== fechaHasta
+                ? `${fecha} a ${fechaHasta}`
+                : fecha || fechaHasta || 'Período sin dato'
+            }
+          />
+        ) : (
+          <>
+            <Hecho nombre="Fecha" valor={fecha || fechaHasta || 'Fecha sin dato'} />
+            <Hecho nombre="Hora" valor={hora ?? 'Hora sin dato'} />
+            <Hecho nombre="Lugar" valor={coordenadas ?? 'Lugar sin dato'} />
+          </>
+        )}
         <Hecho
-          nombre="Variación"
+          nombre="Faltan"
           valor={
-            desviacion.litros != null ? `−${formatoNumero(desviacion.litros)} L` : 'Litros sin dato'
+            desviacion.litros != null
+              ? `${formatoNumero(desviacion.litros)} L${
+                  desviacion.litros_tolerancia != null
+                    ? ` (± ${formatoNumero(desviacion.litros_tolerancia)} L)`
+                    : ''
+                }`
+              : 'Litros sin dato'
           }
         />
       </dl>
       <p className="mt-3 text-neutral-700 text-sm">
-        Puede ser una falla del sensor: analiza el trayecto antes de sacar conclusiones.
-        {desviacion.total > 1 ? ` Hubo ${desviacion.total} desviaciones en la semana.` : ''}
+        {desviacion.tipo === 'hormiga'
+          ? 'En el período el estanque perdió más combustible del que quemó el motor.'
+          : 'El estanque bajó más de lo que quemó el motor en esas horas.'}{' '}
+        Revísalo con el conductor antes de sacar conclusiones.
+        {desviacion.total > 1 ? ` Hubo ${desviacion.total} desviaciones en 30 días.` : ''}
       </p>
       {desviacion.lat != null && desviacion.lon != null ? (
         <div className="mt-4">

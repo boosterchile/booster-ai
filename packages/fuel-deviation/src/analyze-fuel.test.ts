@@ -160,6 +160,16 @@ describe('small repeated extractions', () => {
     expect(stopBalance.netL ?? 0).toBeGreaterThan(150);
   });
 
+  it('a drop already reported on its own does not count again as accumulated loss', () => {
+    const s = honestCycles(truck(), 4);
+    s.refuel(560).drive(240, 70, 32).stop(40, { extractL: 60 }).drive(240, 70, 32);
+    honestCycles(s, 1);
+    const { deviations, stopBalance } = analyzeFuel(s.points, { declaredCapacityL: 560 });
+    expect(deviations.filter((d) => d.status === 'confirmed')).toHaveLength(1);
+    expect(stopBalance.exceeds).toBe(false);
+    expect(Math.abs(stopBalance.netPts)).toBeLessThan(2);
+  });
+
   it('an honest period stays under the floor', () => {
     const s = honestCycles(truck(), 6);
     const { stopBalance } = analyzeFuel(s.points, { declaredCapacityL: 560 });

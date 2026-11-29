@@ -148,7 +148,8 @@ export function medianaLectura(vehiculos: readonly VehiculoFlota[]): number | nu
 
 export type Destino =
   | { to: '/app/trayectos'; search: { vehiculo: string; detalle?: string } }
-  | { to: '/app/vehiculos/$id'; params: { id: string } };
+  | { to: '/app/vehiculos/$id'; params: { id: string } }
+  | { to: '/app/booster-fleet/vehiculos/$id'; params: { id: string } };
 
 /**
  * Lo que ofrece la fila: un enlace a donde se resuelve, o «Pedir a Booster»
@@ -168,16 +169,8 @@ export function accionDe(vehiculo: VehiculoFlota): AccionFlota | null {
   switch (vehiculo.senal) {
     case 'posible_robo':
       return {
-        etiqueta: 'Analizar trayecto',
-        destino: vehiculo.desviacion
-          ? {
-              to: '/app/trayectos',
-              search: {
-                vehiculo: vehiculo.vehiculo_id,
-                detalle: vehiculo.desviacion.trayecto_id,
-              },
-            }
-          : trayectos,
+        etiqueta: 'Ver la desviación',
+        destino: { to: '/app/booster-fleet/vehiculos/$id', params: { id: vehiculo.vehiculo_id } },
       };
     case 'sin_telemetria':
     case 'sin_movimiento':
@@ -303,7 +296,7 @@ export function descripcionDe(vehiculo: VehiculoFlota): string {
     desviacion.litros != null ? `−${formatoNumero(desviacion.litros)} L` : 'litros sin dato';
   const cuando = formatoFechaHora(desviacion.hasta ?? desviacion.desde) ?? 'hora sin dato';
   const donde = formatoCoordenadas(desviacion.lat, desviacion.lon) ?? 'lugar sin dato';
-  const mas = desviacion.total > 1 ? ` · ${desviacion.total} en la semana` : '';
+  const mas = desviacion.total > 1 ? ` · ${desviacion.total} en 30 días` : '';
   const tipo = desviacion.tipo === 'hormiga' ? 'Gradual · ' : '';
   return `${tipo}${litros} · ${cuando} · ${donde}${mas}`;
 }

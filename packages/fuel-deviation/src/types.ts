@@ -88,7 +88,7 @@ export interface StopDeviation {
 
 export interface StopBalance {
   stops: number;
-  /** Signed sum of `drop − engine/L·pt` over the evaluable stops, in points. */
+  /** Signed sum of `drop − engine/L·pt` over the evaluable stops that were not candidates, in points. */
   netPts: number;
   netL: number | null;
   /** Smallest accumulated loss this truck can tell from noise in the period. */

@@ -17,6 +17,13 @@ export interface TrayectoSemana {
   evento_litros?: number | null | undefined;
 }
 
+/** Un evento en la línea de tiempo: la desviación confirmada, cuándo y cuántos litros. */
+export interface EventoSemana {
+  id: string;
+  cuando: string;
+  litros: number | null;
+}
+
 const MS_DIA = 86_400_000;
 
 /** Posición de un instante dentro de la ventana, de 0 a 100. Null si no es una fecha. */
@@ -105,17 +112,28 @@ export function SemanaVehiculo({
   desde,
   hasta,
   trayectos,
+  eventos: eventosConfirmados,
 }: {
   patente: string;
   desde: string;
   hasta: string;
   trayectos: readonly TrayectoSemana[];
+  /** Las desviaciones confirmadas. Sin esto, salen de los trayectos marcados. */
+  eventos?: readonly EventoSemana[] | undefined;
 }) {
   const desdeMs = Date.parse(desde);
   const hastaMs = Date.parse(hasta);
   const dias = Math.max(1, Math.round((hastaMs - desdeMs) / MS_DIA));
   const nivel = tramosDeNivel(trayectos, desdeMs, hastaMs);
-  const eventos = trayectos.filter((t) => t.desviacion);
+  const eventos: EventoSemana[] =
+    eventosConfirmados?.slice() ??
+    trayectos
+      .filter((t) => t.desviacion)
+      .map((t) => ({
+        id: t.id,
+        cuando: t.evento_hasta ?? t.evento_desde ?? t.fin,
+        litros: t.evento_litros ?? null,
+      }));
 
   return (
     <section
@@ -237,21 +255,19 @@ export function SemanaVehiculo({
             {eventos.length === 0 ? (
               <p className="px-3 py-3 text-neutral-500 text-sm">Sin desviaciones en la semana.</p>
             ) : (
-              eventos.map((trayecto) => {
-                const cuando = trayecto.evento_hasta ?? trayecto.evento_desde ?? trayecto.fin;
+              eventos.map((evento) => {
+                const cuando = evento.cuando;
                 const x = posicionEnVentana(cuando, desdeMs, hastaMs) ?? 0;
                 const derecha = x > 60;
                 return (
                   <span
-                    key={trayecto.id}
+                    key={evento.id}
                     className="absolute top-3 flex items-center gap-1.5 whitespace-nowrap font-semibold text-danger-700 text-xs"
                     style={derecha ? { right: `${100 - x}%` } : { left: `${x}%` }}
                   >
                     <MarcaTono tono="primero" />
                     {formatoFechaHora(cuando)?.split(', ')[1]}
-                    {trayecto.evento_litros != null
-                      ? ` · −${formatoNumero(trayecto.evento_litros)} L`
-                      : ''}
+                    {evento.litros != null ? ` · −${formatoNumero(evento.litros)} L` : ''}
                   </span>
                 );
               })
