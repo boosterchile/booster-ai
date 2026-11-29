@@ -198,24 +198,27 @@ export function analyzeFuel(points: readonly FuelPoint[], opts: AnalyzeFuelOptio
   const lpp = cal.litersPerPoint;
 
   const usable = stops.filter((s) => evaluable(s, refuels));
-  const nets = usable.map((s) => netPts(s, lpp));
-  const stopNoisePts = robustSigma(nets);
+  const stopNoisePts = robustSigma(usable.map((s) => netPts(s, lpp)));
+  const threshold = Math.max(CANDIDATE_MIN_PTS, CANDIDATE_NOISE_FACTOR * stopNoisePts);
+  const candidates = usable.filter((s) => s.dropPts >= threshold && !recovers(s));
+  const deviations = candidates.map((s) => confirm(points, s, refuels, lpp, hasEngineCounter));
+
+  // The accumulated balance is for the small drops: a stop that was already a
+  // candidate on its own is reported (or discarded) there and does not count twice.
+  const enCandidatas = new Set(candidates);
+  const balanceStops = usable.filter((s) => !enCandidatas.has(s));
+  const nets = balanceStops.map((s) => netPts(s, lpp));
   const stopSigmaPts = Math.max(
     MIN_SIGMA_PTS,
     populationStdDev(nets.filter((v) => Math.abs(v) < SIGMA_OUTLIER_PTS)),
   );
   const calibration: Calibration = { ...cal, stopNoisePts, stopSigmaPts };
 
-  const threshold = Math.max(CANDIDATE_MIN_PTS, CANDIDATE_NOISE_FACTOR * stopNoisePts);
-  const deviations = usable
-    .filter((s) => s.dropPts >= threshold && !recovers(s))
-    .map((s) => confirm(points, s, refuels, lpp, hasEngineCounter));
-
   const sum = nets.reduce((a, b) => a + b, 0);
-  const floorPts = PERIOD_FLOOR_SIGMAS * stopSigmaPts * Math.sqrt(usable.length);
-  const exceeds = usable.length > 0 && sum > floorPts;
+  const floorPts = PERIOD_FLOOR_SIGMAS * stopSigmaPts * Math.sqrt(balanceStops.length);
+  const exceeds = balanceStops.length > 0 && sum > floorPts;
   const stopBalance: StopBalance = {
-    stops: usable.length,
+    stops: balanceStops.length,
     netPts: round1(sum),
     netL: lpp != null ? round1(sum * lpp) : null,
     floorL: lpp != null ? round1(floorPts * lpp) : null,

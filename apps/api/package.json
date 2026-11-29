@@ -30,6 +30,7 @@
     "@booster-ai/driver-scoring": "workspace:*",
     "@booster-ai/eco-routing": "workspace:*",
     "@booster-ai/factoring-engine": "workspace:*",
+    "@booster-ai/fuel-deviation": "workspace:*",
     "@booster-ai/logger": "workspace:*",
     "@booster-ai/matching-algorithm": "workspace:*",
     "@booster-ai/notification-fan-out": "workspace:*",

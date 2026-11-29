@@ -488,6 +488,10 @@ async function leerUmbrales(db: Db, empresaId: string): Promise<ConfigRoboCombus
   return {
     uGolpeL: row?.umbralRoboGolpeL ?? null,
     uHormigaL: row?.umbralRoboHormigaL ?? null,
+    // La regla de golpe y hormiga ya no avisa al cliente: con el IO 89 daba
+    // decenas de avisos falsos. La desviación sale del análisis confirmado por
+    // balance (`.specs/desviacion-combustible-confiable`, D1).
+    emitirAvisos: false,
   };
 }
 

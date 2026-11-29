@@ -152,17 +152,15 @@ describe('medianaLectura', () => {
 });
 
 describe('accionDe', () => {
-  it('la desviación abre su trayecto; sin el dato, los trayectos del vehículo', () => {
+  it('la desviación confirmada lleva a la ficha del camión en Booster Fleet', () => {
+    const ficha = {
+      etiqueta: 'Ver la desviación',
+      destino: { to: '/app/booster-fleet/vehiculos/$id', params: { id: A } },
+    };
     expect(accionDe(vehiculo('AAAA11', { senal: 'posible_robo', desviacion: DESVIACION }))).toEqual(
-      {
-        etiqueta: 'Analizar trayecto',
-        destino: { to: '/app/trayectos', search: { vehiculo: A, detalle: 't1' } },
-      },
+      ficha,
     );
-    expect(accionDe(vehiculo('AAAA11', { senal: 'posible_robo' }))).toEqual({
-      etiqueta: 'Analizar trayecto',
-      destino: { to: '/app/trayectos', search: { vehiculo: A } },
-    });
+    expect(accionDe(vehiculo('AAAA11', { senal: 'posible_robo' }))).toEqual(ficha);
   });
 
   it('cada señal tiene su acción y su destino', () => {
@@ -218,7 +216,7 @@ describe('descripcionDe', () => {
           },
         }),
       ),
-    ).toBe('Gradual · litros sin dato · hora sin dato · lugar sin dato · 3 en la semana');
+    ).toBe('Gradual · litros sin dato · hora sin dato · lugar sin dato · 3 en 30 días');
   });
 
   it('el consumo alto recuerda que puede ser la vía', () => {

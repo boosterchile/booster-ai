@@ -98,20 +98,24 @@ const mantencionSchema = z.object({
 });
 
 /**
- * La desviación de combustible más reciente de un vehículo en la ventana.
- * Solo viene en los vehículos con señal `posible_robo`. `desde`, `hasta` y
- * `litros` son la ventana de la baja; `lat` y `lon`, dónde empezó. Cualquiera
- * puede venir en null si la telemetría no lo trae. `total` cuenta los
- * trayectos de la ventana con aviso.
+ * La desviación de combustible confirmada más reciente de un vehículo
+ * (`.specs/desviacion-combustible-confiable`, D1: el cliente solo ve lo que el
+ * balance confirma). Solo viene en los vehículos con señal `posible_robo`.
+ * `desde` y `hasta` son la ventana: la detención en una baja (`golpe`) o el
+ * período en una pérdida acumulada (`hormiga`); `litros` lo que falta y
+ * `litros_tolerancia` su margen; `lat` y `lon`, dónde, si es una detención.
+ * `total` cuenta las confirmadas del análisis (30 días). `trayecto_id` ya no
+ * se usa: la desviación sale del análisis, no de un trayecto.
  */
 export const desviacionCombustibleSchema = z.object({
-  trayecto_id: z.string(),
+  trayecto_id: z.string().nullable(),
   inicio: z.string(),
   fin: z.string(),
   tipo: z.enum(['golpe', 'hormiga']),
   desde: z.string().nullable(),
   hasta: z.string().nullable(),
   litros: z.number().nullable(),
+  litros_tolerancia: z.number().nullable().optional(),
   lat: z.number().nullable(),
   lon: z.number().nullable(),
   total: z.number().int().min(1),
@@ -270,6 +274,21 @@ export interface MantencionEntrada {
   notas: string | null;
 }
 
+/**
+ * Una desviación confirmada por el análisis guardado de un camión: la baja en
+ * una detención (`golpe`) o la pérdida acumulada del período (`hormiga`).
+ */
+export interface DesviacionConfirmadaEntrada {
+  vehiculoId: string;
+  tipo: 'golpe' | 'hormiga';
+  desde: string | null;
+  hasta: string | null;
+  litros: number | null;
+  toleranciaL: number | null;
+  lat: number | null;
+  lon: number | null;
+}
+
 export interface EntradaPanelBoosterFleet {
   hoy: string;
   desde: string;
@@ -278,6 +297,8 @@ export interface EntradaPanelBoosterFleet {
   mantencionesTruncadas: boolean;
   vehiculos: readonly VehiculoBoosterFleet[];
   trayectos: readonly TrayectoBoosterFleet[];
+  /** Las desviaciones confirmadas del análisis de combustible guardado. */
+  desviacionesConfirmadas?: readonly DesviacionConfirmadaEntrada[] | undefined;
   /** Con `truncado`, desde cuándo son los puntos que se leyeron. */
   coberturaDesde?: string | null | undefined;
   /** Cuándo se hizo la lectura de combustible. */
@@ -392,7 +413,7 @@ interface AcumuladoCombustible {
   faltaCapacidad: boolean;
   hayFuente: boolean;
   notaNoConfiable: boolean;
-  desviaciones: TrayectoBoosterFleet[];
+  desviaciones: DesviacionConfirmadaEntrada[];
 }
 
 function vacioAcumulado(): AcumuladoCombustible {
@@ -411,33 +432,42 @@ function vacioAcumulado(): AcumuladoCombustible {
   };
 }
 
-/** Cuándo ocurrió: el fin de la baja si se conoce; si no, el fin del trayecto. */
-function instanteDesviacion(trayecto: TrayectoBoosterFleet): string {
-  return trayecto.eventoHasta ?? trayecto.fin;
+/** Cuándo ocurrió: el fin de la ventana si se conoce; si no, su inicio. */
+function instanteDesviacion(desviacion: DesviacionConfirmadaEntrada): string {
+  return desviacion.hasta ?? desviacion.desde ?? '';
 }
 
 function desviacionDe(
-  desviaciones: readonly TrayectoBoosterFleet[],
+  desviaciones: readonly DesviacionConfirmadaEntrada[],
 ): DesviacionCombustible | undefined {
-  let reciente: TrayectoBoosterFleet | undefined;
-  for (const trayecto of desviaciones) {
-    if (!reciente || instanteDesviacion(trayecto) > instanteDesviacion(reciente)) {
-      reciente = trayecto;
+  // La baja en una detención tiene fecha, hora y lugar: manda sobre la pérdida
+  // acumulada, cuyo período termina siempre al calcular el análisis.
+  let reciente: DesviacionConfirmadaEntrada | undefined;
+  for (const desviacion of desviaciones) {
+    const mejorTipo = reciente && desviacion.tipo === 'golpe' && reciente.tipo === 'hormiga';
+    const mismoTipoMasReciente =
+      reciente &&
+      desviacion.tipo === reciente.tipo &&
+      instanteDesviacion(desviacion) > instanteDesviacion(reciente);
+    if (!reciente || mejorTipo || mismoTipoMasReciente) {
+      reciente = desviacion;
     }
   }
   if (!reciente) {
     return undefined;
   }
+  const inicio = reciente.desde ?? reciente.hasta ?? '';
   return {
-    trayecto_id: reciente.id,
-    inicio: reciente.inicio,
-    fin: reciente.fin,
-    tipo: reciente.posibleRoboCombustible ? 'golpe' : 'hormiga',
-    desde: reciente.eventoDesde,
-    hasta: reciente.eventoHasta,
-    litros: reciente.eventoLitros,
-    lat: reciente.eventLat,
-    lon: reciente.eventLon,
+    trayecto_id: null,
+    inicio,
+    fin: reciente.hasta ?? inicio,
+    tipo: reciente.tipo,
+    desde: reciente.desde,
+    hasta: reciente.hasta,
+    litros: reciente.litros,
+    litros_tolerancia: reciente.toleranciaL,
+    lat: reciente.lat,
+    lon: reciente.lon,
     total: desviaciones.length,
   };
 }
@@ -458,11 +488,6 @@ function acumular(trayecto: TrayectoBoosterFleet, acumulado: AcumuladoCombustibl
     acumulado.kmConfiables += trayecto.kmCubiertos;
     acumulado.litrosConfiables += trayecto.litrosConsumidos;
   }
-  if (trayecto.posibleRoboCombustible || trayecto.posibleRoboHormiga) {
-    acumulado.desviaciones.push(trayecto);
-  }
-  acumulado.golpe = acumulado.golpe || trayecto.posibleRoboCombustible;
-  acumulado.hormiga = acumulado.hormiga || trayecto.posibleRoboHormiga;
   acumulado.faltaCapacidad = acumulado.faltaCapacidad || trayecto.ctaCapacidadEstanque;
   acumulado.hayFuente = acumulado.hayFuente || trayecto.fuenteCombustible != null;
   const notaMala = trayecto.notaCombustible?.includes('dato no confiable') === true;
@@ -533,6 +558,16 @@ function armarCombustible(entrada: EntradaPanelBoosterFleet): PanelBoosterFleet[
       continue;
     }
     acumular(trayecto, acumulado);
+  }
+  // D1: la desviación sale solo del análisis confirmado, no de los trayectos.
+  for (const desviacion of entrada.desviacionesConfirmadas ?? []) {
+    const acumulado = porVehiculo.get(desviacion.vehiculoId);
+    if (!acumulado) {
+      continue;
+    }
+    acumulado.desviaciones.push(desviacion);
+    acumulado.golpe = acumulado.golpe || desviacion.tipo === 'golpe';
+    acumulado.hormiga = acumulado.hormiga || desviacion.tipo === 'hormiga';
   }
   for (const acumulado of porVehiculo.values()) {
     if (acumulado.hayLitros) {

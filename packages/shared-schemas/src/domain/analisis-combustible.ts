@@ -1,0 +1,108 @@
+import { z } from 'zod';
+
+/**
+ * Análisis de combustible de un camión (`.specs/desviacion-combustible-confiable`,
+ * entrega 3). Lo calcula un trabajo programado con `packages/fuel-deviation`
+ * sobre 30 días y se guarda en `analisis_combustible.resultado` (migración
+ * 0094). Booster Fleet muestra solo lo confirmado (D1); el panel de Booster ve
+ * todo. Se valida al escribir y al leer.
+ */
+
+/** Sube cuando cambia el método: un análisis de otra versión se trata como ausente. */
+export const VERSION_METODO_COMBUSTIBLE = 1;
+
+/** Días de telemetría que mira el análisis. */
+export const DIAS_ANALISIS_COMBUSTIBLE = 30;
+
+export const estadoDesviacionSchema = z.enum(['confirmada', 'sin_confirmar', 'descartada']);
+export type EstadoDesviacion = z.infer<typeof estadoDesviacionSchema>;
+
+export const motivoDesviacionSchema = z.enum([
+  'faltan_litros',
+  'balance_cuadra',
+  'sin_contador_motor',
+  'sin_calibracion',
+  'sin_datos',
+  'carga_cercana',
+]);
+export type MotivoDesviacion = z.infer<typeof motivoDesviacionSchema>;
+
+export const desviacionDetencionSchema = z.object({
+  desde: z.string(),
+  hasta: z.string(),
+  lat: z.number(),
+  lng: z.number(),
+  baja_puntos: z.number(),
+  nivel_antes_pct: z.number().nullable(),
+  nivel_despues_pct: z.number().nullable(),
+  motor_l: z.number().nullable(),
+  faltante_l: z.number().nullable(),
+  tolerancia_l: z.number().nullable(),
+  estado: estadoDesviacionSchema,
+  motivo: motivoDesviacionSchema,
+});
+export type DesviacionDetencion = z.infer<typeof desviacionDetencionSchema>;
+
+export const analisisCombustibleSchema = z.object({
+  version_metodo: z.number().int(),
+  calculado_en: z.string(),
+  desde: z.string(),
+  hasta: z.string(),
+  puntos: z.number().int().min(0),
+  calibracion: z.object({
+    litros_por_punto: z.number().nullable(),
+    origen: z.enum(['camion', 'declarada', 'ninguna']),
+    ciclos: z.number().int().min(0),
+    capacidad_implicita_l: z.number().nullable(),
+    capacidad_declarada_l: z.number().nullable(),
+    revisar_capacidad: z.boolean(),
+    ruido_puntos: z.number(),
+    sigma_puntos: z.number(),
+  }),
+  tiene_contador_motor: z.boolean(),
+  desviaciones: z.array(desviacionDetencionSchema),
+  balance_detenciones: z.object({
+    detenciones: z.number().int().min(0),
+    neto_puntos: z.number(),
+    neto_l: z.number().nullable(),
+    piso_l: z.number().nullable(),
+    supera: z.boolean(),
+    estado: estadoDesviacionSchema,
+  }),
+  /** Cargas registradas contra el motor en el mes en curso. Null sin contador o sin cargas. */
+  balance_mes: z
+    .object({
+      desde: z.string(),
+      hasta: z.string(),
+      cargado_l: z.number(),
+      motor_l: z.number(),
+      cambio_estanque_l: z.number(),
+      faltante_l: z.number(),
+      tolerancia_l: z.number(),
+      supera: z.boolean(),
+    })
+    .nullable(),
+  cargas: z.array(
+    z.object({
+      carga_id: z.string(),
+      cargada_en: z.string(),
+      litros: z.number(),
+      calza: z.boolean(),
+      entregado_l: z.number().nullable(),
+      incompleta: z.boolean(),
+    }),
+  ),
+});
+export type AnalisisCombustible = z.infer<typeof analisisCombustibleSchema>;
+
+/** Una fila de `GET /admin/plataforma/combustible`. */
+export const analisisCombustiblePlataformaSchema = z.object({
+  vehiculo_id: z.string(),
+  patente: z.string(),
+  empresa: z.object({ id: z.string(), nombre: z.string() }),
+  fuente_combustible_can: z.string(),
+  analisis: analisisCombustibleSchema.nullable(),
+});
+export const listaAnalisisCombustiblePlataformaSchema = z.object({
+  vehiculos: z.array(analisisCombustiblePlataformaSchema),
+});

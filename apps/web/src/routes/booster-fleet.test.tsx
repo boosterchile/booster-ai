@@ -352,9 +352,9 @@ describe('BoosterFleetRoute', () => {
     const descripcion = screen.getByText(/−62,0 L/);
     expect(descripcion).toHaveTextContent('vie 13 nov, 03:16');
     expect(descripcion).toHaveTextContent('-34.9800, -71.2300');
-    expect(screen.getByRole('link', { name: 'Analizar trayecto' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Ver la desviación' })).toHaveAttribute(
       'href',
-      `/app/trayectos?vehiculo=${VEHICULO}&detalle=trayecto-1`,
+      `/app/booster-fleet/vehiculos/${VEHICULO}`,
     );
     expect(screen.getByText(/ventana de telemetría vino cortada/)).toBeInTheDocument();
     expect(container.textContent ?? '').not.toMatch(/robo/i);
@@ -399,7 +399,7 @@ describe('BoosterFleetRoute', () => {
     entrar(datos);
     expect(await screen.findByText('Tu camión está en orden esta semana.')).toBeInTheDocument();
     expect(screen.queryByText(/Analizar primero/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Analizar trayecto' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Ver la desviación' })).not.toBeInTheDocument();
   });
 
   it('agrupa por tono en orden de gravedad y colapsa los camiones en orden', async () => {

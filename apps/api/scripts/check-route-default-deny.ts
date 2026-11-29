@@ -89,6 +89,9 @@ export const ROUTE_CLASSIFICATION: Record<string, RouteClassificationEntry> = {
   // Solicitudes «Pedir a Booster» (.specs/frente2-cierre §3.4).
   // firebaseAuth + userContext preceden el mount; gate adicional requirePlatformAdmin.
   createAdminSolicitudesBoosterRoutes: { category: 'ENFORCED', rationale: '' },
+  // Revisión de combustible (.specs/desviacion-combustible-confiable, plan 3a).
+  // firebaseAuth + userContext preceden el mount; gate adicional requirePlatformAdmin.
+  createAdminCombustibleRoutes: { category: 'ENFORCED', rationale: '' },
   createAdminCobraHoyRoutes: { category: 'ENFORCED', rationale: '' },
   createAdminStakeholderOrgsRoutes: { category: 'ENFORCED', rationale: '' },
   // T10-24 — firebaseAuth + userContext preceden el mount; gate requirePlatformAdmin.

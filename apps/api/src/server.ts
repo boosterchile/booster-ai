@@ -29,6 +29,7 @@ import { createUserContextMiddleware } from './middleware/user-context.js';
 import { crearGuardiaVisibilidadTransportista } from './middleware/visibilidad-transportista.js';
 import { createAdminBackfillDistanciaRoutes } from './routes/admin-backfill-distancia.js';
 import { createAdminCobraHoyRoutes } from './routes/admin-cobra-hoy.js';
+import { createAdminCombustibleRoutes } from './routes/admin-combustible.js';
 import { createAdminConfiguracionComercialRoutes } from './routes/admin-configuracion-comercial.js';
 import { createAdminDispositivosPlataformaRoutes } from './routes/admin-dispositivos-plataforma.js';
 import { createAdminDispositivosRoutes } from './routes/admin-dispositivos.js';
@@ -904,6 +905,25 @@ export function createServer(opts: CreateServerOptions): Hono {
     app.route(
       '/admin/plataforma/solicitudes',
       createAdminSolicitudesBoosterRoutes({ db: opts.db, logger }),
+    );
+
+    // Platform-admin: revisión del análisis de combustible por camión
+    // (`.specs/desviacion-combustible-confiable`, plan 3a). Mismo chain.
+    app.use('/admin/plataforma/combustible', firebaseAuthMiddleware);
+    app.use('/admin/plataforma/combustible/*', firebaseAuthMiddleware);
+    app.use(
+      '/admin/plataforma/combustible',
+      userContextMiddleware,
+      impersonationWriteGuardMiddleware,
+    );
+    app.use(
+      '/admin/plataforma/combustible/*',
+      userContextMiddleware,
+      impersonationWriteGuardMiddleware,
+    );
+    app.route(
+      '/admin/plataforma/combustible',
+      createAdminCombustibleRoutes({ db: opts.db, logger }),
     );
 
     // Admin platform-wide: gestión de adelantos Cobra Hoy (ADR-029 v1 /

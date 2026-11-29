@@ -80,6 +80,9 @@ importers:
       '@booster-ai/factoring-engine':
         specifier: workspace:*
         version: link:../../packages/factoring-engine
+      '@booster-ai/fuel-deviation':
+        specifier: workspace:*
+        version: link:../../packages/fuel-deviation
       '@booster-ai/logger':
         specifier: workspace:*
         version: link:../../packages/logger
