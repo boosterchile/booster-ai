@@ -336,6 +336,78 @@ describe('BoosterFleetVehiculoRoute', () => {
     expect(screen.queryByTestId('mapa-evento')).not.toBeInTheDocument();
   });
 
+  it('con cargas registradas muestra el balance del mes y dice si falta combustible', async () => {
+    const datos = panel();
+    const fila = datos.combustible.vehiculos[0];
+    if (fila) {
+      fila.balance_mes = {
+        desde: '2026-11-01T03:00:00.000Z',
+        hasta: '2026-11-17T15:00:00.000Z',
+        cargado_l: 1200,
+        motor_l: 1010,
+        cambio_estanque_l: 20,
+        faltante_l: 170,
+        tolerancia_l: 52.7,
+        supera: true,
+      };
+    }
+    entrar(datos);
+    const bloque = within(await screen.findByRole('region', { name: 'Balance del mes' }));
+    expect(bloque.getByText('dom 1 nov a mar 17 nov')).toBeInTheDocument();
+    expect(bloque.getByText('1.200,0 L')).toBeInTheDocument();
+    expect(bloque.getByText('1.010,0 L')).toBeInTheDocument();
+    expect(bloque.getByText('+20,0 L')).toBeInTheDocument();
+    expect(bloque.getByText('170,0 L')).toBeInTheDocument();
+    expect(bloque.getByText(/Faltan 170,0 L, más que el margen de ± 52,7 L/)).toBeInTheDocument();
+  });
+
+  it('un balance dentro del margen dice que cuadra', async () => {
+    const datos = panel();
+    const fila = datos.combustible.vehiculos[0];
+    if (fila) {
+      fila.balance_mes = {
+        desde: '2026-11-01T03:00:00.000Z',
+        hasta: '2026-11-17T15:00:00.000Z',
+        cargado_l: 1000,
+        motor_l: 1010,
+        cambio_estanque_l: -22,
+        faltante_l: 12,
+        tolerancia_l: 52.7,
+        supera: false,
+      };
+    }
+    entrar(datos);
+    const bloque = within(await screen.findByRole('region', { name: 'Balance del mes' }));
+    expect(bloque.getByText('−22,0 L')).toBeInTheDocument();
+    expect(
+      bloque.getByText(/Cuadra: la diferencia cabe en el margen de ± 52,7 L/),
+    ).toBeInTheDocument();
+    expect(bloque.queryByText(/Faltan/)).not.toBeInTheDocument();
+  });
+
+  it('sin cargas del mes invita a registrarlas en la ficha del vehículo', async () => {
+    const datos = panel();
+    const fila = datos.combustible.vehiculos[0];
+    if (fila) {
+      fila.registrar_cargas = true;
+    }
+    entrar(datos);
+    const bloque = within(await screen.findByRole('region', { name: 'Balance del mes' }));
+    expect(
+      bloque.getByText(/Registra las cargas de combustible de este camión/),
+    ).toBeInTheDocument();
+    expect(bloque.getByRole('link', { name: 'Registrar cargas' })).toHaveAttribute(
+      'href',
+      `/app/vehiculos/${VEHICULO}`,
+    );
+  });
+
+  it('sin balance ni invitación no muestra la sección', async () => {
+    entrar();
+    await screen.findByRole('heading', { name: 'La semana de AAAA11' });
+    expect(screen.queryByRole('region', { name: 'Balance del mes' })).not.toBeInTheDocument();
+  });
+
   it('la semana ubica cada trayecto en su día y marca el de la desviación', async () => {
     entrar();
     expect(await screen.findByRole('heading', { name: 'La semana de AAAA11' })).toBeInTheDocument();

@@ -337,6 +337,8 @@ describe('armarPanelBoosterFleet', () => {
       lon: -70.6,
       total: 1,
     });
+    // El análisis tiene contador y calibración pero ninguna carga del mes.
+    expect(panel.combustible.vehiculos[0]?.registrar_cargas).toBe(true);
     expect(panel.mantenciones.en_taller).toEqual([{ vehiculo_id: VEHICULO, patente: 'AAAA11' }]);
     expect(panel.documental.conductores[0]?.rut).toBe('');
 

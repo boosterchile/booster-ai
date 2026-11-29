@@ -14,7 +14,11 @@ import { and, desc, eq, isNull, ne } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { mantencionesVehiculo, vehicles } from '../db/schema.js';
 import { getBusinessHistogram } from '../observability/business-metrics.js';
-import { desviacionesConfirmadasDe, leerAnalisisDeEmpresa } from './analisis-combustible.js';
+import {
+  balancesMesDe,
+  desviacionesConfirmadasDe,
+  leerAnalisisDeEmpresa,
+} from './analisis-combustible.js';
 import { leerEntradaDocumental, leerZonaEmpresa } from './documental-flota.js';
 import { PRESUPUESTO_PUNTOS_PANEL, leerTrayectosDeLaFlota } from './listar-trayectos-teltonika.js';
 
@@ -114,6 +118,7 @@ export async function armarPanelBoosterFleet(opts: {
 
   // D1: el cliente ve solo las desviaciones que el análisis confirmó por balance.
   const analisis = await (opts.leerAnalisis ?? leerAnalisisDeEmpresa)(opts.db, opts.empresaId);
+  const balanceMes = balancesMesDe(analisis);
 
   const mantenciones = filasMantencion
     .slice(0, TOPE_MANTENCIONES)
@@ -148,6 +153,8 @@ export async function armarPanelBoosterFleet(opts: {
       fuenteCombustible: trayecto.fuenteCombustible,
     })),
     desviacionesConfirmadas: desviacionesConfirmadasDe(analisis),
+    balancesMes: balanceMes.balances,
+    vehiculosSinCargasMes: balanceMes.sinCargas,
     mantenciones,
   });
 }

@@ -9,6 +9,7 @@ import {
   type CargaParaAnalisis,
   analizarCombustibleFlota,
   armarAnalisisCombustible,
+  balancesMesDe,
   desviacionesConfirmadasDe,
   filaASerie,
   inicioMesSantiago,
@@ -92,13 +93,46 @@ describe('armarAnalisisCombustible', () => {
     const analisis = armar(s, { cargas });
     expect(analisis.balance_mes).not.toBeNull();
     expect(analisis.balance_mes?.cargado_l).toBe(1140);
-    expect(analisis.balance_mes?.desde).toBe('2026-11-01T03:00:00.000Z');
+    // La telemetría parte después del día 1: el período parte con ella.
+    expect(analisis.balance_mes?.desde).toBe(new Date(s.points[0]?.tMs ?? 0).toISOString());
     expect(analisis.balance_mes?.faltante_l ?? 0).toBeGreaterThan(60);
     expect(analisis.cargas.map((c) => [c.carga_id, c.calza])).toEqual([
       ['c-0', true],
       ['c-1', true],
       ['c-2', true],
     ]);
+  });
+
+  it('con telemetría desde antes, el balance parte el día 1 y no cuenta cargas del mes anterior', () => {
+    const s = new SeriesBuilder({
+      capacityL: 560,
+      startLiters: 200,
+      startMs: Date.UTC(2026, 9, 29, 12),
+    });
+    const cargas: CargaParaAnalisis[] = [];
+    for (let c = 0; c < 6; c++) {
+      cargas.push({ id: `c-${c}`, cargadaEn: new Date(s.nowMs + 60_000), litros: 380 });
+      s.refuel(380, { stopMin: 20 });
+      for (let leg = 0; leg < 8; leg++) {
+        s.drive(90, 70, 32).stop(30);
+      }
+    }
+    const analisis = armar(s, { cargas });
+    const delMes = cargas.filter((c) => c.cargadaEn.getTime() > Date.parse('2026-11-01T03:00:00Z'));
+    expect(delMes.length).toBeLessThan(cargas.length);
+    expect(analisis.balance_mes?.desde).toBe('2026-11-01T03:00:00.000Z');
+    expect(analisis.balance_mes?.cargado_l).toBe(380 * delMes.length);
+    expect(analisis.balance_mes?.supera).toBe(false);
+  });
+
+  it('una carga del mes anterior al primer punto de telemetría no abre un balance sin datos', () => {
+    const s = honestCycles(camion(), 3);
+    const antesDeLaTelemetria = new Date((s.points[0]?.tMs ?? 0) - 3 * 3_600_000);
+    const analisis = armar(s, {
+      cargas: [{ id: 'temprana', cargadaEn: antesDeLaTelemetria, litros: 300 }],
+    });
+    expect(antesDeLaTelemetria.toISOString() > '2026-11-01T03:00:00.000Z').toBe(true);
+    expect(analisis.balance_mes).toBeNull();
   });
 
   it('con cargas pero sin contador del motor no hay balance del mes', () => {
@@ -361,5 +395,75 @@ describe('desviacionesConfirmadasDe', () => {
       },
     };
     expect(desviacionesConfirmadasDe(new Map([['v-1', analisis]]))).toEqual([]);
+  });
+});
+
+describe('balancesMesDe', () => {
+  function base(extra: Partial<AnalisisCombustible> = {}): AnalisisCombustible {
+    const ahora = new Date('2026-11-29T12:00:00Z');
+    return {
+      ...armarAnalisisCombustible({
+        puntos: [],
+        capacidadDeclaradaL: 560,
+        cargas: [],
+        desde: new Date('2026-10-30T12:00:00Z'),
+        hasta: ahora,
+        ahora,
+      }),
+      ...extra,
+    };
+  }
+  const mes = {
+    desde: '2026-11-01T03:00:00.000Z',
+    hasta: '2026-11-29T12:00:00.000Z',
+    cargado_l: 1200,
+    motor_l: 1010,
+    cambio_estanque_l: 20,
+    faltante_l: 170,
+    tolerancia_l: 52.7,
+    supera: true,
+  };
+
+  it('con balance del mes lo entrega; ese camión no pide registrar cargas', () => {
+    const r = balancesMesDe(
+      new Map([['v-1', base({ balance_mes: mes, tiene_contador_motor: true })]]),
+    );
+    expect(r.balances).toEqual([
+      {
+        vehiculoId: 'v-1',
+        desde: mes.desde,
+        hasta: mes.hasta,
+        cargadoL: 1200,
+        motorL: 1010,
+        cambioEstanqueL: 20,
+        faltanteL: 170,
+        toleranciaL: 52.7,
+        supera: true,
+      },
+    ]);
+    expect(r.sinCargas).toEqual([]);
+  });
+
+  it('con contador y calibración pero sin balance, pide registrar cargas', () => {
+    const r = balancesMesDe(new Map([['v-1', base({ tiene_contador_motor: true })]]));
+    expect(r.balances).toEqual([]);
+    expect(r.sinCargas).toEqual(['v-1']);
+  });
+
+  it('sin contador del motor o sin calibración no pide nada: no podría cuadrar', () => {
+    const sinContador = base({ tiene_contador_motor: false });
+    const sinCalibrar = base({ tiene_contador_motor: true });
+    sinCalibrar.calibracion = {
+      ...sinCalibrar.calibracion,
+      litros_por_punto: null,
+      origen: 'ninguna',
+    };
+    const r = balancesMesDe(
+      new Map([
+        ['v-1', sinContador],
+        ['v-2', sinCalibrar],
+      ]),
+    );
+    expect(r).toEqual({ balances: [], sinCargas: [] });
   });
 });

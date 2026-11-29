@@ -455,6 +455,16 @@ const platformAdminSolicitudesRoute = createRoute({
   ),
 });
 
+// .specs/desviacion-combustible-confiable (plan 3b) — revisión de combustible.
+const platformAdminCombustibleRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/app/platform-admin/combustible',
+  component: lazyRouteComponent(
+    () => import('./routes/platform-admin-combustible.js'),
+    'PlatformAdminCombustibleRoute',
+  ),
+});
+
 // T10-24 / ADR-012 Capa 2 — observatorio urbano (vista interna).
 const platformAdminObservatorioRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -756,6 +766,7 @@ const routeTree = rootRoute.addChildren([
   platformAdminTeltonikaRoute,
   platformAdminFlotaRoute,
   platformAdminSolicitudesRoute,
+  platformAdminCombustibleRoute,
   platformAdminStakeholdersRoute,
   platformAdminObservatorioRoute,
   platformAdminImpersonarRoute,

@@ -1,6 +1,7 @@
-import { Button, Card, CardBody, CardHeader } from '@booster-ai/ui-components';
+import { Card, CardBody, CardHeader } from '@booster-ai/ui-components';
+import { Link } from '@tanstack/react-router';
 import { Leaf } from 'lucide-react';
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Layout } from '../components/Layout.js';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
 import type { MeResponse } from '../hooks/use-me.js';
@@ -13,8 +14,6 @@ interface EmpresaHuella {
   id: string;
   legal_name: string;
   carbon_measurement_enabled: boolean;
-  umbral_robo_golpe_l: number | null;
-  umbral_robo_hormiga_l: number | null;
 }
 
 /**
@@ -54,9 +53,9 @@ function EmpresaPage({ me }: { me: MeOnboarded }) {
     try {
       const res = await api.get<EmpresaHuella>('/me/empresa');
       setHuella({
-        ...res,
-        umbral_robo_golpe_l: res.umbral_robo_golpe_l ?? null,
-        umbral_robo_hormiga_l: res.umbral_robo_hormiga_l ?? null,
+        id: res.id,
+        legal_name: res.legal_name,
+        carbon_measurement_enabled: res.carbon_measurement_enabled,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -124,22 +123,7 @@ function EmpresaPage({ me }: { me: MeOnboarded }) {
           </p>
         )}
 
-        {canManage && empresa?.is_transportista && !loading && huella ? (
-          <UmbralesCombustible
-            golpeL={huella.umbral_robo_golpe_l}
-            hormigaL={huella.umbral_robo_hormiga_l}
-            onGuardado={(golpe, hormiga) =>
-              setHuella((prev) =>
-                prev
-                  ? { ...prev, umbral_robo_golpe_l: golpe, umbral_robo_hormiga_l: hormiga }
-                  : prev,
-              )
-            }
-          />
-        ) : null}
-        {canManage && empresa?.is_transportista && (loading || !huella) ? (
-          <p className="mt-8 text-neutral-500 text-sm">Cargando umbrales…</p>
-        ) : null}
+        {canManage && empresa?.is_transportista ? <DesviacionesCombustible /> : null}
 
         {canManage && (
           <Card className="mt-8">
@@ -197,137 +181,38 @@ function EmpresaPage({ me }: { me: MeOnboarded }) {
   );
 }
 
-function UmbralesCombustible({
-  golpeL,
-  hormigaL,
-  onGuardado,
-}: {
-  golpeL: number | null;
-  hormigaL: number | null;
-  onGuardado: (golpe: number | null, hormiga: number | null) => void;
-}) {
-  const [golpe, setGolpe] = useState(golpeL == null ? '' : String(golpeL));
-  const [hormiga, setHormiga] = useState(hormigaL == null ? '' : String(hormigaL));
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
-
-  useEffect(() => {
-    setGolpe(golpeL == null ? '' : String(golpeL));
-    setHormiga(hormigaL == null ? '' : String(hormigaL));
-  }, [golpeL, hormigaL]);
-
-  async function guardar(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (saving) {
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    setSuccess(null);
-    const golpeNum = golpe === '' ? null : Number(golpe);
-    const hormigaNum = hormiga === '' ? null : Number(hormiga);
-    try {
-      const res = await api.patch<{
-        umbral_robo_golpe_l: number | null;
-        umbral_robo_hormiga_l: number | null;
-      }>('/me/empresa/umbrales-combustible', {
-        umbral_robo_golpe_l: golpeNum,
-        umbral_robo_hormiga_l: hormigaNum,
-      });
-      onGuardado(res.umbral_robo_golpe_l, res.umbral_robo_hormiga_l);
-      setSuccess('Listo. Guardamos los umbrales para toda la flota.');
-    } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? 'No se pudieron guardar los umbrales. Prueba de nuevo.'
-          : err instanceof Error
-            ? err.message
-            : String(err);
-      setError(msg);
-    } finally {
-      setSaving(false);
-    }
-  }
-
+/**
+ * Cómo detecta Booster las desviaciones de combustible
+ * (`.specs/desviacion-combustible-confiable`, plan 3b). Reemplaza al formulario
+ * de umbrales de golpe y hormiga: esa regla ya no avisa, así que no hay nada
+ * que configurar. Lo que sí mejora la detección es registrar las cargas.
+ */
+function DesviacionesCombustible() {
   return (
-    <Card className="mt-8">
-      <CardHeader>Avisos de combustible</CardHeader>
-      <CardBody>
-        <form onSubmit={(event) => void guardar(event)}>
-          <fieldset className="flex flex-col gap-4" disabled={saving}>
-            <legend className="font-medium text-neutral-900 text-sm">Umbrales de la empresa</legend>
-            <div>
-              <label htmlFor="umbral-golpe" className="font-medium text-neutral-900 text-sm">
-                Umbral de golpe único
-              </label>
-              <p id="umbral-golpe-help" className="mt-1 text-neutral-600 text-sm">
-                Si el combustible baja de una, con el vehículo quieto, marcamos «desviación de
-                combustible». Menos de 5 L no se ofrece: el sensor hace ruido. Si no eliges nada,
-                usamos 8 L (o el 2 % del estanque, si lo conocemos).
-              </p>
-              <select
-                id="umbral-golpe"
-                name="umbral_robo_golpe_l"
-                className="mt-2 block rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
-                value={golpe}
-                aria-describedby="umbral-golpe-help"
-                onChange={(event) => setGolpe(event.target.value)}
-              >
-                <option value="">Predeterminado (8 L)</option>
-                {rango(5, 20).map((litros) => (
-                  <option key={litros} value={String(litros)}>
-                    {litros} L
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="umbral-hormiga" className="font-medium text-neutral-900 text-sm">
-                Umbral de desviación gradual
-              </label>
-              <p id="umbral-hormiga-help" className="mt-1 text-neutral-600 text-sm">
-                Varias bajas chicas, separadas, suman este umbral y marcamos «desviación gradual».
-                Es otro aviso, distinto del golpe. Si no eliges nada, usamos 10 L.
-              </p>
-              <select
-                id="umbral-hormiga"
-                name="umbral_robo_hormiga_l"
-                className="mt-2 block rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
-                value={hormiga}
-                aria-describedby="umbral-hormiga-help"
-                onChange={(event) => setHormiga(event.target.value)}
-              >
-                <option value="">Predeterminado (10 L)</option>
-                {rango(8, 30).map((litros) => (
-                  <option key={litros} value={String(litros)}>
-                    {litros} L
-                  </option>
-                ))}
-              </select>
-            </div>
-            <Button variant="primary" type="submit" className="w-fit" disabled={saving}>
-              Guardar umbrales
-            </Button>
-          </fieldset>
-          {error ? (
-            <p role="alert" className="mt-4 text-danger-700 text-sm">
-              {error}
-            </p>
-          ) : null}
-          {success ? (
-            <output className="mt-4 block text-sm text-success-700">{success}</output>
-          ) : null}
-        </form>
-      </CardBody>
-    </Card>
+    <section aria-labelledby="desviaciones-combustible" className="mt-8">
+      <Card>
+        <CardHeader>
+          <span id="desviaciones-combustible">Desviaciones de combustible</span>
+        </CardHeader>
+        <CardBody>
+          <p className="text-neutral-700 text-sm">
+            Booster Fleet muestra una desviación solo cuando el balance lo confirma: el estanque
+            bajó más de lo que quemó el motor. Las bajas que el motor explica, o que son ruido del
+            sensor, no aparecen. No hay umbrales que configurar.
+          </p>
+          <p className="mt-3 text-neutral-700 text-sm">
+            Registra las cargas de combustible de cada camión, con sus litros y su fecha. Con eso
+            Booster compara lo cargado con lo que quemó el motor en el mes, y así se ven las
+            pérdidas chicas que el sensor de nivel no alcanza a ver.
+          </p>
+          <Link
+            to="/app/vehiculos"
+            className="mt-3 inline-block font-medium text-primary-700 text-sm underline"
+          >
+            Ir a los vehículos
+          </Link>
+        </CardBody>
+      </Card>
+    </section>
   );
-}
-
-function rango(desde: number, hasta: number): number[] {
-  const valores: number[] = [];
-  for (let litros = desde; litros <= hasta; litros++) {
-    valores.push(litros);
-  }
-  return valores;
 }

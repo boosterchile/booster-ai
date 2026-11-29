@@ -225,6 +225,7 @@ function Contenido({
       <div className="mt-6 grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_23rem]">
         <div className="space-y-6">
           <TablaTrayectos trayectos={trayectos} cargando={q.isLoading} />
+          <BalanceDelMes vehiculo={vehiculo} />
           <section aria-labelledby="semana-combustible" className={PANEL}>
             <h2
               id="semana-combustible"
@@ -326,6 +327,72 @@ function Dato({ nombre, valor }: { nombre: string; valor: string }) {
       <dt className="text-neutral-600">{nombre}</dt>
       <dd className="font-medium text-neutral-900 tabular-nums">{valor}</dd>
     </div>
+  );
+}
+
+/** Con signo: lo que subió o bajó el estanque entre el inicio y el fin del período. */
+function conSigno(litros: number): string {
+  const signo = litros > 0 ? '+' : litros < 0 ? '−' : '';
+  return `${signo}${formatoNumero(Math.abs(litros))} L`;
+}
+
+/**
+ * Litros cargados contra litros que quemó el motor en el mes
+ * (`.specs/desviacion-combustible-confiable`, plan 3b). Es la cuenta que ve
+ * las pérdidas chicas que el sensor de nivel no alcanza a ver. Sin cargas
+ * registradas, invita a registrarlas; sin contador del motor no se muestra.
+ */
+function BalanceDelMes({ vehiculo }: { vehiculo: VehiculoFlota }) {
+  const balance = vehiculo.balance_mes;
+  if (!balance && !vehiculo.registrar_cargas) {
+    return null;
+  }
+  const dia = (iso: string) => (formatoFechaHora(iso) ?? '').split(', ')[0] ?? '';
+  return (
+    <section aria-labelledby="balance-mes" className={PANEL}>
+      <h2
+        id="balance-mes"
+        className="flex items-center gap-2 px-4 py-3 font-semibold text-neutral-900"
+      >
+        <Fuel className="h-4 w-4" aria-hidden /> Balance del mes
+      </h2>
+      {balance ? (
+        <>
+          <dl>
+            <Dato nombre="Período" valor={`${dia(balance.desde)} a ${dia(balance.hasta)}`} />
+            <Dato nombre="Cargado" valor={`${formatoNumero(balance.cargado_l)} L`} />
+            <Dato nombre="Quemado por el motor" valor={`${formatoNumero(balance.motor_l)} L`} />
+            <Dato nombre="Cambio en el estanque" valor={conSigno(balance.cambio_estanque_l)} />
+            <Dato nombre="Diferencia" valor={`${formatoNumero(balance.faltante_l)} L`} />
+          </dl>
+          <p
+            className={
+              balance.supera
+                ? 'border-neutral-200 border-t px-4 py-3 font-medium text-danger-700 text-sm'
+                : 'border-neutral-200 border-t px-4 py-3 text-neutral-700 text-sm'
+            }
+          >
+            {balance.supera
+              ? `Faltan ${formatoNumero(balance.faltante_l)} L, más que el margen de ± ${formatoNumero(balance.tolerancia_l)} L: se cargó más de lo que el motor quemó y de lo que quedó en el estanque.`
+              : `Cuadra: la diferencia cabe en el margen de ± ${formatoNumero(balance.tolerancia_l)} L.`}
+          </p>
+        </>
+      ) : (
+        <div className="border-neutral-200 border-t px-4 py-3 text-sm">
+          <p className="text-neutral-700">
+            Registra las cargas de combustible de este camión para comparar lo cargado con lo que
+            quemó el motor. Así se ven las pérdidas chicas que el sensor de nivel no alcanza a ver.
+          </p>
+          <Link
+            to="/app/vehiculos/$id"
+            params={{ id: vehiculo.vehiculo_id }}
+            className="mt-2 inline-block font-medium text-primary-700 underline"
+          >
+            Registrar cargas
+          </Link>
+        </div>
+      )}
+    </section>
   );
 }
 

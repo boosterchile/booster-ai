@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  type BalanceMesEntrada,
   type DesviacionConfirmadaEntrada,
   type EntradaPanelBoosterFleet,
   type MantencionEntrada,
@@ -604,6 +605,55 @@ describe('desviación en el panel: solo la confirmada por balance (D1)', () => {
       }),
     );
     expect(panel.combustible.vehiculos[0]?.senal).not.toBe('posible_robo');
+  });
+});
+
+describe('balance del mes en el panel', () => {
+  const balance: BalanceMesEntrada = {
+    vehiculoId: A,
+    desde: '2026-11-01T03:00:00.000Z',
+    hasta: '2026-11-17T12:00:00.000Z',
+    cargadoL: 1200,
+    motorL: 1010,
+    cambioEstanqueL: 20,
+    faltanteL: 170,
+    toleranciaL: 52.7,
+    supera: true,
+  };
+
+  it('el camión con cargas registradas trae su balance del mes', () => {
+    const panel = componerPanelBoosterFleet(
+      entrada({ vehiculos: [vehiculo(A, 'AAAA11')], balancesMes: [balance] }),
+    );
+    expect(panel.combustible.vehiculos[0]?.balance_mes).toEqual({
+      desde: '2026-11-01T03:00:00.000Z',
+      hasta: '2026-11-17T12:00:00.000Z',
+      cargado_l: 1200,
+      motor_l: 1010,
+      cambio_estanque_l: 20,
+      faltante_l: 170,
+      tolerancia_l: 52.7,
+      supera: true,
+    });
+    expect(panel.combustible.vehiculos[0]?.registrar_cargas).toBeUndefined();
+    expect(panelBoosterFleetSchema.safeParse(panel).success).toBe(true);
+  });
+
+  it('el camión que puede cuadrar y no tiene cargas del mes pide registrarlas', () => {
+    const panel = componerPanelBoosterFleet(
+      entrada({ vehiculos: [vehiculo(A, 'AAAA11')], vehiculosSinCargasMes: [A] }),
+    );
+    const fila = panel.combustible.vehiculos[0];
+    expect(fila?.registrar_cargas).toBe(true);
+    expect(fila && 'balance_mes' in fila).toBe(false);
+    expect(panelBoosterFleetSchema.safeParse(panel).success).toBe(true);
+  });
+
+  it('sin análisis no trae ninguno de los dos campos', () => {
+    const panel = componerPanelBoosterFleet(entrada({ vehiculos: [vehiculo(A, 'AAAA11')] }));
+    const fila = panel.combustible.vehiculos[0];
+    expect(fila && 'balance_mes' in fila).toBe(false);
+    expect(fila && 'registrar_cargas' in fila).toBe(false);
   });
 });
 
