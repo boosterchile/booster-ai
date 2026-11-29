@@ -122,6 +122,25 @@ export const desviacionCombustibleSchema = z.object({
 });
 
 /**
+ * Balance del mes en curso de un camión: litros cargados (registrados por la
+ * empresa) contra litros que quemó el motor, más el cambio en el estanque
+ * (`.specs/desviacion-combustible-confiable`, plan 3b). `faltante_l` positivo
+ * es combustible que salió del estanque sin quemarse; `supera` dice si pasa el
+ * margen `tolerancia_l`.
+ */
+export const balanceMesCombustibleSchema = z.object({
+  desde: z.string(),
+  hasta: z.string(),
+  cargado_l: z.number(),
+  motor_l: z.number(),
+  cambio_estanque_l: z.number(),
+  faltante_l: z.number(),
+  tolerancia_l: z.number(),
+  supera: z.boolean(),
+});
+export type BalanceMesCombustible = z.infer<typeof balanceMesCombustibleSchema>;
+
+/**
  * Solicitudes «Pedir a Booster» abiertas de la empresa (`.specs/frente2-cierre`
  * §3.4): la fila del camión se muestra «Pedido a Booster» también al recargar.
  */
@@ -170,6 +189,10 @@ export const panelBoosterFleetSchema = z.object({
         litros_por_100_km: z.number().nullable(),
         alertas: z.array(z.enum(['golpe', 'hormiga', 'falta_capacidad'])),
         desviacion: desviacionCombustibleSchema.optional(),
+        /** Solo si hay cargas registradas en el mes y contador del motor. */
+        balance_mes: balanceMesCombustibleSchema.optional(),
+        /** El camión puede cuadrar el mes y no tiene cargas registradas en él. */
+        registrar_cargas: z.literal(true).optional(),
       }),
     ),
   }),
@@ -289,6 +312,19 @@ export interface DesviacionConfirmadaEntrada {
   lon: number | null;
 }
 
+/** El balance del mes de un camión, del análisis de combustible guardado. */
+export interface BalanceMesEntrada {
+  vehiculoId: string;
+  desde: string;
+  hasta: string;
+  cargadoL: number;
+  motorL: number;
+  cambioEstanqueL: number;
+  faltanteL: number;
+  toleranciaL: number;
+  supera: boolean;
+}
+
 export interface EntradaPanelBoosterFleet {
   hoy: string;
   desde: string;
@@ -299,6 +335,10 @@ export interface EntradaPanelBoosterFleet {
   trayectos: readonly TrayectoBoosterFleet[];
   /** Las desviaciones confirmadas del análisis de combustible guardado. */
   desviacionesConfirmadas?: readonly DesviacionConfirmadaEntrada[] | undefined;
+  /** Balance del mes de los camiones con cargas registradas y contador del motor. */
+  balancesMes?: readonly BalanceMesEntrada[] | undefined;
+  /** Camiones que pueden cuadrar el mes y no tienen cargas registradas en él. */
+  vehiculosSinCargasMes?: readonly string[] | undefined;
   /** Con `truncado`, desde cuándo son los puntos que se leyeron. */
   coberturaDesde?: string | null | undefined;
   /** Cuándo se hizo la lectura de combustible. */
@@ -593,6 +633,11 @@ function armarCombustible(entrada: EntradaPanelBoosterFleet): PanelBoosterFleet[
     return [{ id: vehiculo.id, ratio }];
   });
 
+  const balancePorVehiculo = new Map(
+    (entrada.balancesMes ?? []).map((balance) => [balance.vehiculoId, balance]),
+  );
+  const sinCargasMes = new Set(entrada.vehiculosSinCargasMes ?? []);
+
   const vehiculos = flota
     .map((vehiculo) => {
       const acumulado = porVehiculo.get(vehiculo.id) ?? vacioAcumulado();
@@ -616,6 +661,7 @@ function armarCombustible(entrada: EntradaPanelBoosterFleet): PanelBoosterFleet[
         alertas.push('falta_capacidad');
       }
       const desviacion = desviacionDe(acumulado.desviaciones);
+      const balance = balancePorVehiculo.get(vehiculo.id);
       return {
         vehiculo_id: vehiculo.id,
         patente: vehiculo.patente,
@@ -625,6 +671,22 @@ function armarCombustible(entrada: EntradaPanelBoosterFleet): PanelBoosterFleet[
         litros_por_100_km: ratio,
         alertas,
         ...(desviacion ? { desviacion } : {}),
+        ...(balance
+          ? {
+              balance_mes: {
+                desde: balance.desde,
+                hasta: balance.hasta,
+                cargado_l: balance.cargadoL,
+                motor_l: balance.motorL,
+                cambio_estanque_l: balance.cambioEstanqueL,
+                faltante_l: balance.faltanteL,
+                tolerancia_l: balance.toleranciaL,
+                supera: balance.supera,
+              },
+            }
+          : sinCargasMes.has(vehiculo.id)
+            ? { registrar_cargas: true as const }
+            : {}),
       };
     })
     .sort(

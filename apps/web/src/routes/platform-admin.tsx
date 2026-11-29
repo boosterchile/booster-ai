@@ -42,6 +42,7 @@ const ACCESOS: ReadonlyArray<{
     | '/app/platform-admin/teltonika'
     | '/app/platform-admin/flota'
     | '/app/platform-admin/solicitudes'
+    | '/app/platform-admin/combustible'
     | '/app/platform-admin/stakeholders'
     | '/app/platform-admin/matching'
     | '/app/platform-admin/observability'
@@ -89,6 +90,12 @@ const ACCESOS: ReadonlyArray<{
     title: 'Solicitudes a Booster',
     desc: 'Lo que las empresas piden con «Pedir a Booster», como configurar la fuente CAN de combustible.',
     testId: 'solicitudes-booster-link',
+  },
+  {
+    to: '/app/platform-admin/combustible',
+    title: 'Revisión de combustible',
+    desc: 'El análisis de combustible de cada camión: bajas sin confirmar, capacidad a revisar y cargas que no calzan.',
+    testId: 'combustible-link',
   },
   {
     to: '/app/platform-admin/stakeholders',

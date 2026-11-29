@@ -20,11 +20,22 @@ El método necesita 30 días por camión (ciclos entre cargas para calibrar, rui
 
 Una misma extracción de 60 L aparecía dos veces: como baja confirmada y otra vez como pérdida acumulada, porque el balance en detenciones sumaba también las detenciones ya reportadas como candidatas. Y como la acumulada termina siempre al calcular, tapaba a la baja con lugar. Arreglado en `packages/fuel-deviation`: el balance acumulado cuenta solo las detenciones que no fueron candidatas (test con rojo exhibido); y el panel prefiere la baja con lugar sobre la acumulada. Con el arreglo, la prueba sobre los seis camiones sigue en 0 al cliente y el piso baja algo (KFKW23 465 → 414 L, LFGR63 246 → 222 L).
 
-## Entrega 3b — pantallas (PR siguiente)
+## Entrega 3b — pantallas
 
-- Booster Fleet: la desviación confirmada con fecha, hora, lugar, litros como rango y la evidencia (nivel antes y después, litros del motor). El balance del mes cuando hay cargas registradas: «Cargado X L · quemado Y L · diferencia Z L».
-- Panel de plataforma: la vista de revisión de combustible por camión.
-- Empresa: el formulario de umbrales de golpe y hormiga de la regla vieja deja de tener efecto; se reemplaza por una explicación del método (lo que el camión puede ver, el piso) o se retira.
+La 3a está en producción desde el 2026-11-29 (`61fd7d23`, run 46284377929); el Scheduler `analisis-combustible` corre cada hora (aplicado por el PO) y la primera corrida guardó el análisis de KFKW23, KZXB64, LFGR63 y PLFL57, sin confirmadas.
+
+1. **Balance del mes en Booster Fleet.** El panel (`GET /booster-fleet`) agrega por camión, cuando su análisis lo trae, `balance_mes` (`desde`, `hasta`, `cargado_l`, `motor_l`, `cambio_estanque_l`, `faltante_l`, `tolerancia_l`, `supera`). Si el camión tiene contador del motor y calibración pero ninguna carga registrada en el mes, agrega `registrar_cargas: true`. La ficha del camión en Booster Fleet muestra la sección «Balance del mes»:
+   - con balance: «Cargado X L · Quemado por el motor Y L · Cambio en el estanque Z L · Diferencia D L (margen ± T L)», y si la diferencia cabe en el margen, «Cuadra»;
+   - sin cargas: «Registra las cargas de combustible de este camión para comparar lo cargado con lo que quemó el motor», con enlace a la ficha del vehículo;
+   - sin contador del motor: no se muestra.
+2. **Revisión de combustible en el panel de Booster** (`/app/platform-admin/combustible`, lee `GET /admin/plataforma/combustible`): una fila por camión con empresa, patente, fuente, cuándo se calculó, litros por punto y su origen, capacidad a revisar, bajas (confirmadas, sin confirmar, descartadas), piso de detección y cargas (registradas, sin calzar, incompletas). Cada fila se abre para ver el detalle de cada baja (fecha, hora, lugar, puntos, faltante, motivo), el balance del mes y las cargas. Acceso desde la portada del panel.
+3. **Empresa.** Se retira el formulario «Avisos de combustible» (umbrales de golpe y hormiga): la regla vieja ya no avisa, así que el formulario no tiene efecto. En su lugar, un texto corto de cómo detecta Booster hoy y la invitación a registrar las cargas. El endpoint `PATCH /me/empresa/umbrales-combustible` y las columnas quedan (no es una migración destructiva); se retiran en una limpieza posterior.
+
+### Criterios de éxito (3b)
+
+1. Tests con rojo exhibido: composición del panel (balance y `registrar_cargas`), servicio de Booster Fleet, ficha del camión (las tres variantes), vista del panel de Booster (lista, detalle, vacío, error) y Empresa (sin formulario, con el texto).
+2. Probado en la app local: ficha con balance, ficha sin cargas, y la vista del panel de Booster.
+3. `pnpm run ci` en verde.
 
 ## Entrega 3c — encender el 89
 

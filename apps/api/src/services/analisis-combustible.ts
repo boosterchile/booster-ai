@@ -8,6 +8,7 @@ import {
 } from '@booster-ai/fuel-deviation';
 import {
   type AnalisisCombustible,
+  type BalanceMesEntrada,
   DIAS_ANALISIS_COMBUSTIBLE,
   type DesviacionConfirmadaEntrada,
   type EstadoDesviacion,
@@ -210,17 +211,20 @@ export function armarAnalisisCombustible(opts: {
           incomplete: false,
         }));
 
-  const inicioMes = inicioMesSantiago(opts.ahora);
-  const cargasDelMes = registros.filter(
-    (r) => r.tMs > inicioMes.getTime() && r.tMs <= opts.hasta.getTime(),
+  // El período del balance: desde el día 1 del mes, o desde el primer punto de
+  // telemetría si el camión empezó a reportar después.
+  const inicioMesMs = inicioMesSantiago(opts.ahora).getTime();
+  const inicioPeriodoMs = Math.max(inicioMesMs, opts.puntos[0]?.tMs ?? inicioMesMs);
+  const cargasDelPeriodo = registros.filter(
+    (r) => r.tMs > inicioPeriodoMs && r.tMs <= opts.hasta.getTime(),
   );
   const periodo =
-    tieneContador && lpp != null && cargasDelMes.length > 0
+    tieneContador && lpp != null && cargasDelPeriodo.length > 0
       ? reconcilePeriod({
           points: opts.puntos,
           records: registros,
           litersPerPoint: lpp,
-          startMs: Math.max(inicioMes.getTime(), opts.puntos[0]?.tMs ?? inicioMes.getTime()),
+          startMs: inicioPeriodoMs,
           endMs: opts.hasta.getTime(),
         })
       : null;
@@ -267,7 +271,7 @@ export function armarAnalisisCombustible(opts: {
     },
     balance_mes: periodo
       ? {
-          desde: inicioMes.toISOString(),
+          desde: new Date(inicioPeriodoMs).toISOString(),
           hasta: opts.hasta.toISOString(),
           cargado_l: periodo.loadedL,
           motor_l: periodo.engineL,
@@ -557,4 +561,36 @@ export async function listarAnalisisPlataforma(db: Db): Promise<FilaAnalisisPlat
     fuenteCombustibleCan: f.fuenteCombustibleCan ?? 'sin_sensor',
     analisis: f.resultado != null ? leerResultado(f.resultado) : null,
   }));
+}
+
+/**
+ * El balance del mes de cada camión para Booster Fleet (plan 3b). Los camiones
+ * con contador del motor y calibración que no tienen cargas registradas en el
+ * mes quedan en `sinCargas`: podrían cuadrar si la empresa las registra.
+ */
+export function balancesMesDe(analisisPorVehiculo: ReadonlyMap<string, AnalisisCombustible>): {
+  balances: BalanceMesEntrada[];
+  sinCargas: string[];
+} {
+  const balances: BalanceMesEntrada[] = [];
+  const sinCargas: string[] = [];
+  for (const [vehiculoId, analisis] of analisisPorVehiculo) {
+    const mes = analisis.balance_mes;
+    if (mes) {
+      balances.push({
+        vehiculoId,
+        desde: mes.desde,
+        hasta: mes.hasta,
+        cargadoL: mes.cargado_l,
+        motorL: mes.motor_l,
+        cambioEstanqueL: mes.cambio_estanque_l,
+        faltanteL: mes.faltante_l,
+        toleranciaL: mes.tolerancia_l,
+        supera: mes.supera,
+      });
+    } else if (analisis.tiene_contador_motor && analisis.calibracion.litros_por_punto != null) {
+      sinCargas.push(vehiculoId);
+    }
+  }
+  return { balances, sinCargas };
 }
