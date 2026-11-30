@@ -42,6 +42,16 @@ async function cambiarA(page: Page, empresa: string): Promise<void> {
   await expect(cuenta).toHaveText(new RegExp(empresa));
 }
 
+/**
+ * Carga una dirección cuando la página actual ya terminó sus pedidos. Dos
+ * cargas completas seguidas, con la sesión de Firebase todavía escribiéndose,
+ * dejan a la segunda sin sesión y la aplicación la manda al login.
+ */
+async function ir(page: Page, url: string): Promise<void> {
+  await page.waitForLoadState('networkidle');
+  await page.goto(url);
+}
+
 const pestanas = (page: Page) => page.locator('nav[aria-label^="Secciones de"]');
 
 test.describe('Empresa en una sola pantalla', () => {
@@ -58,7 +68,7 @@ test.describe('Empresa en una sola pantalla', () => {
 
     // Servicio completo: una pantalla, sin fila de pestañas.
     await cambiarA(page, COMPLETO);
-    await page.goto('/app/empresa');
+    await ir(page, '/app/empresa');
     await expect(page.getByRole('heading', { level: 1, name: 'Empresa' })).toBeVisible();
     await expect(pestanas(page)).toHaveCount(0);
     await expect(page.getByTestId('servicio-spot')).toHaveAttribute('data-contratado', 'true');
@@ -67,10 +77,10 @@ test.describe('Empresa en una sola pantalla', () => {
     await expect(equipo).toContainText('Dueña Dos Servicios E2E');
 
     // Las direcciones de antes redirigen a su sección.
-    await page.goto('/app/zonas');
+    await ir(page, '/app/zonas');
     await page.waitForURL(/\/app\/empresa#zonas$/);
     await expect(page.getByTestId('tarjeta-zonas')).toBeInViewport();
-    await page.goto('/app/equipo');
+    await ir(page, '/app/equipo');
     await page.waitForURL(/\/app\/empresa#equipo$/);
     await expect(equipo).toBeInViewport();
     await expect(page.getByText('Sin permisos')).toHaveCount(0);
@@ -93,7 +103,7 @@ test.describe('Empresa en una sola pantalla', () => {
 
     // Booster Fleet solo: sin tarjeta de zonas; la dirección anterior no da «Sin permisos».
     await cambiarA(page, FLEET);
-    await page.goto('/app/zonas');
+    await ir(page, '/app/zonas');
     await page.waitForURL(/\/app\/empresa#zonas$/);
     await expect(page.getByTestId('servicio-spot')).toHaveAttribute('data-contratado', 'false');
     await expect(page.getByTestId('tarjeta-zonas')).toHaveCount(0);

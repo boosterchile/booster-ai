@@ -86,6 +86,7 @@ import type { EmailSender } from '../services/notifications/email-sender.js';
 import { notifyCambioCarga } from '../services/notify-cambio-carga.js';
 import { obtenerTrazaCarga } from '../services/obtener-traza-carga.js';
 import { precioOfertaTransportista } from '../services/precio-oferta.js';
+import { presentacionDesdeMetricas } from '../services/presentacion-huella.js';
 import { INCIDENT_TYPES, reportarIncidente } from '../services/reportar-incidente.js';
 import {
   evidenciaEntregaPublica,
@@ -128,6 +129,32 @@ const idsSolicitudInvalidos = (r: { success: boolean }, c: Context) =>
 const rechazarCambioBodySchema = z.object({ reason: z.string().trim().min(1).max(500).optional() });
 /** editar-anular-cargas §6: recogidas o entregas frenadas por un cambio de carga pendiente. */
 const recogidaBloqueadaCambioCounter = getBusinessCounter('recogida_bloqueada_cambio_total');
+
+/**
+ * Query de `GET /assignments` (`.specs/frente5-fusion-pantallas` §3). Sin
+ * `estado` responde lo de siempre: los viajes en curso.
+ */
+const listaQuerySchema = z.object({
+  estado: z.enum(['en_curso', 'entregados']).optional().default('en_curso'),
+});
+/** Tope de la vista de entregados: los más recientes. */
+const MAX_ENTREGADOS = 50;
+
+/** La cifra de huella de una fila del listado, con la presentación de su sello. */
+function huellaDeLista(r: {
+  metricsTripId: string | null;
+  kgco2eEstimated: string | null;
+  kgco2eActual: string | null;
+  certificationLevel: Parameters<typeof presentacionDesdeMetricas>[0]['certificationLevel'];
+  routeDataSource: Parameters<typeof presentacionDesdeMetricas>[0]['routeDataSource'];
+  coveragePct: string | number | null;
+}): { kg_co2e: string; presentacion: ReturnType<typeof presentacionDesdeMetricas> } | null {
+  const kg = r.kgco2eActual ?? r.kgco2eEstimated;
+  if (!r.metricsTripId || kg == null) {
+    return null;
+  }
+  return { kg_co2e: kg, presentacion: presentacionDesdeMetricas(r) };
+}
 
 /** Query de `GET /assignments/:id/traza`: cap de puntos (default 800, máx 2000). */
 const trazaCargaQuerySchema = z.object({
@@ -299,11 +326,12 @@ export function createAssignmentsRoutes(opts: {
     return c.json({ resumen });
   });
 
-  app.get('/', async (c) => {
+  app.get('/', zValidator('query', listaQuerySchema), async (c) => {
     const auth = requireCarrierAuth(c);
     if (!auth.ok) {
       return auth.response;
     }
+    const soloEntregados = c.req.valid('query').estado === 'entregados';
 
     // Estados operacionales. Los terminales (entregado, cancelado) quedan
     // fuera: esta pantalla es para despachar, no para consultar histórico.
@@ -325,12 +353,13 @@ export function createAssignmentsRoutes(opts: {
     const filtroConductor = veSoloSuViaje(ctxLista)
       ? [asignacionConConductor(auth.userContext.user.id)]
       : [];
-    const rows = await opts.db
+    const consulta = opts.db
       .select({
         assignmentId: assignments.id,
         assignmentStatus: assignments.status,
         acceptedAt: assignments.acceptedAt,
         pickedUpAt: assignments.pickedUpAt,
+        deliveredAt: assignments.deliveredAt,
         agreedPriceClp: assignments.agreedPriceClp,
         cancelledAt: assignments.cancelledAt,
         cancelledByActor: assignments.cancelledByActor,
@@ -342,6 +371,8 @@ export function createAssignmentsRoutes(opts: {
         tripId: trips.id,
         trackingCode: trips.trackingCode,
         tripStatus: trips.status,
+        // Viaje propio o de Booster Spot (`viajes.origen_alta`).
+        origenAlta: trips.origenAlta,
         originAddressRaw: trips.originAddressRaw,
         originRegionCode: trips.originRegionCode,
         destinationAddressRaw: trips.destinationAddressRaw,
@@ -350,6 +381,13 @@ export function createAssignmentsRoutes(opts: {
         cargoWeightKg: trips.cargoWeightKg,
         pickupWindowStart: trips.pickupWindowStart,
         pickupWindowEnd: trips.pickupWindowEnd,
+        // Huella del viaje, para la vista de entregados.
+        metricsTripId: tripMetrics.tripId,
+        kgco2eEstimated: tripMetrics.carbonEmissionsKgco2eEstimated,
+        kgco2eActual: tripMetrics.carbonEmissionsKgco2eActual,
+        certificationLevel: tripMetrics.certificationLevel,
+        routeDataSource: tripMetrics.routeDataSource,
+        coveragePct: tripMetrics.coveragePct,
         // editar-anular-cargas §6.11: datos libres y si hay un cambio sin responder.
         consigneeName: trips.consigneeName,
         consigneeWhatsappE164: trips.consigneeWhatsappE164,
@@ -366,21 +404,26 @@ export function createAssignmentsRoutes(opts: {
       .innerJoin(trips, eq(trips.id, assignments.tripId))
       .leftJoin(vehicles, eq(vehicles.id, vehiculoDeAsignacion))
       .leftJoin(usersTable, eq(usersTable.id, conductorDeAsignacion))
+      .leftJoin(tripMetrics, eq(tripMetrics.tripId, trips.id))
       .where(
         and(
           eq(assignments.empresaId, auth.activeMembership.empresa.id),
-          or(
-            inArray(assignments.status, ACTIVE_STATUSES),
-            and(
-              eq(assignments.status, 'cancelado'),
-              eq(assignments.cancelledByActor, 'generador_carga'),
-              gte(assignments.cancelledAt, canceladasDesde),
-            ),
-          ),
+          soloEntregados
+            ? eq(assignments.status, 'entregado')
+            : or(
+                inArray(assignments.status, ACTIVE_STATUSES),
+                and(
+                  eq(assignments.status, 'cancelado'),
+                  eq(assignments.cancelledByActor, 'generador_carga'),
+                  gte(assignments.cancelledAt, canceladasDesde),
+                ),
+              ),
           ...filtroConductor,
         ),
-      )
-      .orderBy(desc(assignments.acceptedAt));
+      );
+    const rows = soloEntregados
+      ? await consulta.orderBy(desc(assignments.deliveredAt)).limit(MAX_ENTREGADOS)
+      : await consulta.orderBy(desc(assignments.acceptedAt));
 
     return c.json({
       assignments: rows.map((r) => {
@@ -398,7 +441,10 @@ export function createAssignmentsRoutes(opts: {
           status: r.assignmentStatus,
           accepted_at: safeIsoString(r.acceptedAt),
           picked_up_at: safeIsoString(r.pickedUpAt),
+          delivered_at: safeIsoString(r.deliveredAt),
           agreed_price_clp: r.agreedPriceClp,
+          // Cifra con su sello (ADR-091); null si el viaje no tiene huella.
+          huella: huellaDeLista(r),
           // `null` explícito, no campo ausente: la UI necesita distinguir "sin
           // conductor" de "no me lo mandaron".
           driver: r.driverUserId
@@ -409,6 +455,7 @@ export function createAssignmentsRoutes(opts: {
             id: r.tripId,
             tracking_code: r.trackingCode,
             status: r.tripStatus,
+            origen_alta: r.origenAlta,
             origin: { address_raw: r.originAddressRaw, region_code: r.originRegionCode },
             destination: {
               address_raw: r.destinationAddressRaw,

@@ -1,8 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { Link, Navigate } from '@tanstack/react-router';
 import { ArrowRight, Inbox, MapPin, Truck, UserPlus, UserRound } from 'lucide-react';
 import { EmptyState } from '../components/EmptyState.js';
-import { Layout } from '../components/Layout.js';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
 import type { MeResponse } from '../hooks/use-me.js';
 import { api } from '../lib/api-client.js';
@@ -11,7 +10,7 @@ import { useEmpresaScope } from '../lib/empresa-activa.js';
 
 type MeOnboarded = Extract<MeResponse, { needs_onboarding: false }>;
 
-interface Servicio {
+export interface Servicio {
   id: string;
   /** `cancelado` solo llega si lo canceló el generador hace poco (ver API). */
   status: 'asignado' | 'recogido' | 'cancelado';
@@ -27,6 +26,8 @@ interface Servicio {
     id: string;
     tracking_code: string;
     status: string;
+    /** Viaje propio o de Booster Spot. Opcional: un API anterior no lo manda. */
+    origen_alta?: string;
     origin: { address_raw: string; region_code: string | null };
     destination: { address_raw: string; region_code: string | null };
     cargo_type: string;
@@ -39,7 +40,9 @@ interface Servicio {
 }
 
 /**
- * `/app/servicios` — las cargas que el transportista aceptó y está corriendo.
+ * Los viajes en curso del transportista: las cargas que aceptó y sus viajes
+ * propios. Desde `.specs/frente5-fusion-pantallas` §3 son las vistas «Hoy» y
+ * «Próximos» de `/app/viajes`; `/app/servicios` redirige ahí.
  *
  * **Por qué existe.** Aceptar una oferta crea la asignación con
  * `conductor_id = NULL`, y la pantalla que lo setea (`/app/asignaciones/:id`)
@@ -52,25 +55,41 @@ interface Servicio {
  * Por eso el trabajo principal de esta pantalla no es listar: es que un
  * servicio **sin conductor se vea como un problema** y tenga la acción al lado.
  */
+/** `/app/servicios`: dirección anterior; lleva a Viajes. */
 export function ServiciosRoute() {
   return (
     <ProtectedRoute meRequirement="require-onboarded">
-      {(ctx) => {
-        if (ctx.kind !== 'onboarded') {
-          return null;
-        }
-        return <ServiciosPage me={ctx.me} />;
-      }}
+      {(ctx) => (ctx.kind === 'onboarded' ? <Navigate to="/app/viajes" replace /> : null)}
     </ProtectedRoute>
   );
 }
 
-function ServiciosPage({ me }: { me: MeOnboarded }) {
-  const empresa = me.active_membership?.empresa;
-  const isCarrier = empresa?.is_transportista ?? false;
+export type VistaEnCurso = 'hoy' | 'proximos';
 
+const diaEnSantiago = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Santiago',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+/**
+ * En qué vista va un viaje en curso. «Próximos» es solo lo que se retira
+ * después de hoy (hora de Santiago); lo ya retirado, lo cancelado y lo que no
+ * tiene ventana de retiro es de hoy, porque pide atención ahora.
+ */
+export function vistaDeServicio(s: Servicio, ahora: Date): VistaEnCurso {
+  if (s.status !== 'asignado' || !s.trip.pickup_window_start) {
+    return 'hoy';
+  }
+  const retiro = diaEnSantiago.format(new Date(s.trip.pickup_window_start));
+  return retiro > diaEnSantiago.format(ahora) ? 'proximos' : 'hoy';
+}
+
+/** Los viajes en curso de la empresa. Varias vistas comparten esta lectura. */
+export function useServiciosEnCurso(isCarrier: boolean) {
   const scope = useEmpresaScope();
-  const serviciosQ = useQuery({
+  return useQuery({
     queryKey: scope.key('assignments', 'empresa'),
     enabled: isCarrier,
     // El despachador deja esta pestaña abierta mientras opera; 30 s es el
@@ -79,28 +98,30 @@ function ServiciosPage({ me }: { me: MeOnboarded }) {
     queryFn: async () =>
       (await api.get<{ assignments: Servicio[] }>('/assignments', scope.init)).assignments,
   });
+}
+
+/** Lista de viajes en curso. Sin `vista` muestra todos. */
+export function ServiciosEnCurso({
+  me,
+  vista,
+  ahora = new Date(),
+}: { me: MeOnboarded; vista?: VistaEnCurso; ahora?: Date }) {
+  const empresa = me.active_membership?.empresa;
+  const isCarrier = empresa?.is_transportista ?? false;
+  const serviciosQ = useServiciosEnCurso(isCarrier);
 
   // Los servicios con un cambio sin responder van primero: bloquean la recogida
   // hasta que alguien de la oficina responda (editar-anular-cargas §9).
-  const servicios = [...(serviciosQ.data ?? [])].sort(
-    (a, b) => Number(Boolean(b.trip.cambio_pendiente)) - Number(Boolean(a.trip.cambio_pendiente)),
-  );
+  const servicios = [...(serviciosQ.data ?? [])]
+    .filter((s) => vista === undefined || vistaDeServicio(s, ahora) === vista)
+    .sort(
+      (a, b) => Number(Boolean(b.trip.cambio_pendiente)) - Number(Boolean(a.trip.cambio_pendiente)),
+    );
   // Un servicio cancelado ya no se despacha: no cuenta como «sin conductor».
   const sinConductor = servicios.filter((s) => !s.driver && !esCancelado(s)).length;
 
   return (
-    <Layout me={me} title="Servicios">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <h1 className="font-bold text-2xl text-neutral-900 tracking-tight sm:text-3xl">
-            Servicios en curso
-          </h1>
-          <p className="mt-1 text-neutral-600 text-sm">
-            Las cargas que aceptaste y todavía no se entregan.
-          </p>
-        </div>
-      </div>
-
+    <div data-testid="viajes-en-curso">
       {!isCarrier && (
         <output className="mt-6 block rounded-md border border-warning-500/30 bg-warning-50 p-4 text-sm text-warning-700">
           Tu empresa <strong>{empresa?.legal_name}</strong> no opera como transportista, así que no
@@ -142,17 +163,29 @@ function ServiciosPage({ me }: { me: MeOnboarded }) {
         <div className="mt-10">
           <EmptyState
             icon={<Inbox className="h-10 w-10" aria-hidden />}
-            title="No tienes servicios en curso"
-            description="Cuando aceptes una oferta, la carga aparece aquí para que le asignes conductor y vehículo."
-            action={
-              <Link
-                to="/app/ofertas"
-                className="inline-flex items-center gap-2 rounded-md bg-primary-600 px-4 py-2 font-medium text-sm text-white hover:bg-primary-700"
-              >
-                Ver ofertas activas
-                <ArrowRight className="h-4 w-4" aria-hidden />
-              </Link>
+            title={
+              vista === 'proximos'
+                ? 'No tienes viajes para los próximos días'
+                : 'No tienes viajes en curso'
             }
+            description={
+              flagsDe(me).ofertasCarga
+                ? 'Cuando aceptes una oferta o registres un viaje propio, aparece aquí para que le asignes conductor y vehículo.'
+                : 'Cuando registres un viaje propio, aparece aquí para que le asignes conductor y vehículo.'
+            }
+            {...(flagsDe(me).ofertasCarga
+              ? {
+                  action: (
+                    <Link
+                      to="/app/ofertas"
+                      className="inline-flex items-center gap-2 rounded-md bg-primary-600 px-4 py-2 font-medium text-sm text-white hover:bg-primary-700"
+                    >
+                      Ver ofertas activas
+                      <ArrowRight className="h-4 w-4" aria-hidden />
+                    </Link>
+                  ),
+                }
+              : {})}
           />
         </div>
       )}
@@ -164,7 +197,7 @@ function ServiciosPage({ me }: { me: MeOnboarded }) {
           ))}
         </ul>
       )}
-    </Layout>
+    </div>
   );
 }
 
@@ -193,6 +226,7 @@ function ServicioCard({
           {s.trip.tracking_code}
         </span>
         <div className="flex items-center gap-2">
+          <OrigenDelViaje origenAlta={s.trip.origen_alta} />
           {s.trip.cambio_pendiente && (
             <span
               data-testid="badge-cambio-pendiente"
@@ -303,5 +337,20 @@ function ServicioCard({
         )}
       </div>
     </li>
+  );
+}
+
+/** De dónde viene el viaje: propio o de Booster Spot. Sin dato no afirma nada. */
+export function OrigenDelViaje({ origenAlta }: { origenAlta: string | undefined }) {
+  if (origenAlta !== 'propio_transportista' && origenAlta !== 'marketplace') {
+    return null;
+  }
+  return (
+    <span
+      data-testid="origen-viaje"
+      className="rounded-md bg-neutral-100 px-2 py-0.5 font-medium text-neutral-700 text-xs"
+    >
+      {origenAlta === 'propio_transportista' ? 'Viaje propio' : 'Booster Spot'}
+    </span>
   );
 }

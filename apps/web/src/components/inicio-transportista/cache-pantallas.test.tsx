@@ -51,7 +51,7 @@ vi.mock('../../components/map/FleetMap.js', () => ({
 }));
 
 const { OfertasRoute } = await import('../../routes/ofertas.js');
-const { ServiciosRoute } = await import('../../routes/servicios.js');
+const { ViajesRoute } = await import('../../routes/viajes.js');
 const { CumplimientoRoute } = await import('../../routes/cumplimiento.js');
 const { FlotaRoute } = await import('../../routes/flota.js');
 const { VehiculosListRoute } = await import('../../routes/vehiculos.js');
@@ -291,7 +291,7 @@ describe('caché del inicio compatible con las pantallas dueñas', () => {
     expect(screen.getByText('TRK-2')).toBeInTheDocument();
     ofertasPagina.unmount();
 
-    const serviciosPagina = renderEn(client, <ServiciosRoute />);
+    const serviciosPagina = renderEn(client, <ViajesRoute />);
     expect(await screen.findByText('SRV-9')).toBeInTheDocument();
     expect(screen.getByText('Sin conductor asignado')).toBeInTheDocument();
     serviciosPagina.unmount();
