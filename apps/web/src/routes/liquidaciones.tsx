@@ -1,8 +1,7 @@
-import { Link } from '@tanstack/react-router';
-import { ArrowLeft, FileText, Receipt } from 'lucide-react';
+import { Link, Navigate } from '@tanstack/react-router';
+import { FileText, Receipt } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { EmptyState, emptyStateActionClass } from '../components/EmptyState.js';
-import { Layout } from '../components/Layout.js';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
 import {
   type LiquidacionRow,
@@ -26,46 +25,47 @@ type MeOnboarded = Extract<MeResponse, { needs_onboarding: false }>;
  * Flag-gated por backend (503 → banner). Acceso restringido a
  * empresas con `is_transportista` (403 → mensaje claro).
  */
+/** `/app/liquidaciones`: dirección anterior; lleva a la vista Pagos de Viajes. */
 export function LiquidacionesRoute() {
   return (
     <ProtectedRoute meRequirement="require-onboarded">
-      {(ctx) => {
-        if (ctx.kind !== 'onboarded') {
-          return null;
-        }
-        if (!flagsDe(ctx.me).verFinanzas) {
-          return <NoCarrierPermission />;
-        }
-        return <LiquidacionesPage me={ctx.me} />;
-      }}
+      {(ctx) =>
+        ctx.kind === 'onboarded' ? (
+          <Navigate to="/app/viajes" search={{ vista: 'pagos' }} replace />
+        ) : null
+      }
     </ProtectedRoute>
   );
 }
 
-function LiquidacionesPage({ me }: { me: MeOnboarded }) {
+/**
+ * Liquidaciones de la empresa: la vista «Pagos» de `/app/viajes`
+ * (`.specs/frente5-fusion-pantallas` §3). Quien no ve finanzas recibe el
+ * aviso, sin pedir nada al API.
+ */
+export function PanelLiquidaciones({ me }: { me: MeOnboarded }) {
+  if (!flagsDe(me).verFinanzas) {
+    return <NoCarrierPermission />;
+  }
+  return <Liquidaciones />;
+}
+
+function Liquidaciones() {
   const liqsQ = useLiquidaciones();
 
   const featureDisabled = liqsQ.error instanceof ApiError && liqsQ.error.status === 503;
   const forbidden = liqsQ.error instanceof ApiError && liqsQ.error.status === 403;
 
   return (
-    <Layout me={me} title="Liquidaciones">
-      <div className="flex items-center gap-3">
-        <Link
-          to="/app"
-          className="inline-flex items-center gap-1 text-neutral-500 text-sm hover:text-neutral-700"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden />
-          Inicio
-        </Link>
-      </div>
-
-      <header className="mt-4 flex items-start gap-4">
+    <section aria-labelledby="pagos-titulo" data-testid="viajes-pagos">
+      <header className="flex items-start gap-4">
         <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-primary-50 text-primary-700">
           <Receipt className="h-6 w-6" aria-hidden />
         </div>
         <div>
-          <h1 className="font-bold text-3xl text-neutral-900 tracking-tight">Liquidaciones</h1>
+          <h2 id="pagos-titulo" className="font-semibold text-neutral-900 text-xl">
+            Liquidaciones
+          </h2>
           <p className="mt-1 text-neutral-600 text-sm">
             Cada viaje entregado genera una liquidación con monto bruto, comisión Booster, IVA y
             neto al transportista.
@@ -174,7 +174,7 @@ function LiquidacionesPage({ me }: { me: MeOnboarded }) {
           </p>
         </>
       )}
-    </Layout>
+    </section>
   );
 }
 

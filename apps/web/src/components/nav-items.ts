@@ -28,6 +28,8 @@ export interface NavItem {
   label: string;
   to: string;
   icon: LucideIcon;
+  /** Otras rutas que cuentan como «dentro» de esta pantalla del menú. */
+  dentro?: string[];
 }
 
 export interface NavSection {
@@ -197,6 +199,16 @@ function navFleet(opts: { flags: FlagsCapacidad; esDueno: boolean; rutas: boolea
   ];
 }
 
+/** Rutas que marcan la entrada Viajes aunque no sean la pantalla `/app/viajes`. */
+const DENTRO_DE_VIAJES = [
+  '/app/servicios',
+  '/app/rutas',
+  '/app/cobra-hoy',
+  '/app/liquidaciones',
+  '/app/viajes-propios',
+  '/app/asignaciones',
+];
+
 /** Grupo del menú superior (frente 8, `.specs/frente8-menu-superior`). */
 export interface NavGroup {
   id: NavGroupId;
@@ -279,6 +291,22 @@ export function navGroupsForMe(me: MeOnboarded, opciones: { rutas?: boolean } = 
     porGrupo.set(grupo, lista);
   }
 
+  // frente5-fusion-pantallas §3: Viajes es una sola pantalla. Servicios,
+  // Rutas, Cobra hoy y Liquidaciones siguen en `navSectionsForMe` (son los
+  // accesos del Inicio y la lista de lo permitido), pero en el menú quedan
+  // dentro de `/app/viajes`.
+  const deViajes = porGrupo.get('viajes');
+  if (deViajes && deViajes.length > 0) {
+    porGrupo.set('viajes', [
+      {
+        label: 'Viajes',
+        to: '/app/viajes',
+        icon: ClipboardList,
+        dentro: DENTRO_DE_VIAJES,
+      },
+    ]);
+  }
+
   return ORDEN_GRUPOS.flatMap((id) => {
     const lista = porGrupo.get(id);
     if (!lista || lista.length === 0) {
@@ -321,19 +349,20 @@ function prefijoDe(to: string): string {
   return to === '/app/cobra-hoy/historial' ? '/app/cobra-hoy' : to;
 }
 
-function coincide(pathname: string, to: string): boolean {
-  if (to === '/app') {
+function coincide(pathname: string, item: NavItem): boolean {
+  if (item.to === '/app') {
     return pathname === '/app' || pathname === '/app/';
   }
-  const prefijo = prefijoDe(to);
-  return pathname === prefijo || pathname.startsWith(`${prefijo}/`);
+  return [prefijoDe(item.to), ...(item.dentro ?? [])].some(
+    (prefijo) => pathname === prefijo || pathname.startsWith(`${prefijo}/`),
+  );
 }
 
 /** La pantalla del menú que corresponde a la ruta: la de prefijo más largo. */
 export function itemActivo(groups: NavGroup[], pathname: string): NavItem | null {
   let mejor: NavItem | null = null;
   for (const item of groups.flatMap((g) => g.items)) {
-    if (coincide(pathname, item.to) && (!mejor || item.to.length > mejor.to.length)) {
+    if (coincide(pathname, item) && (!mejor || item.to.length > mejor.to.length)) {
       mejor = item;
     }
   }

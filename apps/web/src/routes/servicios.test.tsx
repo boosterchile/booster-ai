@@ -58,7 +58,18 @@ vi.mock('../lib/api-client.js', async () => {
   return { ...actual, api: { ...actual.api, get: (...a: unknown[]) => apiGetSpy(...a) } };
 });
 
-const { ServiciosRoute } = await import('./servicios.js');
+const { ServiciosEnCurso, vistaDeServicio } = await import('./servicios.js');
+type Servicio = import('./servicios.js').Servicio;
+
+/** La lista se monta dentro de Viajes; aquí, con el `me` del contexto del test. */
+function ServiciosRoute() {
+  // Dentro de `<main>`, como en la pantalla: sin eso axe mediría una región suelta.
+  return providedContext.me ? (
+    <main>
+      <ServiciosEnCurso me={providedContext.me} />
+    </main>
+  ) : null;
+}
 
 function makeMe(): MeOnboarded {
   return {
@@ -116,7 +127,7 @@ beforeEach(() => {
   providedContext = { kind: 'onboarded', me: makeMe() };
 });
 
-describe('/app/servicios', () => {
+describe('viajes en curso (antes /app/servicios)', () => {
   it('lista los servicios activos de la empresa', async () => {
     apiGetSpy.mockResolvedValue({ assignments: [servicio()] });
     renderRoute();
@@ -208,7 +219,7 @@ describe('/app/servicios', () => {
     apiGetSpy.mockResolvedValue({ assignments: [] });
     renderRoute();
 
-    expect(await screen.findByText(/No tienes servicios en curso/i)).toBeInTheDocument();
+    expect(await screen.findByText(/No tienes viajes en curso/i)).toBeInTheDocument();
     const links = Array.from(document.querySelectorAll('a')).map((a) => a.getAttribute('href'));
     expect(links).toContain('/app/ofertas');
   });
@@ -230,7 +241,7 @@ describe('/app/servicios', () => {
     apiGetSpy.mockResolvedValue({ assignments: [servicio()] });
     renderRoute();
 
-    await waitFor(() => expect(screen.getByTestId('layout')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('viajes-en-curso')).toBeInTheDocument());
     expect(apiGetSpy).not.toHaveBeenCalled();
   });
 
@@ -241,5 +252,39 @@ describe('/app/servicios', () => {
     await screen.findByText('BOO-4F2A');
     const results = await axe(baseElement, { rules: { 'color-contrast': { enabled: false } } });
     expect(results.violations).toEqual([]);
+  });
+});
+
+describe('vistaDeServicio: Hoy o Próximos', () => {
+  const ahora = new Date('2026-11-30T15:00:00Z'); // 12:00 en Santiago
+  const con = (over: Record<string, unknown>, trip: Record<string, unknown> = {}) => {
+    const base = servicio();
+    return { ...base, ...over, trip: { ...base.trip, ...trip } } as unknown as Servicio;
+  };
+
+  it('retiro hoy → Hoy; retiro mañana → Próximos', () => {
+    expect(vistaDeServicio(con({}, { pickup_window_start: '2026-11-30T21:00:00Z' }), ahora)).toBe(
+      'hoy',
+    );
+    expect(vistaDeServicio(con({}, { pickup_window_start: '2026-12-01T13:00:00Z' }), ahora)).toBe(
+      'proximos',
+    );
+  });
+
+  it('el día se cuenta en hora de Santiago, no en UTC', () => {
+    // 02:00Z del 1 de diciembre son las 23:00 del 30 de noviembre en Santiago.
+    expect(vistaDeServicio(con({}, { pickup_window_start: '2026-12-01T02:00:00Z' }), ahora)).toBe(
+      'hoy',
+    );
+  });
+
+  it('lo retirado, lo atrasado y lo que no tiene ventana piden atención hoy', () => {
+    const manana = { pickup_window_start: '2026-12-01T13:00:00Z' };
+    expect(vistaDeServicio(con({ status: 'recogido' }, manana), ahora)).toBe('hoy');
+    expect(vistaDeServicio(con({ status: 'cancelado' }, manana), ahora)).toBe('hoy');
+    expect(vistaDeServicio(con({}, { pickup_window_start: '2026-11-28T13:00:00Z' }), ahora)).toBe(
+      'hoy',
+    );
+    expect(vistaDeServicio(con({}, { pickup_window_start: null }), ahora)).toBe('hoy');
   });
 });
