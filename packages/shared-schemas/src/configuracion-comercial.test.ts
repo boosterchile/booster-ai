@@ -33,7 +33,7 @@ describe('configuracionComercialSchema (ADR-079 §3)', () => {
     expect(ok({ spot_pct: 20, programada_pct: 10, retorno_programada_pct: 25 })).toBe(true);
   });
 
-  it('porcentajes en 0–100 con a lo más dos decimales', () => {
+  it('porcentajes acotados y con a lo más dos decimales', () => {
     expect(
       configuracionComercialSchema.safeParse(conComisiones({ spot_pct: 101, programada_pct: 10 }))
         .success,
@@ -47,6 +47,38 @@ describe('configuracionComercialSchema (ADR-079 §3)', () => {
       configuracionComercialSchema.safeParse(
         conComisiones({ spot_pct: 19.99, programada_pct: 9.5 }),
       ).success,
+    ).toBe(true);
+  });
+
+  it('ADR-095 §3: ninguna tasa de comisión supera 50 %', () => {
+    const resultado = (comisiones: Parameters<typeof conComisiones>[0]) =>
+      configuracionComercialSchema.safeParse(conComisiones(comisiones));
+    expect(resultado({ spot_pct: 50, programada_pct: 50 }).success).toBe(true);
+    expect(
+      resultado({ spot_pct: 20, programada_pct: 10, retorno_programada_pct: 50 }).success,
+    ).toBe(true);
+
+    const sobreSpot = resultado({ spot_pct: 50.01, programada_pct: 10 });
+    expect(sobreSpot.success).toBe(false);
+    expect(sobreSpot.error?.issues[0]).toMatchObject({
+      path: ['comisiones', 'spot_pct'],
+      message: 'La comisión no puede superar 50 %',
+    });
+    expect(resultado({ spot_pct: 20, programada_pct: 51 }).success).toBe(false);
+    expect(
+      resultado({ spot_pct: 20, programada_pct: 10, retorno_programada_pct: 60 }).success,
+    ).toBe(false);
+  });
+
+  it('el tope de 50 % es solo de la comisión: el anticipo sigue en 0–100', () => {
+    expect(
+      configuracionComercialSchema.safeParse({
+        ...CONFIGURACION_COMERCIAL_INICIAL,
+        financiamiento: {
+          ...CONFIGURACION_COMERCIAL_INICIAL.financiamiento,
+          anticipo_documento_pct: 90,
+        },
+      }).success,
     ).toBe(true);
   });
 

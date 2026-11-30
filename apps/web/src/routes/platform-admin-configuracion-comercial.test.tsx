@@ -92,6 +92,17 @@ describe('PlatformAdminConfiguracionComercialRoute (ADR-079 §3)', () => {
     expect(screen.getByRole('button', { name: 'Publicar versión nueva' })).toBeEnabled();
   });
 
+  it('ADR-095 §3: una comisión sobre 50 % se avisa y no deja publicar', async () => {
+    const user = userEvent.setup();
+    render(<PlatformAdminConfiguracionComercialRoute />);
+    const spot = await screen.findByLabelText('Comisión carga spot (%)');
+    await user.clear(spot);
+    await user.type(spot, '51');
+    await user.type(screen.getByLabelText('Nota del cambio'), 'prueba');
+    expect(screen.getByText('La comisión no puede superar 50 %')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Publicar versión nueva' })).toBeDisabled();
+  });
+
   it('sin nota no deja publicar; con nota publica y recarga', async () => {
     const user = userEvent.setup();
     render(<PlatformAdminConfiguracionComercialRoute />);
