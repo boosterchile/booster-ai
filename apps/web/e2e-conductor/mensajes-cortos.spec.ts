@@ -54,6 +54,16 @@ test.describe('mensajes cortos hacia quien conduce', () => {
         .getByRole('link', { name: 'Ver' })
         .click();
       await generador.waitForURL(/\/app\/cargas\/[0-9a-f-]{36}$/, { timeout: 20_000 });
+      // datos-guia-despacho: con el viaje asignado, el generador ya tiene los
+      // datos de transporte para su guía.
+      const guia = generador.getByTestId('datos-guia');
+      await expect(guia).toBeVisible();
+      await expect(guia).toContainText('Resolución Exenta SII N.º 144 de 2026');
+      await expect(guia.getByTestId('guia-rut-transportista')).toContainText('Transportes E2E SpA');
+      await expect(guia.getByTestId('guia-patente')).toContainText('E2EC01');
+      await expect(guia.getByTestId('guia-cedula-conductor')).toContainText(/7\.?1\.?717\.?171-3/);
+      await expect(guia.getByTestId('guia-destino')).toContainText('Colina');
+
       const avisoGenerador = generador.getByTestId('avisar-al-conductor');
       await expect(avisoGenerador).toBeVisible();
       await expect(avisoGenerador.getByRole('textbox')).toHaveCount(0);

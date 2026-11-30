@@ -61,6 +61,7 @@ import {
   modalidadPermitida,
   tasaParaPublicacion,
 } from '../services/cotizacion-comercial.js';
+import { armarDatosGuia } from '../services/datos-guia-despacho.js';
 import { editarCargaPreMatch } from '../services/editar-carga.js';
 import { editarDatosLibres } from '../services/editar-datos-libres.js';
 import type { EmitirCertificadoConfig } from '../services/emitir-certificado-viaje.js';
@@ -679,6 +680,9 @@ export function createTripRequestsV2Routes(opts: {
         cancellation_reason: assignments.cancellationReason,
         empresa_id: assignments.empresaId,
         empresa_legal_name: empresasTable.legalName,
+        // datos-guia-despacho: RUT del transportista y cédula de quien conduce.
+        transportistaRut: empresasTable.rut,
+        conductorRut: usersTable.rut,
         vehicle_id: vehiculoDeAsignacion,
         vehicle_plate: vehicles.plate,
         vehicle_type: vehicles.vehicleType,
@@ -790,6 +794,8 @@ export function createTripRequestsV2Routes(opts: {
         driver_phone,
         driver_whatsapp,
         ruta_id: _rutaId,
+        transportistaRut: _transportistaRut,
+        conductorRut: _conductorRut,
         deliveryPositionStatus: _estadoEntrega,
         deliveryDistanceM: _distanciaEntrega,
         deliveryReceiverName: _receptor,
@@ -814,6 +820,22 @@ export function createTripRequestsV2Routes(opts: {
         ofertas_pendientes: pendientes?.n ?? 0,
       },
       events,
+      // datos-guia-despacho: lo que el generador copia en su guía (Res. Ex. SII 144/2026).
+      datos_guia: assignmentRow
+        ? armarDatosGuia({
+            tripStatus: trip.status,
+            transportistaRut: assignmentRow.transportistaRut,
+            transportistaRazonSocial: assignmentRow.empresa_legal_name,
+            conductorNombre: assignmentRow.driver_name,
+            conductorRut: assignmentRow.conductorRut,
+            patente: assignmentRow.vehicle_plate,
+            origenDireccion: trip.originAddressRaw,
+            origenComunaCode: trip.originComunaCode,
+            destinoDireccion: trip.destinationAddressRaw,
+            destinoComunaCode: trip.destinationComunaCode,
+            retiroDesde: trip.pickupWindowStart,
+          })
+        : null,
       assignment: assignmentRow
         ? {
             ...assignmentOut,
