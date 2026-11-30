@@ -70,7 +70,17 @@ vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => vi.fn(),
 }));
 
-const { EquipoRoute } = await import('./equipo.js');
+const { SeccionEquipo } = await import('./equipo.js');
+const { ProtectedRoute } = await import('../components/ProtectedRoute.js');
+
+/** La sección se monta dentro de Empresa; aquí, con el `me` del mock. */
+function EquipoRoute() {
+  return (
+    <ProtectedRoute meRequirement="require-onboarded">
+      {(ctx) => (ctx.kind === 'onboarded' ? <SeccionEquipo me={ctx.me} /> : null)}
+    </ProtectedRoute>
+  );
+}
 
 function makeWrapper() {
   const client = new QueryClient({
@@ -119,13 +129,13 @@ beforeEach(() => {
 });
 
 describe('Equipo — shell y tipo de empresa (equipo-generador)', () => {
-  it('se muestra dentro del Layout con el título Equipo', async () => {
+  it('es una sección con su título, sin armazón propio', async () => {
     vi.spyOn(api, 'get').mockResolvedValue({ miembros: MIEMBROS });
     render(<EquipoRoute />, { wrapper: makeWrapper() });
-    const layout = await screen.findByTestId('layout');
-    expect(layout).toHaveAttribute('data-title', 'Equipo');
-    // El Layout aparece antes que los datos: en CI se vio «Cargando equipo…».
-    await waitFor(() => expect(layout).toHaveTextContent('Gabriel Barros'));
+    const seccion = await screen.findByRole('region', { name: 'Equipo' });
+    expect(screen.queryByTestId('layout')).not.toBeInTheDocument();
+    // La sección aparece antes que los datos: en CI se vio «Cargando equipo…».
+    await waitFor(() => expect(seccion).toHaveTextContent('Gabriel Barros'));
   });
 
   it('generador puro: sin aviso de conductores ni permiso de ofertas', async () => {
