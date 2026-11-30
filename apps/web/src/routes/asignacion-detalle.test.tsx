@@ -233,6 +233,12 @@ describe('AsignacionDetalleRoute', () => {
     if (status === 'entregado') {
       expect(bloque).toHaveTextContent('Recibió Marta Rojas. Entrega sin evidencia de posición.');
     }
+    // mapa-unico-viaje §3: la ruta sugerida solo con el viaje asignado; el
+    // recorrido real solo después. Nunca los dos mapas en la misma pantalla.
+    const sugerida = screen.queryAllByTestId('assignment-eco-route-card');
+    const real = screen.queryAllByTestId('traza-carga-card');
+    expect(sugerida).toHaveLength(status === 'asignado' ? 1 : 0);
+    expect(real).toHaveLength(status === 'asignado' ? 0 : 1);
   });
 
   it('transportista + status entregado → BehaviorScoreCard + chat readOnly', async () => {
