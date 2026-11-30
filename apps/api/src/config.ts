@@ -752,6 +752,15 @@ export const apiEnvSchema = commonEnvSchema
     GEOFENCE_RADIUS_M: z.coerce.number().int().positive().default(150),
 
     /**
+     * viaje-por-fases §3.1 — radio (metros) alrededor del destino dentro del
+     * cual una entrega confirmada tiene evidencia de posición, y dentro del
+     * cual se activa «Confirmar entrega» para el conductor. Más amplio que el
+     * del origen: los patios de recepción son grandes y el destino geocodificado
+     * suele caer en la puerta de la calle.
+     */
+    GEOFENCE_ENTREGA_RADIUS_M: z.coerce.number().int().positive().default(300),
+
+    /**
      * editar-anular-cargas §6.14 — cada cuántos minutos se le recuerda a la
      * transportista una solicitud de cambio sin responder. El job corre cada
      * 15 min (infrastructure/cambio-carga.tf); este valor decide cuáles toca.

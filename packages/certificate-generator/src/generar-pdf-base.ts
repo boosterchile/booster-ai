@@ -415,6 +415,10 @@ export async function generarPdfConCajas(
   if (params.viaje.deliveredAt) {
     c.par('Entregado el', formatDateTime(params.viaje.deliveredAt), null, null, f);
   }
+  const evidencia = params.viaje.evidenciaEntrega;
+  if (evidencia) {
+    c.par('Evidencia de entrega', lineaEvidenciaEntrega(evidencia), null, null, f);
+  }
 
   // Ahorro por matching de retorno (ADR-021 §6.4): solo con cálculo y ahorro > 0.
   const factorMatching = m.factorMatchingAplicado;
@@ -891,4 +895,20 @@ function formatPrecisionMethod(m: string): string {
     default:
       return m;
   }
+}
+
+/**
+ * Línea de la evidencia de posición de la entrega. Sin evidencia se declara
+ * (`.specs/viaje-por-fases/` §3.2); la distancia solo se imprime si se midió.
+ */
+export function lineaEvidenciaEntrega(evidencia: {
+  conEvidenciaPosicion: boolean;
+  distanciaM: number | null;
+}): string {
+  if (!evidencia.conEvidenciaPosicion) {
+    return 'Entrega confirmada sin evidencia de posición.';
+  }
+  return evidencia.distanciaM === null
+    ? 'Entrega confirmada en el destino.'
+    : `Entrega confirmada a ${Math.round(evidencia.distanciaM).toLocaleString('es-CL')} m del destino.`;
 }

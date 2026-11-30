@@ -60,6 +60,7 @@ export function AparienciaConductorRoute() {
           geoPermission="prompt"
           sugerenciasRuta={false}
           instruccionesRetiro={false}
+          comprobarLlegada={false}
         />
       </main>
     </div>

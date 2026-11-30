@@ -112,6 +112,13 @@ describe('getPublicTracking', () => {
       deliveredAt?: Date | null;
       cancelledAt?: Date | null;
       tokenExpiresAt?: Date | null;
+      /** viaje-por-fases §3.5: evidencia de la entrega y métricas de huella. */
+      deliveryPositionStatus?: string | null;
+      emisionesReales?: string | null;
+      emisionesEstimadas?: string | null;
+      certificationLevel?: string | null;
+      routeDataSource?: string | null;
+      coveragePct?: string | null;
     } | null;
     pings?: Array<{
       timestamp: Date;
@@ -159,7 +166,8 @@ describe('getPublicTracking', () => {
     const whereFn = vi.fn(() => ({ limit: limitFn, orderBy: orderByFn }));
     // Lookup: assignments ⋈ trips (INNER) ⟕ vehicles (LEFT) — sin vehículo
     // la fila del token sigue existiendo.
-    const leftJoinFn = vi.fn(() => ({ where: whereFn }));
+    // El segundo LEFT JOIN trae las métricas (huella del viaje entregado).
+    const leftJoinFn = vi.fn(() => ({ where: whereFn, leftJoin: () => ({ where: whereFn }) }));
     const innerJoin2 = vi.fn(() => ({ where: whereFn, innerJoin: () => ({ where: whereFn }) }));
     const innerJoin1 = vi.fn(() => ({
       innerJoin: innerJoin2,
@@ -586,6 +594,94 @@ describe('getPublicTracking', () => {
       expect(result.trip.origin_address).toBe('—');
       expect(result.trip.destination_address).toBe('—');
       expect(result.vehicle.plate_partial).toBe('***AS12');
+      // Entrega anterior a la regla de evidencia: ni se afirma ni se niega.
+      expect(result.entrega?.con_evidencia_posicion).toBeNull();
+      expect(result.huella).toBeNull();
+    }
+  });
+
+  it('entregado lejos del destino → sin evidencia de posición, con huella y su sello', async () => {
+    const { getPublicTracking } = await import('../../src/services/get-public-tracking.js');
+    const now = Date.now();
+    const entregadoEn = new Date(now - 60 * 60_000);
+    const { db } = makeDbStub({
+      assignmentRow: {
+        assignmentId: 'a1',
+        tripStatus: 'entregado',
+        trackingCode: 'BOO-LEJOS1',
+        originAddr: 'Origen X',
+        destAddr: 'Destino Y',
+        cargoType: 'carga_seca',
+        vehicleId: 'v1',
+        vehicleType: 'camion_3_4',
+        vehiclePlate: 'GR-AS12',
+        acceptedAt: new Date(now - 2 * 60 * 60_000),
+        deliveredAt: entregadoEn,
+        deliveryPositionStatus: 'lejos',
+        emisionesReales: null,
+        emisionesEstimadas: '12.400',
+        certificationLevel: 'secundario_modeled',
+        routeDataSource: 'maps_directions',
+        coveragePct: '0',
+      },
+    });
+    const result = await getPublicTracking({ db, logger: noopLogger, token: VALID_TOKEN });
+    expect(result.status).toBe('found');
+    if (result.status === 'found') {
+      expect(result.entrega).toEqual({
+        entregado_en: entregadoEn.toISOString(),
+        con_evidencia_posicion: false,
+      });
+      expect(result.huella).toEqual({ kg_co2e: 12.4, presentacion: 'estimado' });
+      // Minimización: ni distancia ni coordenadas ni quién recibió.
+      expect(JSON.stringify(result)).not.toMatch(/distancia|receptor|latitud/);
+    }
+  });
+
+  it('entregado en el destino → con evidencia de posición', async () => {
+    const { getPublicTracking } = await import('../../src/services/get-public-tracking.js');
+    const now = Date.now();
+    const { db } = makeDbStub({
+      assignmentRow: {
+        assignmentId: 'a1',
+        tripStatus: 'entregado',
+        trackingCode: 'BOO-DEST01',
+        originAddr: 'Origen X',
+        destAddr: 'Destino Y',
+        cargoType: 'carga_seca',
+        vehicleId: 'v1',
+        vehicleType: 'camion_3_4',
+        vehiclePlate: 'GR-AS12',
+        acceptedAt: new Date(now - 2 * 60 * 60_000),
+        deliveredAt: new Date(now - 60 * 60_000),
+        deliveryPositionStatus: 'en_destino',
+      },
+    });
+    const result = await getPublicTracking({ db, logger: noopLogger, token: VALID_TOKEN });
+    expect(result.status === 'found' && result.entrega?.con_evidencia_posicion).toBe(true);
+  });
+
+  it('en camino no expone entrega ni huella', async () => {
+    const { getPublicTracking } = await import('../../src/services/get-public-tracking.js');
+    const { db } = makeDbStub({
+      assignmentRow: {
+        assignmentId: 'a1',
+        tripStatus: 'en_proceso',
+        trackingCode: 'BOO-RUTA01',
+        originAddr: 'Origen X',
+        destAddr: 'Destino Y',
+        cargoType: 'carga_seca',
+        vehicleId: 'v1',
+        vehicleType: 'camion_3_4',
+        vehiclePlate: 'GR-AS12',
+        emisionesEstimadas: '12.400',
+      },
+    });
+    const result = await getPublicTracking({ db, logger: noopLogger, token: VALID_TOKEN });
+    expect(result.status).toBe('found');
+    if (result.status === 'found') {
+      expect(result.entrega).toBeNull();
+      expect(result.huella).toBeNull();
     }
   });
 

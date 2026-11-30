@@ -5,6 +5,7 @@
  */
 import { ApiError, api } from '../lib/api-client.js';
 import { CertDisabledError, CertNotIssuedError } from '../lib/cert-download.js';
+import type { EvidenciaEntrega } from '../lib/fase-viaje.js';
 import type { Medicion, PorPresentacion, PresentacionHuella } from '../lib/presentacion-huella.js';
 
 export interface MetricasResultado {
@@ -53,6 +54,8 @@ export interface ResultadoAsignacion {
     status: string;
     picked_up_at: string | null;
     delivered_at: string | null;
+    /** viaje-por-fases §3.5. Null = sin dato; ausente en respuestas viejas. */
+    evidencia_entrega?: EvidenciaEntrega | null;
   };
   trip: { id: string; tracking_code: string };
   metrics: MetricasResultado | null;

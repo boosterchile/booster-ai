@@ -26,6 +26,7 @@ import { ProtectedRoute } from '../components/ProtectedRoute.js';
 import { ChatPanel } from '../components/chat/ChatPanel.js';
 import { PushSubscribeBanner } from '../components/chat/PushSubscribeBanner.js';
 import { CobraHoyButton } from '../components/cobra-hoy/CobraHoyButton.js';
+import { comunaDesdeDireccion } from '../components/inicio-transportista/modelo.js';
 import { AssignmentEcoRouteCard } from '../components/scoring/AssignmentEcoRouteCard.js';
 import { BehaviorScoreCard } from '../components/scoring/BehaviorScoreCard.js';
 import { DeliveryConfirmCard } from '../components/scoring/DeliveryConfirmCard.js';
@@ -34,9 +35,11 @@ import { IncidentReportCard } from '../components/scoring/IncidentReportCard.js'
 import { TrazaCargaCard } from '../components/scoring/TrazaCargaCard.js';
 import { CertificadoDelServicio } from '../components/servicio/CertificadoDelServicio.js';
 import { TransportDocumentsPanel } from '../components/transport-documents/TransportDocumentsPanel.js';
+import { BloqueFase } from '../components/viaje/BloqueFase.js';
 import { api } from '../lib/api-client.js';
 import { flagsDe } from '../lib/capacidades.js';
 import { esConductorDelViaje } from '../lib/es-conductor-del-viaje.js';
+import { type EvidenciaEntrega, faseDeViaje, textoFase } from '../lib/fase-viaje.js';
 
 interface AssignmentDetail {
   trip_request: {
@@ -72,6 +75,10 @@ interface AssignmentDetail {
     vehicle_capacity_kg?: number | null;
     driver_user_id: string | null;
     driver_name: string | null;
+    /** viaje-por-fases §3.4: horas y evidencia para el bloque de la fase. */
+    picked_up_at?: string | null;
+    delivered_at?: string | null;
+    evidencia_entrega?: EvidenciaEntrega | null;
     cancelled_at?: string | null;
     cancelled_by_actor?: string | null;
     cancellation_reason?: string | null;
@@ -157,6 +164,7 @@ function AsignacionDetallePage({
   // flag está off, el modal muestra mensaje claro. Si no hay liquidación
   // (todavía no se calculó), el modal explica que falta ese paso.
   const isDelivered = trip?.status === 'entregado';
+  const fase = trip ? faseDeViaje(trip.status) : null;
   const otroLado = trip?.shipper_legal_name ?? 'generador de carga';
   // Paso de asignación: el viaje sigue `asignado` y todavía no hay conductor.
   // Ahí el transportista solo elige camión y conductor. La ejecución del
@@ -198,7 +206,25 @@ function AsignacionDetallePage({
           driver_user_id=NULL y no había forma de setearlo después.
           Sin conductor asignado, el endpoint /assignments/:id/driver-position
           rechaza con 403 y el conductor no puede reportar GPS. */}
-      {/* editar-anular-cargas §9: el cambio propuesto va arriba de todo. */}
+      {/* viaje-por-fases §3.4: el bloque de la fase abre el contenido. */}
+      {trip && assignment && fase && (
+        <div className="bg-white px-4 py-3">
+          <BloqueFase
+            fase={fase}
+            texto={textoFase('transportista', fase, {
+              origen: comunaDesdeDireccion(trip.origin.address_raw) ?? trip.origin.address_raw,
+              destino:
+                comunaDesdeDireccion(trip.destination.address_raw) ?? trip.destination.address_raw,
+              retiradoEn: assignment.picked_up_at ?? null,
+              entregadoEn: assignment.delivered_at ?? null,
+              conductor: assignment.driver_name,
+              evidencia: assignment.evidencia_entrega ?? null,
+            })}
+          />
+        </div>
+      )}
+
+      {/* editar-anular-cargas §9: el cambio propuesto va debajo de la fase. */}
       {trip?.cambio_pendiente?.id &&
         trip.cambio_pendiente.cambios &&
         trip.cambio_pendiente.valores_anteriores && (

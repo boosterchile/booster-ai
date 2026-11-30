@@ -20,6 +20,12 @@ vi.mock('../components/chat/ChatPanel.js', () => ({
   ChatPanel: () => <div data-testid="chat-panel" />,
 }));
 
+// La preview no consulta la llegada (sin sesión); el hook igual se monta.
+vi.mock('../hooks/use-llegada-destino.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../hooks/use-llegada-destino.js')>()),
+  useLlegadaDestino: () => ({ data: undefined, isError: false, isPending: true }),
+}));
+
 vi.mock('../hooks/use-assignment-eco-route.js', () => ({
   useAssignmentEcoRoute: () => ({ data: undefined }),
 }));

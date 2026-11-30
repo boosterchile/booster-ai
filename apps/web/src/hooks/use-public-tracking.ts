@@ -6,6 +6,7 @@ import {
   type PositionSource,
   isLiveTrackingStatus,
 } from '../lib/live-tracking.js';
+import type { PresentacionHuella } from '../lib/presentacion-huella.js';
 import { useRefetchWhenVisible } from './use-refetch-when-visible.js';
 
 /**
@@ -58,6 +59,13 @@ export interface PublicTrackingFoundResponse {
   position_source?: PositionSource | null;
   progress: PublicTrackingProgress;
   eta_minutes: number | null;
+  /**
+   * viaje-por-fases §3.5 — solo con el viaje entregado. `con_evidencia_posicion`
+   * null = sin dato. Opcional: un API anterior no lo envía.
+   */
+  entrega?: { entregado_en: string | null; con_evidencia_posicion: boolean | null } | null;
+  /** Huella del viaje entregado con la presentación de su sello. */
+  huella?: { kg_co2e: number; presentacion: PresentacionHuella } | null;
 }
 
 /** 30s para trips activos: tope del requisito de seguimiento en vivo. */

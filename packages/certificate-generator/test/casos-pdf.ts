@@ -15,6 +15,8 @@ const viaje = {
     reemplazaEmitidoEn: new Date('2026-11-03T06:18:23Z'),
     motivo: 'factor_impreso_no_corresponde',
   },
+  // La línea de evidencia de entrega entra en todos los casos de márgenes.
+  evidenciaEntrega: { conEvidenciaPosicion: false, distanciaM: 12400 },
 };
 const metricas = {
   distanciaKmEstimated: 468.76,

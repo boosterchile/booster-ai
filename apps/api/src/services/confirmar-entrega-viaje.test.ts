@@ -42,6 +42,19 @@ const rutaCompartidaMock = vi.hoisted(() =>
   vi.fn(async (): Promise<{ rutaId: string; cerrada: boolean } | null> => null),
 );
 vi.mock('./ruta-compartida.js', () => ({ rutaCompartidaDelViaje: rutaCompartidaMock }));
+// La evidencia de posición lee la posición en vivo; aquí se fija su resultado.
+const evidenciaMock = vi.hoisted(() =>
+  vi.fn(async () => ({
+    evidencia: {
+      estado: 'lejos' as const,
+      distanciaM: 12_400,
+      posicion: { lat: -33.4372, lng: -70.6506 },
+      fuente: 'movil' as const,
+    },
+    detenido: true,
+  })),
+);
+vi.mock('./resolver-evidencia-entrega.js', () => ({ resolverEvidenciaEntrega: evidenciaMock }));
 const cerrarRutaMock = vi.hoisted(() => vi.fn(async () => ({ cierre: null, certificados: 0 })));
 vi.mock('./cerrar-huella-de-ruta.js', () => ({ cerrarRutaYCertificar: cerrarRutaMock }));
 
@@ -314,5 +327,71 @@ describe('confirmarEntregaViaje — carga en una ruta compartida', () => {
     await confirmarEntregaViaje({ ...baseArgs, db });
     expect(recalcularNivelPostEntrega).toHaveBeenCalledTimes(1);
     expect(emitirCertificadoViaje).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('confirmarEntregaViaje — evidencia de posición (viaje-por-fases §3.1)', () => {
+  it('entregada lejos del destino: queda confirmada y guarda «lejos» con su distancia', async () => {
+    const { db, updates } = makeDb({
+      tripStatus: 'en_proceso',
+      tripCreatedAt: corte,
+      documentos: [],
+    });
+    const r = await confirmarEntregaViaje({ ...baseArgs, db, receptorNombre: '  Marta Rojas ' });
+    expect(r.ok).toBe(true);
+    expect(updates).toContainEqual(
+      expect.objectContaining({
+        status: 'entregado',
+        deliveryPositionStatus: 'lejos',
+        deliveryDistanceM: 12_400,
+        deliveryLatitude: '-33.4372000',
+        deliveryLongitude: '-70.6506000',
+        deliveryPositionSource: 'movil',
+        deliveryReceiverName: 'Marta Rojas',
+      }),
+    );
+  });
+
+  it('en el destino: guarda «en_destino»', async () => {
+    evidenciaMock.mockResolvedValueOnce({
+      evidencia: {
+        estado: 'en_destino' as never,
+        distanciaM: 40,
+        posicion: { lat: -33.5112, lng: -70.7526 },
+        fuente: 'teltonika' as never,
+      },
+      detenido: true,
+    });
+    const { db, updates } = makeDb({
+      tripStatus: 'en_proceso',
+      tripCreatedAt: corte,
+      documentos: [],
+    });
+    await confirmarEntregaViaje({ ...baseArgs, db });
+    expect(updates).toContainEqual(
+      expect.objectContaining({
+        deliveryPositionStatus: 'en_destino',
+        deliveryDistanceM: 40,
+        deliveryReceiverName: null,
+      }),
+    );
+  });
+
+  it('si la posición no se puede leer, la entrega sigue y queda sin posición', async () => {
+    evidenciaMock.mockRejectedValueOnce(new Error('db caída'));
+    const { db, updates } = makeDb({
+      tripStatus: 'en_proceso',
+      tripCreatedAt: corte,
+      documentos: [],
+    });
+    const r = await confirmarEntregaViaje({ ...baseArgs, db });
+    expect(r.ok).toBe(true);
+    expect(updates).toContainEqual(
+      expect.objectContaining({
+        deliveryPositionStatus: 'sin_posicion',
+        deliveryDistanceM: null,
+        deliveryLatitude: null,
+      }),
+    );
   });
 });
