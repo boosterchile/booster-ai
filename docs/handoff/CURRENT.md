@@ -54,7 +54,7 @@ Spec `.specs/desviacion-combustible-confiable/` (D1–D4 del PO) y `plan.md`. **
 
 **No construido, con su motivo:**
 
-- **Ahorro de la ruta ecoeficiente**: lo que hoy se llama «ruta eco» es la ruta por defecto de Routes API; la ruta de menor consumo de Google no lista a Chile entre sus regiones (leído en su documentación, sin probar). Falta comprobar con rutas chilenas reales si Routes API entrega consumo por ruta alternativa antes de construirlo.
+- **Ahorro de la ruta ecoeficiente: fuera, por decisión del PO del 2026-11-30.** Probado ese día contra Routes API con seis pares chilenos (Santiago–Valparaíso, Santiago–Rancagua, Coquimbo–La Serena, Maipú–Colina, Concepción–Los Ángeles, Santiago–Temuco): la ruta de menor consumo responde 400 («not supported in the requested origin country») y el consumo estimado no viene en ninguna ruta, con diésel, gasolina ni híbrido; los controles de EE. UU. y México sí lo devuelven. Solo llegan rutas alternativas con distancia y tiempo. Por eso `fuelL` de `routes-api.ts` es siempre nulo en Chile, y la «ruta eco-eficiente sugerida» es la ruta por defecto de Google. Un modelo propio por distancia podría dar un ahorro con el signo equivocado (la ruta más corta suele ser más lenta); se retoma cuando haya consumo medido por ruta con los camiones que envían CAN.
 - **Carta de porte**: es el frente 8 de `.specs/comision-dentro-del-precio/`, que depende del frente 3 de esa spec (la oferta todavía no descuenta la comisión) y de que el texto legal esté en `docs/legal/`.
 
 ## Rediseño, frente 2: el sello de huella en toda la web
