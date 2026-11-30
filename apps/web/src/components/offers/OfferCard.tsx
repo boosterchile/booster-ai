@@ -9,6 +9,7 @@ import {
   useEcoPreview,
   useRejectOfferMutation,
 } from '../../hooks/use-offers.js';
+import { esPostulacion, plazoEnPalabras } from '../../hooks/use-offers.js';
 import { ApiError } from '../../lib/api-client.js';
 import { CifraHuella } from '../huella/CifraHuella.js';
 import { EcoRouteMapPreview } from './EcoRouteMapPreview.js';
@@ -109,6 +110,10 @@ export function OfferCard({ offer, puedeDecidir }: OfferCardProps) {
       offer.trip_request.destination_region_code)
     : '—';
 
+  // ADR-095 §2: en «Elijo yo» aceptar es postular; el generador elige después.
+  const postula = esPostulacion(offer.trip_request);
+  const plazo = plazoEnPalabras(offer.trip_request.plazo_eleccion_hasta);
+
   async function handleAccept() {
     setError(null);
     try {
@@ -170,7 +175,9 @@ export function OfferCard({ offer, puedeDecidir }: OfferCardProps) {
           <div className="font-bold text-2xl text-neutral-900">
             {formatPriceClp(offer.proposed_price_clp)}
           </div>
-          <div className="text-neutral-500 text-xs">precio acordado</div>
+          <div className="text-neutral-500 text-xs">
+            {postula ? 'lo que recibes si te eligen' : 'precio acordado'}
+          </div>
         </div>
       </header>
 
@@ -234,6 +241,17 @@ export function OfferCard({ offer, puedeDecidir }: OfferCardProps) {
         )}
       </div>
 
+      {postula && (
+        <p
+          data-testid="oferta-elige-generador"
+          className="mt-4 rounded-md border border-primary-200 bg-primary-50 p-3 text-primary-900 text-sm"
+        >
+          En esta carga el generador elige entre quienes postulan
+          {plazo ? `, hasta el ${plazo}` : ''}. Postular es un compromiso: si te elige, el viaje
+          queda asignado a tu empresa. Puedes retirar tu postulación mientras no haya elegido.
+        </p>
+      )}
+
       {error && (
         <output className="mt-4 block rounded-md border border-danger-500/30 bg-danger-50 p-3 text-danger-700 text-sm">
           {error}
@@ -281,7 +299,13 @@ export function OfferCard({ offer, puedeDecidir }: OfferCardProps) {
           </Button>
           <Button variant="primary" onClick={handleAccept} disabled={busy}>
             <Check className="h-4 w-4" aria-hidden />
-            {acceptMutation.isPending ? 'Aceptando…' : 'Aceptar oferta'}
+            {postula
+              ? acceptMutation.isPending
+                ? 'Postulando…'
+                : 'Postular'
+              : acceptMutation.isPending
+                ? 'Aceptando…'
+                : 'Aceptar oferta'}
           </Button>
         </div>
       ) : null}

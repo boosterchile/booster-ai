@@ -15,6 +15,9 @@ export interface ViajeAbiertoPayload {
   cargo_weight_kg: number | null;
   pickup_window_start: string | null;
   pickup_window_end: string | null;
+  /** ADR-095: en `elijo_yo` reclamar es postular. Ausente en un API anterior. */
+  forma_asignacion?: string;
+  plazo_eleccion_hasta?: string | null;
 }
 
 interface ViajesAbiertosResponse {
@@ -23,6 +26,8 @@ interface ViajesAbiertosResponse {
 
 interface ReclamarResponse {
   origen: 'reclamo';
+  /** ADR-095: true cuando el reclamo quedó como postulación. */
+  postulada?: boolean;
   offer: { id: string; status: string; responded_at: string | null };
   assignment: {
     id: string;
@@ -30,7 +35,7 @@ interface ReclamarResponse {
     status: string;
     agreed_price_clp: number;
     accepted_at: string;
-  };
+  } | null;
   superseded_offer_ids: string[];
 }
 

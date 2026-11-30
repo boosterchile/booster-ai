@@ -5,6 +5,7 @@ import { Layout } from '../components/Layout.js';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
 import { ServicioNoActivo } from '../components/ServicioNoActivo.js';
 import { OfferCard } from '../components/offers/OfferCard.js';
+import { PostulacionCard } from '../components/offers/PostulacionCard.js';
 import { ViajeAbiertoCard } from '../components/offers/ViajeAbiertoCard.js';
 import { VoiceAcceptOfferControl } from '../components/offers/VoiceAcceptOfferControl.js';
 import { useViajesAbiertos } from '../hooks/use-marketplace.js';
@@ -47,6 +48,9 @@ function OfertasPage({ me }: { me: MeOnboarded }) {
   const veTarjetaVoz = flags.aceptarPorVoz;
 
   const offersQuery = useOffersMine({ enabled: isCarrier });
+  // ADR-095: postulaciones que esperan la elección del generador.
+  const postuladasQuery = useOffersMine({ status: 'postulada', enabled: isCarrier });
+  const postuladas = postuladasQuery.data?.offers ?? [];
   // BARH-23: cargas en zona sin oferta propia (marketplace abierto).
   const abiertosQuery = useViajesAbiertos({ enabled: isCarrier && flags.aceptarOferta });
 
@@ -134,6 +138,26 @@ function OfertasPage({ me }: { me: MeOnboarded }) {
             <OfferCard key={o.id} offer={o} puedeDecidir={flags.aceptarOferta} />
           ))}
         </div>
+      )}
+
+      {isCarrier && postuladas.length > 0 && (
+        <section className="mt-10" aria-labelledby="postulaciones-titulo">
+          <h2
+            id="postulaciones-titulo"
+            className="font-semibold text-lg text-neutral-900 tracking-tight"
+          >
+            Tus postulaciones
+          </h2>
+          <p className="mt-1 text-neutral-600 text-sm">
+            Cargas en que el generador elige entre quienes postularon. Si te elige, el viaje aparece
+            en tus servicios.
+          </p>
+          <div className="mt-4 space-y-4">
+            {postuladas.map((o) => (
+              <PostulacionCard key={o.id} offer={o} puedeDecidir={flags.aceptarOferta} />
+            ))}
+          </div>
+        </section>
       )}
 
       {isCarrier && flags.aceptarOferta && (
