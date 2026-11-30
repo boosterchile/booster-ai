@@ -5,6 +5,7 @@ import {
   abrirDisputaSchema,
   cambioPropuestoSchema,
   datosLibresInputSchema,
+  enviarMensajeCortoBodySchema,
   errorOpcion,
   puedeCancelarCarga,
   puedePublicarCarga,
@@ -42,6 +43,7 @@ import { ROLES_COMERCIALES, exigirRol } from '../lib/exigir-rol.js';
 import { issuesPublicos, zValidator } from '../lib/validation.js';
 import { getBusinessCounter } from '../observability/business-metrics.js';
 import { setResultAttributes, withBusinessSpan } from '../observability/business-span.js';
+import { leerFotoEntrega } from '../services/almacen-evidencia-entrega.js';
 import { desglosePropuesto, leerComercialViaje } from '../services/cambio-carga-comercial.js';
 import { cambiaComercial } from '../services/cambio-carga-valores.js';
 import { cancelarCarga } from '../services/cancelar-carga.js';
@@ -59,6 +61,7 @@ import {
   modalidadPermitida,
   tasaParaPublicacion,
 } from '../services/cotizacion-comercial.js';
+import { armarDatosGuia } from '../services/datos-guia-despacho.js';
 import { editarCargaPreMatch } from '../services/editar-carga.js';
 import { editarDatosLibres } from '../services/editar-datos-libres.js';
 import type { EmitirCertificadoConfig } from '../services/emitir-certificado-viaje.js';
@@ -76,6 +79,8 @@ import {
 } from '../services/mandato-cobro/eventos-pago.js';
 import type { RankeadorMatching } from '../services/matching-ranking.js';
 import { TripRequestNotFoundError, runMatching } from '../services/matching.js';
+import { medicionDesdeMetricas } from '../services/medicion-huella-metricas.js';
+import { enviarMensajeCorto } from '../services/mensajes-cortos.js';
 import { notifyCambioCarga } from '../services/notify-cambio-carga.js';
 import type { NotifyOfferDeps } from '../services/notify-offer.js';
 import {
@@ -87,7 +92,9 @@ import {
   reenviarTrackingLinkADestinatario,
 } from '../services/notify-tracking-link.js';
 import type { LivePositionSource } from '../services/posicion-en-vivo.js';
+import { presentacionDesdeMetricas } from '../services/presentacion-huella.js';
 import { resolverEnlaceMapa } from '../services/resolver-enlace-mapa.js';
+import { evidenciaEntregaPublica } from '../services/resolver-evidencia-entrega.js';
 import { contextoDeRuta } from '../services/ruta-en-seguimiento.js';
 import {
   type SolicitudVista,
@@ -171,7 +178,7 @@ export function serializeTripMetrics(
     | 'certificateKmsKeyVersion'
     | 'certificateIssuedAt'
   > & { participacion?: string | null },
-  opts?: { readonly compartida?: boolean },
+  opts?: { readonly compartida?: boolean; readonly pesoDeclaradoKg?: number | null },
 ) {
   return {
     distance_km_estimated: m.distanceKmEstimated,
@@ -184,6 +191,10 @@ export function serializeTripMetrics(
     coverage_pct: m.coveragePct,
     certification_level: m.certificationLevel,
     linea_metodo: lineaMetodoDesdeMetricas(m),
+    // ADR-091 — el sello de la cifra en la web (`.specs/sello-huella-toda-la-web`).
+    presentacion: presentacionDesdeMetricas(m),
+    // `.specs/frente2-cierre` §3.1 — qué se midió y qué le falta al nivel.
+    medicion: medicionDesdeMetricas(m, opts?.pesoDeclaradoKg ?? null),
     certificate_pdf_url: m.certificatePdfUrl,
     certificate_sha256: m.certificateSha256,
     certificate_kms_key_version: m.certificateKmsKeyVersion,
@@ -218,6 +229,8 @@ export function createTripRequestsV2Routes(opts: {
    * warn en el wire fire-and-forget). Útil para dev sin KMS.
    */
   certConfig?: Partial<EmitirCertificadoConfig>;
+  /** Bucket de la foto de entrega (`.specs/foto-entrega`). Ausente: la foto responde 404. */
+  deliveryEvidenceBucket?: string | undefined;
   /**
    * Política de cierre flexible documental (ADR-070, F4-4a). Si se provee y el
    * flag está ON, confirmar-recepcion exige ≥1 documento subido (según fecha
@@ -630,6 +643,7 @@ export function createTripRequestsV2Routes(opts: {
       .orderBy(asc(tripEvents.recordedAt));
 
     // §9: la edición avisa cuántas transportistas están evaluando la carga.
+    // rls-allowlist: conteo de ofertas del viaje ya filtrado arriba por la empresa generadora.
     const [pendientes] =
       trip.status === 'ofertas_enviadas'
         ? await opts.db
@@ -657,11 +671,18 @@ export function createTripRequestsV2Routes(opts: {
         accepted_at: assignments.acceptedAt,
         picked_up_at: assignments.pickedUpAt,
         delivered_at: assignments.deliveredAt,
+        deliveryPositionStatus: assignments.deliveryPositionStatus,
+        deliveryDistanceM: assignments.deliveryDistanceM,
+        deliveryReceiverName: assignments.deliveryReceiverName,
+        deliveryEvidenceUrl: assignments.deliveryEvidenceUrl,
         cancelled_at: assignments.cancelledAt,
         cancelled_by_actor: assignments.cancelledByActor,
         cancellation_reason: assignments.cancellationReason,
         empresa_id: assignments.empresaId,
         empresa_legal_name: empresasTable.legalName,
+        // datos-guia-despacho: RUT del transportista y cédula de quien conduce.
+        transportistaRut: empresasTable.rut,
+        conductorRut: usersTable.rut,
         vehicle_id: vehiculoDeAsignacion,
         vehicle_plate: vehicles.plate,
         vehicle_type: vehicles.vehicleType,
@@ -768,7 +789,19 @@ export function createTripRequestsV2Routes(opts: {
     let assignmentOut: Record<string, unknown> | null = null;
     if (assignmentRow) {
       // `ruta_id` no sale: el generador solo sabe si viaja con otras cargas (§4.6).
-      const { driver_phone, driver_whatsapp, ruta_id: _rutaId, ...resto } = assignmentRow;
+      // Las columnas de evidencia salen ya armadas en `evidencia_entrega`.
+      const {
+        driver_phone,
+        driver_whatsapp,
+        ruta_id: _rutaId,
+        transportistaRut: _transportistaRut,
+        conductorRut: _conductorRut,
+        deliveryPositionStatus: _estadoEntrega,
+        deliveryDistanceM: _distanciaEntrega,
+        deliveryReceiverName: _receptor,
+        deliveryEvidenceUrl: _foto,
+        ...resto
+      } = assignmentRow;
       // El teléfono del conductor solo mientras el viaje está activo (§12-P11).
       const telefono = driver_phone ?? driver_whatsapp ?? null;
       const viajeActivo = trip.status === 'asignado' || trip.status === 'en_proceso';
@@ -787,11 +820,29 @@ export function createTripRequestsV2Routes(opts: {
         ofertas_pendientes: pendientes?.n ?? 0,
       },
       events,
+      // datos-guia-despacho: lo que el generador copia en su guía (Res. Ex. SII 144/2026).
+      datos_guia: assignmentRow
+        ? armarDatosGuia({
+            tripStatus: trip.status,
+            transportistaRut: assignmentRow.transportistaRut,
+            transportistaRazonSocial: assignmentRow.empresa_legal_name,
+            conductorNombre: assignmentRow.driver_name,
+            conductorRut: assignmentRow.conductorRut,
+            patente: assignmentRow.vehicle_plate,
+            origenDireccion: trip.originAddressRaw,
+            origenComunaCode: trip.originComunaCode,
+            destinoDireccion: trip.destinationAddressRaw,
+            destinoComunaCode: trip.destinationComunaCode,
+            retiroDesde: trip.pickupWindowStart,
+          })
+        : null,
       assignment: assignmentRow
         ? {
             ...assignmentOut,
             // Siempre presente (uuid o null). Un destinatario vacío no lo omite.
             public_tracking_token: assignmentRow.public_tracking_token ?? null,
+            // viaje-por-fases §3.5: evidencia de posición de la entrega.
+            evidencia_entrega: evidenciaEntregaPublica(assignmentRow),
             ubicacion_actual: ubicacionActual,
             position_source: positionSource,
             eta_minutes: etaMinutes,
@@ -800,9 +851,101 @@ export function createTripRequestsV2Routes(opts: {
           }
         : null,
       metrics: metricsRow
-        ? serializeTripMetrics(metricsRow, { compartida: viajaConsolidada })
+        ? serializeTripMetrics(metricsRow, {
+            compartida: viajaConsolidada,
+            pesoDeclaradoKg: trip.cargoWeightKg,
+          })
         : null,
     });
+  });
+
+  // ---------------------------------------------------------------------
+  // GET /:id/evidencia-entrega/foto — la foto de la entrega, para la empresa
+  // generadora dueña de la carga (`.specs/foto-entrega`). La imagen pasa por
+  // el api; no se emite URL firmada.
+  // ---------------------------------------------------------------------
+  app.get('/:id/evidencia-entrega/foto', async (c) => {
+    const auth = requireShipperAuth(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const [row] = await opts.db
+      .select({ uri: assignments.deliveryEvidenceUrl })
+      .from(trips)
+      .innerJoin(assignments, eq(assignments.tripId, trips.id))
+      .where(
+        and(
+          eq(trips.id, c.req.param('id')),
+          eq(trips.generadorCargaEmpresaId, auth.activeMembership.empresa.id),
+        ),
+      )
+      .limit(1);
+    if (!row) {
+      return c.json({ error: 'trip_not_found', code: 'trip_not_found' }, 404);
+    }
+    const foto =
+      opts.deliveryEvidenceBucket && row.uri
+        ? await leerFotoEntrega({ bucket: opts.deliveryEvidenceBucket, uri: row.uri })
+        : null;
+    if (!foto) {
+      return c.json({ error: 'foto_not_found', code: 'foto_not_found' }, 404);
+    }
+    return c.body(new Uint8Array(foto.buffer), 200, {
+      'Content-Type': foto.mime,
+      'Cache-Control': 'private, no-store',
+    });
+  });
+
+  // ---------------------------------------------------------------------
+  // POST /:id/mensajes-cortos — el generador le avisa algo a quien conduce
+  // su carga (`.specs/mensajes-cortos-conductor`). Un código del catálogo
+  // cerrado; Booster se lo lee por audio al conductor.
+  // ---------------------------------------------------------------------
+  app.post('/:id/mensajes-cortos', zValidator('json', enviarMensajeCortoBodySchema), async (c) => {
+    const auth = requireShipperAuth(c, { requireActive: true });
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const sinCarga = denegarPublicarCarga(c, auth.userContext);
+    if (sinCarga) {
+      return sinCarga;
+    }
+    const body = c.req.valid('json');
+    const [row] = await opts.db
+      .select({ assignmentId: assignments.id })
+      .from(trips)
+      .innerJoin(assignments, eq(assignments.tripId, trips.id))
+      .where(
+        and(
+          eq(trips.id, c.req.param('id')),
+          eq(trips.generadorCargaEmpresaId, auth.activeMembership.empresa.id),
+        ),
+      )
+      .limit(1);
+    if (!row) {
+      return c.json({ error: 'trip_not_found', code: 'trip_not_found' }, 404);
+    }
+    const resultado = await enviarMensajeCorto({
+      db: opts.db,
+      assignmentId: row.assignmentId,
+      remitente: 'generador',
+      codigo: body.codigo,
+      hora: body.hora ?? null,
+      userId: auth.userContext.user.id,
+    });
+    const code = resultado.ok ? 'enviado' : resultado.code;
+    getBusinessCounter('mensajes_cortos_total').add(1, { remitente: 'generador', resultado: code });
+    if (!resultado.ok) {
+      return c.json(
+        { error: resultado.code, code: resultado.code },
+        resultado.code === 'assignment_not_found'
+          ? 404
+          : resultado.code === 'viaje_cerrado'
+            ? 409
+            : 429,
+      );
+    }
+    return c.json({ ok: true }, 201);
   });
 
   // ---------------------------------------------------------------------

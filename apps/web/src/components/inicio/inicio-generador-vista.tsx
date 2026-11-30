@@ -1,4 +1,5 @@
 import { Clock } from 'lucide-react';
+import { TotalHuella } from '../huella/CifraHuella.js';
 import type { NavItem } from '../nav-items.js';
 import { AccesosGrid } from './accesos-grid.js';
 import { AgendaList, AgendaTable } from './agenda.js';
@@ -180,17 +181,27 @@ function PlataCuerpo({
   if (huella.estado === 'error') {
     return <ErrorBloque nombre="Certificados" fuente="certificados" onReintentar={onReintentar} />;
   }
-  const valorHuella = huella.estado === 'listo' ? huella.valor.texto : '—';
+  const valorHuella =
+    huella.estado === 'listo' ? (
+      <TotalHuella
+        porPresentacion={huella.valor.porPresentacion}
+        vacio="—"
+        className="text-base"
+        data-testid="inicio-huella-mes"
+      />
+    ) : (
+      '—'
+    );
   const detalleHuella = huella.estado === 'listo' ? huella.valor.detalle : null;
   return (
     <MoneyPair
       regla={!INICIO_GASTO_GENERADOR_ACTIVO || !negocio.verMontos}
       izquierda={{
-        label: 'Gasto octubre',
+        label: `Gasto ${negocio.mes}`,
         valor: negocio.gastoActivo ? null : null,
         detalle: negocio.gastoActivo ? null : null,
       }}
-      derecha={{ label: 'Huella octubre', valor: valorHuella, detalle: detalleHuella }}
+      derecha={{ label: `Huella ${negocio.mes}`, valor: valorHuella, detalle: detalleHuella }}
     />
   );
 }

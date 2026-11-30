@@ -631,6 +631,55 @@
       "when": 1781740800420,
       "tag": "0089_empresas_recibe_ofertas_carga",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1781827200420,
+      "tag": "0090_viajes_cliente_externo_correo",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1781913600420,
+      "tag": "0091_solicitudes_booster",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1782000000420,
+      "tag": "0092_medicion_encendida_transportistas_activas",
+      "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1782086400420,
+      "tag": "0093_cargas_combustible",
+      "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1782172800420,
+      "tag": "0094_analisis_combustible",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1782259200420,
+      "tag": "0095_asignaciones_evidencia_entrega",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1782345600420,
+      "tag": "0096_mensajes_cortos_viaje",
+      "breakpoints": true
     }
   ]
 }

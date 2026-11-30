@@ -12,6 +12,12 @@ beforeAll(() => {
 vi.mock('../../src/services/confirmar-entrega-viaje.js', () => ({
   confirmarEntregaViaje: vi.fn(),
 }));
+// La llegada al destino lee la posición en vivo; aquí se fija su resultado.
+const resolverEvidenciaMock = vi.hoisted(() => vi.fn());
+vi.mock('../../src/services/resolver-evidencia-entrega.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/services/resolver-evidencia-entrega.js')>()),
+  resolverEvidenciaEntrega: resolverEvidenciaMock,
+}));
 vi.mock('../../src/services/reportar-incidente.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/services/reportar-incidente.js')>();
   return {
@@ -95,6 +101,7 @@ function makeDb(queues: DbQueues = {}) {
       where: vi.fn(() => chain),
       innerJoin: vi.fn(() => chain),
       leftJoin: vi.fn(() => chain),
+      groupBy: vi.fn(() => chain),
       orderBy: vi.fn(() => chain),
       limit: vi.fn(async () => selects.shift() ?? []),
       // Las queries de listado terminan en `.orderBy()` (sin `limit`), así que
@@ -383,6 +390,48 @@ describe('GET /assignments/:id', () => {
     });
   });
 
+  // ADR-094, frente 3 (criterio 5): el transportista no recibe el precio del viaje.
+  it('carga con tasa congelada: el detalle lleva lo que recibe el transportista, no el precio del viaje', async () => {
+    const db = makeDb({
+      selects: [
+        [
+          {
+            ...ASSIGNMENT_DETAIL_ROW,
+            vehicleId: null,
+            proposedPriceClp: 100_000,
+            comisionPctAplicada: '5.00',
+            agreedPriceClp: 95_000,
+          },
+        ],
+      ],
+    });
+    const app = await buildApp({ db });
+    const res = await app.request(`/assignments/${ASSIGNMENT_ID}`, {
+      headers: { 'x-test-userctx': VALID_CTX },
+    });
+    expect(res.status).toBe(200);
+    const texto = await res.text();
+    const body = JSON.parse(texto) as {
+      trip_request: { proposed_price_clp: number };
+      assignment: { agreed_price_clp: number };
+    };
+    expect(body.trip_request.proposed_price_clp).toBe(95_000);
+    expect(body.assignment.agreed_price_clp).toBe(95_000);
+    expect(texto).not.toContain('100000');
+  });
+
+  it('carga sin tasa congelada: el precio publicado pasa sin cambio', async () => {
+    const db = makeDb({
+      selects: [[{ ...ASSIGNMENT_DETAIL_ROW, vehicleId: null, comisionPctAplicada: null }]],
+    });
+    const app = await buildApp({ db });
+    const res = await app.request(`/assignments/${ASSIGNMENT_ID}`, {
+      headers: { 'x-test-userctx': VALID_CTX },
+    });
+    const body = (await res.json()) as { trip_request: { proposed_price_clp: number } };
+    expect(body.trip_request.proposed_price_clp).toBe(250_000);
+  });
+
   it('happy path: retorna trip_request + assignment + ubicacion_actual null si no hay vehículo', async () => {
     const db = makeDb({
       selects: [[{ ...ASSIGNMENT_DETAIL_ROW, vehicleId: null }]],
@@ -497,6 +546,78 @@ describe('PATCH /assignments/:id/confirmar-entrega', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { delivered_at: string };
     expect(body.delivered_at).toBe(deliveredAt.toISOString());
+  });
+
+  it('pasa la posición del teléfono y quién recibió al servicio', async () => {
+    (confirmarEntregaViaje as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: true,
+      alreadyDelivered: false,
+      deliveredAt: new Date('2026-11-30T15:30:00Z'),
+    });
+    const db = makeDb({
+      selects: [[{ tripId: TRIP_ID, empresaId: CARRIER_EMP, driverUserId: USER_ID }]],
+    });
+    const app = await buildApp({ db });
+    const res = await app.request(`/assignments/${ASSIGNMENT_ID}/confirmar-entrega`, {
+      method: 'PATCH',
+      headers: { 'x-test-userctx': VALID_CTX, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        posicion: {
+          latitude: -33.201,
+          longitude: -70.675,
+          timestamp_device: '2026-11-30T15:29:50.000Z',
+          speed_kmh: 0,
+        },
+        receptor_nombre: 'Marta Rojas',
+      }),
+    });
+    expect(res.status).toBe(200);
+    expect(confirmarEntregaViaje).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        posicionCliente: {
+          lat: -33.201,
+          lng: -70.675,
+          timestamp: new Date('2026-11-30T15:29:50.000Z'),
+          speedKmh: 0,
+        },
+        receptorNombre: 'Marta Rojas',
+      }),
+    );
+  });
+
+  it('sin cuerpo confirma igual, sin posición del teléfono', async () => {
+    (confirmarEntregaViaje as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: true,
+      alreadyDelivered: false,
+      deliveredAt: new Date('2026-11-30T15:30:00Z'),
+    });
+    const db = makeDb({
+      selects: [[{ tripId: TRIP_ID, empresaId: CARRIER_EMP, driverUserId: USER_ID }]],
+    });
+    const app = await buildApp({ db });
+    const res = await app.request(`/assignments/${ASSIGNMENT_ID}/confirmar-entrega`, {
+      method: 'PATCH',
+      headers: { 'x-test-userctx': VALID_CTX, 'content-type': 'application/json' },
+    });
+    expect(res.status).toBe(200);
+    expect(confirmarEntregaViaje).toHaveBeenLastCalledWith(
+      expect.objectContaining({ posicionCliente: null, receptorNombre: null }),
+    );
+  });
+
+  it.each([
+    ['no es JSON', '{mal'],
+    ['coordenada fuera de rango', JSON.stringify({ posicion: { latitude: 200, longitude: 0 } })],
+  ])('cuerpo inválido (%s) → 400 sin tocar el servicio', async (_caso, body) => {
+    (confirmarEntregaViaje as ReturnType<typeof vi.fn>).mockClear();
+    const app = await buildApp({ db: makeDb() });
+    const res = await app.request(`/assignments/${ASSIGNMENT_ID}/confirmar-entrega`, {
+      method: 'PATCH',
+      headers: { 'x-test-userctx': VALID_CTX, 'content-type': 'application/json' },
+      body,
+    });
+    expect(res.status).toBe(400);
+    expect(confirmarEntregaViaje).not.toHaveBeenCalled();
   });
 
   it('service retorna invalid_status → 409 con current_status', async () => {
@@ -949,6 +1070,51 @@ const LISTA_ROW = {
   pickupWindowStart: null,
   pickupWindowEnd: null,
 };
+
+describe('GET /assignments/huella-mes (.specs/frente2-cierre §3.1)', () => {
+  it('suma la huella del mes de la transportista por presentación', async () => {
+    const db = makeDb({
+      selects: [
+        [
+          {
+            certificationLevel: 'secundario_modeled',
+            routeDataSource: 'teltonika_gps',
+            coveragePct: '91.00',
+            certificados: '2',
+            kgco2e: '120.500',
+            ahorro: null,
+          },
+        ],
+      ],
+    });
+    const app = await buildApp({ db });
+    const res = await app.request('/assignments/huella-mes', {
+      headers: { 'x-test-userctx': VALID_CTX },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      resumen: { certificados: number; por_presentacion: Record<string, { kgco2e: number }> };
+    };
+    expect(body.resumen.certificados).toBe(2);
+    expect(body.resumen.por_presentacion.medido_teltonika?.kgco2e).toBe(120.5);
+    expect(counterSpies.get('huella_mes_transportista_consultas_total')?.add).toHaveBeenCalledWith(
+      1,
+    );
+  });
+
+  it('un generador no la pide: 403', async () => {
+    const app = await buildApp({ db: makeDb() });
+    const res = await app.request('/assignments/huella-mes', {
+      headers: {
+        'x-test-userctx': JSON.stringify({
+          user: { id: USER_ID },
+          activeMembership: { empresa: { id: 'g', isTransportista: false, status: 'activa' } },
+        }),
+      },
+    });
+    expect(res.status).toBe(403);
+  });
+});
 
 describe('GET /assignments', () => {
   it('sin userContext → 401', async () => {
@@ -1580,4 +1746,108 @@ describe('PATCH /assignments/:id/confirmar-recogida — observabilidad (T7: span
     expect(res.status).toBe(409);
     expect(recogidas()?.add ?? vi.fn()).not.toHaveBeenCalled();
   });
+});
+
+describe('POST /assignments/:id/llegada (viaje-por-fases §3.3)', () => {
+  const pedir = async (driverUserId: string | null, evidencia?: unknown, cuerpo: unknown = {}) => {
+    if (evidencia) {
+      resolverEvidenciaMock.mockResolvedValueOnce(evidencia);
+    }
+    const db = makeDb({ selects: [[{ tripId: TRIP_ID, driverUserId }]] });
+    const app = await buildApp({ db });
+    return app.request(`/assignments/${ASSIGNMENT_ID}/llegada`, {
+      method: 'POST',
+      headers: { 'x-test-userctx': VALID_CTX, 'content-type': 'application/json' },
+      body: JSON.stringify(cuerpo),
+    });
+  };
+  const ev = (estado: string, distanciaM: number | null, detenido: boolean) => ({
+    evidencia: { estado, distanciaM, posicion: null, fuente: null },
+    detenido,
+  });
+
+  it('sin auth → 401', async () => {
+    const app = await buildApp({ db: makeDb() });
+    const res = await app.request(`/assignments/${ASSIGNMENT_ID}/llegada`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect(res.status).toBe(401);
+  });
+
+  it('asignación inexistente → 404', async () => {
+    const app = await buildApp({ db: makeDb({ selects: [[]] }) });
+    const res = await app.request(`/assignments/${ASSIGNMENT_ID}/llegada`, {
+      method: 'POST',
+      headers: { 'x-test-userctx': VALID_CTX, 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect(res.status).toBe(404);
+  });
+
+  it('quien no conduce el viaje → 403', async () => {
+    const res = await pedir('otro-usuario');
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'not_assigned_driver' });
+  });
+
+  it('lejos del destino: no puede confirmar', async () => {
+    const res = await pedir(USER_ID, ev('lejos', 12_400, true));
+    expect(await res.json()).toEqual({
+      estado: 'lejos',
+      distancia_m: 12_400,
+      detenido: true,
+      puede_confirmar: false,
+    });
+  });
+
+  it('pasa la última posición del teléfono al resolvedor', async () => {
+    resolverEvidenciaMock.mockClear();
+    await pedir(USER_ID, ev('en_destino', 40, true), {
+      posicion: {
+        latitude: -33.201,
+        longitude: -70.675,
+        timestamp_device: '2026-11-30T15:29:50.000Z',
+      },
+    });
+    expect(resolverEvidenciaMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        posicionCliente: {
+          lat: -33.201,
+          lng: -70.675,
+          timestamp: new Date('2026-11-30T15:29:50.000Z'),
+          speedKmh: null,
+        },
+      }),
+    );
+  });
+
+  it('posición fuera de rango → 400', async () => {
+    const res = await pedir(USER_ID, undefined, { posicion: { latitude: 200, longitude: 0 } });
+    expect(res.status).toBe(400);
+  });
+
+  it('en el destino pero en marcha: no puede confirmar', async () => {
+    const res = await pedir(USER_ID, ev('en_destino', 80, false));
+    expect(await res.json()).toMatchObject({ estado: 'en_destino', puede_confirmar: false });
+  });
+
+  it('en el destino y detenido: puede confirmar', async () => {
+    const res = await pedir(USER_ID, ev('en_destino', 40, true));
+    expect(await res.json()).toEqual({
+      estado: 'en_destino',
+      distancia_m: 40,
+      detenido: true,
+      puede_confirmar: true,
+    });
+  });
+
+  it.each(['sin_posicion', 'sin_destino'])(
+    '%s: no hay con qué comprobar, el botón queda activo',
+    async (estado) => {
+      const res = await pedir(USER_ID, ev(estado, null, false));
+      expect(await res.json()).toMatchObject({ estado, puede_confirmar: true });
+    },
+  );
 });

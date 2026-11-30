@@ -78,6 +78,7 @@ function me(rol: 'dueno' | 'admin' | 'despachador' = 'dueno', transportista = tr
 
 function panel(): PanelBoosterFleet {
   return {
+    solicitudes_booster_abiertas: [],
     configuracion: {
       slug: 'booster-fleet',
       nombre: 'Booster Fleet',
@@ -247,9 +248,13 @@ describe('BoosterFleetRoute', () => {
     datos.combustible.al_dia = true;
     entrar(datos);
     expect(await screen.findByText(/Combustible leído a las \d\d:\d\d/)).toBeInTheDocument();
-    expect(vi.mocked(api.get).mock.calls.map((c) => c[0])).toEqual([
-      '/booster-fleet?combustible=guardada',
-    ]);
+    // La huella del mes (`.specs/frente2-cierre`) se pide aparte.
+    expect(
+      vi
+        .mocked(api.get)
+        .mock.calls.map((c) => c[0])
+        .filter((url) => url.startsWith('/booster-fleet')),
+    ).toEqual(['/booster-fleet?combustible=guardada']);
     expect(screen.queryByText(/actualizando/)).not.toBeInTheDocument();
   });
 
@@ -277,10 +282,9 @@ describe('BoosterFleetRoute', () => {
     expect(await screen.findByText(/actualizando…/)).toBeInTheDocument();
     expect(screen.getByText('77,7')).toBeInTheDocument();
     await waitFor(() =>
-      expect(get.mock.calls.map((c) => c[0])).toEqual([
-        '/booster-fleet?combustible=guardada',
-        '/booster-fleet',
-      ]),
+      expect(
+        get.mock.calls.map((c) => c[0]).filter((url) => url.startsWith('/booster-fleet')),
+      ).toEqual(['/booster-fleet?combustible=guardada', '/booster-fleet']),
     );
 
     soltar(nueva);
@@ -348,9 +352,9 @@ describe('BoosterFleetRoute', () => {
     const descripcion = screen.getByText(/−62,0 L/);
     expect(descripcion).toHaveTextContent('vie 13 nov, 03:16');
     expect(descripcion).toHaveTextContent('-34.9800, -71.2300');
-    expect(screen.getByRole('link', { name: 'Analizar trayecto' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Ver la desviación' })).toHaveAttribute(
       'href',
-      `/app/trayectos?vehiculo=${VEHICULO}&detalle=trayecto-1`,
+      `/app/booster-fleet/vehiculos/${VEHICULO}`,
     );
     expect(screen.getByText(/ventana de telemetría vino cortada/)).toBeInTheDocument();
     expect(container.textContent ?? '').not.toMatch(/robo/i);
@@ -395,7 +399,7 @@ describe('BoosterFleetRoute', () => {
     entrar(datos);
     expect(await screen.findByText('Tu camión está en orden esta semana.')).toBeInTheDocument();
     expect(screen.queryByText(/Analizar primero/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Analizar trayecto' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Ver la desviación' })).not.toBeInTheDocument();
   });
 
   it('agrupa por tono en orden de gravedad y colapsa los camiones en orden', async () => {
@@ -420,16 +424,61 @@ describe('BoosterFleetRoute', () => {
       'En orden · 2',
     ]);
     expect(screen.getByText(/puede ser la vía/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Revisar sensor' })).toHaveAttribute(
-      'href',
-      `/app/vehiculos/${OTRO}`,
-    );
+    expect(screen.getByRole('button', { name: 'Pedir a Booster' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Comparar trayectos' })).toBeInTheDocument();
     const enOrden = container.querySelectorAll('tbody:last-of-type > tr');
     expect(enOrden).toHaveLength(2);
     expect(
       screen.getByRole('img', { name: /5 camiones: 1 desviación, 1 sin lectura/ }),
     ).toBeInTheDocument();
+  });
+
+  it('«Pedir a Booster» en un camión sin sensor crea la solicitud y dice «Pedido a Booster»', async () => {
+    const datos = panel();
+    datos.combustible.vehiculos = [
+      vehiculo(OTRO, 'BBBB22', { senal: 'sin_sensor', litros: null, litros_por_100_km: null }),
+    ];
+    entrar(datos);
+    const post = vi.spyOn(api, 'post').mockResolvedValue({
+      solicitud: {
+        id: '77777777-7777-4777-8777-777777777777',
+        tipo: 'configurar_fuente_combustible',
+        estado: 'abierta',
+        vehiculo_id: OTRO,
+        creada_en: '2026-11-26T12:00:00.000Z',
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Pedir a Booster' }));
+    expect(post).toHaveBeenCalledWith(`/vehiculos/${OTRO}/pedir-booster`, {
+      tipo: 'configurar_fuente_combustible',
+    });
+    expect(await screen.findByText('Pedido a Booster')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pedir a Booster' })).not.toBeInTheDocument();
+  });
+
+  it('un camión con la solicitud ya abierta se ve «Pedido a Booster» al recargar', async () => {
+    const datos = panel();
+    datos.combustible.vehiculos = [
+      vehiculo(OTRO, 'BBBB22', { senal: 'sin_sensor', litros: null, litros_por_100_km: null }),
+    ];
+    datos.solicitudes_booster_abiertas = [
+      { vehiculo_id: OTRO, tipo: 'configurar_fuente_combustible' },
+    ];
+    entrar(datos);
+    expect(await screen.findByText('Pedido a Booster')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pedir a Booster' })).not.toBeInTheDocument();
+  });
+
+  it('si pedir a Booster falla lo dice y deja volver a intentar', async () => {
+    const datos = panel();
+    datos.combustible.vehiculos = [
+      vehiculo(OTRO, 'BBBB22', { senal: 'sin_sensor', litros: null, litros_por_100_km: null }),
+    ];
+    entrar(datos);
+    vi.spyOn(api, 'post').mockRejectedValue(new ApiError(500, 'internal', null, 'falló'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Pedir a Booster' }));
+    expect(await screen.findByText(/No se pudo pedir a Booster/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pedir a Booster' })).toBeEnabled();
   });
 
   it('lista los documentos pendientes sin el RUT y con enlace a la ficha', async () => {

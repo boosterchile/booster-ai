@@ -5,8 +5,11 @@ import {
   CardBody,
   CardFooter,
   CardHeader,
+  FootprintSeal,
   Input,
+  MeasurementSeal,
   Modal,
+  PressableArea,
   RegisterProvider,
   ToastProvider,
   useToast,
@@ -24,6 +27,8 @@ import {
   allAccentPresets,
 } from '@booster-ai/ui-tokens';
 import { useState } from 'react';
+import { ListaCertificados } from '../components/certificados/ListaCertificados.js';
+import { CifraHuella, TotalHuella } from '../components/huella/CifraHuella.js';
 import { useAccentPreset } from '../hooks/use-accent-preset.js';
 
 /**
@@ -60,9 +65,8 @@ export function AparienciaRoute() {
               ['conductor', 'Conductor'],
             ] as const
           ).map(([value, label]) => (
-            <button
+            <PressableArea
               key={value}
-              type="button"
               data-testid={`palette-toggle-${value}`}
               aria-pressed={palette === value}
               onClick={() => setPalette(value)}
@@ -73,7 +77,7 @@ export function AparienciaRoute() {
               }`}
             >
               {label}
-            </button>
+            </PressableArea>
           ))}
         </fieldset>
 
@@ -119,13 +123,10 @@ export function AparienciaRoute() {
         <div className="mt-8 border-neutral-200 border-t pt-6">
           <p className="mb-3 text-neutral-500 text-xs">Vista previa (acento activo)</p>
           <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              className="rounded-md bg-accent-600 px-4 py-2 font-medium text-sm text-white"
-              data-testid="accent-preview-button"
-            >
-              Botón de acento
-            </button>
+            {/* D-18: el botón principal es verde y no cambia con el acento. */}
+            <Button variant="primary" data-testid="accent-preview-button">
+              Botón principal
+            </Button>
             <span className="rounded-full bg-accent-50 px-3 py-1 font-medium text-accent-800 text-sm">
               Etiqueta tint
             </span>
@@ -154,9 +155,8 @@ export function AparienciaRoute() {
             >
               <legend className="sr-only">Registro</legend>
               {REGISTER_KEYS.map((value) => (
-                <button
+                <PressableArea
                   key={value}
-                  type="button"
                   data-testid={`register-toggle-${value}`}
                   aria-pressed={register === value}
                   onClick={() => setRegister(value)}
@@ -167,7 +167,7 @@ export function AparienciaRoute() {
                   }`}
                 >
                   {REGISTER_LABEL[value]}
-                </button>
+                </PressableArea>
               ))}
             </fieldset>
 
@@ -177,9 +177,8 @@ export function AparienciaRoute() {
             >
               <legend className="sr-only">Densidad</legend>
               {DENSITY_KEYS.map((value) => (
-                <button
+                <PressableArea
                   key={value}
-                  type="button"
                   data-testid={`density-toggle-${value}`}
                   aria-pressed={density === value}
                   onClick={() => setDensity(value)}
@@ -190,7 +189,7 @@ export function AparienciaRoute() {
                   }`}
                 >
                   {DENSITY_LABEL[value]}
-                </button>
+                </PressableArea>
               ))}
             </fieldset>
           </div>
@@ -203,18 +202,9 @@ export function AparienciaRoute() {
             className="mt-4 flex flex-col rounded-md bg-neutral-50 p-4"
           >
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--gap)' }}>
-              <button
-                type="button"
-                data-testid="register-sample-button"
-                className="rounded-md bg-accent-600 font-medium text-sm text-white"
-                style={{
-                  minHeight: 'var(--touch-min)',
-                  paddingBlock: 'var(--pad-y)',
-                  paddingInline: 'var(--pad-x)',
-                }}
-              >
+              <Button variant="primary" data-testid="register-sample-button">
                 Acción
-              </button>
+              </Button>
               <span
                 data-testid="register-sample-chip"
                 className="inline-flex items-center rounded-md border border-neutral-300 text-neutral-700 text-sm"
@@ -228,8 +218,9 @@ export function AparienciaRoute() {
               </span>
             </div>
 
-            {/* Primitivas D2 Ola 1: responden al registro (tamaño) y al acento
-                (el primary del Button). El Toast va en su propio provider. */}
+            {/* Primitivas D2 Ola 1: responden al registro (tamaño). El primary
+                del Button es verde Booster y no cambia con el acento (D-18).
+                El Toast va en su propio provider. */}
             <ToastProvider>
               <PrimitivasDemo />
             </ToastProvider>
@@ -261,6 +252,12 @@ function PrimitivasDemo() {
         <Badge variant="info">En ruta</Badge>
         <Badge variant="neutral">Borrador</Badge>
       </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <MeasurementSeal kind="measured" />
+        <MeasurementSeal kind="estimated" />
+        <FootprintSeal presentacion="medido_teltonika" />
+      </div>
+      <HuellaDeMuestra />
       <Card className="max-w-sm">
         <CardHeader>Carga #1234</CardHeader>
         <CardBody>Santiago → Valparaíso · 12 t</CardBody>
@@ -336,5 +333,66 @@ function PrimitivasDemo() {
         )}
       </Modal>
     </div>
+  );
+}
+
+/** Cifras de huella con su sello (`.specs/sello-huella-toda-la-web`), con datos de muestra. */
+function HuellaDeMuestra() {
+  return (
+    <section aria-label="Cifras de huella" className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-4 text-sm">
+        <CifraHuella valor={375.2} presentacion="primario" />
+        <CifraHuella valor={820.5} presentacion="medido_teltonika" />
+        <CifraHuella valor={62.4} tipo="intensidad" presentacion="estimado" />
+      </div>
+      <div className="max-w-xs rounded-lg border border-neutral-200 bg-white p-4 shadow-sm">
+        <p className="font-medium text-neutral-500 text-xs uppercase tracking-wider">
+          Total certificado
+        </p>
+        <TotalHuella
+          porPresentacion={{ primario: 375.2, medido_teltonika: 820.5, estimado: 112.3 }}
+          className="mt-2 font-semibold text-base text-neutral-900"
+        />
+      </div>
+      <ListaCertificados
+        descargando={null}
+        onDescargar={() => undefined}
+        certificados={[
+          {
+            trip_id: 'muestra-1',
+            tracking_code: 'BOO-PRIM01',
+            origin_address: 'Av. Origen 100, Santiago',
+            destination_address: 'Av. Destino 200, Valparaíso',
+            cargo_type: 'carga_seca',
+            kg_co2e: '375.200',
+            presentacion: 'primario',
+            certificate_issued_at: '2026-11-21T12:00:00.000Z',
+            ahorro_co2e_vs_sin_matching_kgco2e: '42.100',
+          },
+          {
+            trip_id: 'muestra-2',
+            tracking_code: 'BOO-TELT02',
+            origin_address: 'Av. Origen 100, Santiago',
+            destination_address: 'Av. Destino 200, Valparaíso',
+            cargo_type: 'refrigerada',
+            kg_co2e: '820.500',
+            presentacion: 'medido_teltonika',
+            linea_metodo:
+              'Distancia medida por GPS del vehículo (cobertura 92 %) · Consumo modelado según GLEC v3.0',
+            certificate_issued_at: '2026-11-21T12:00:00.000Z',
+          },
+          {
+            trip_id: 'muestra-3',
+            tracking_code: 'BOO-ESTI03',
+            origin_address: 'Av. Origen 100, Santiago',
+            destination_address: 'Av. Destino 200, Valparaíso',
+            cargo_type: 'carga_seca',
+            kg_co2e: '112.300',
+            presentacion: 'estimado',
+            certificate_issued_at: '2026-11-21T12:00:00.000Z',
+          },
+        ]}
+      />
+    </section>
   );
 }

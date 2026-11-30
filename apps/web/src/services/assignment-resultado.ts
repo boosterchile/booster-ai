@@ -5,6 +5,8 @@
  */
 import { ApiError, api } from '../lib/api-client.js';
 import { CertDisabledError, CertNotIssuedError } from '../lib/cert-download.js';
+import type { EvidenciaEntrega } from '../lib/fase-viaje.js';
+import type { Medicion, PorPresentacion, PresentacionHuella } from '../lib/presentacion-huella.js';
 
 export interface MetricasResultado {
   distance_km_estimated: string | null;
@@ -17,6 +19,10 @@ export interface MetricasResultado {
   coverage_pct: string | null;
   certification_level: 'primario_verificable' | 'secundario_modeled' | 'secundario_default' | null;
   linea_metodo: string | null;
+  /** ADR-091, calculada por el API. Ausente en respuestas viejas: se muestra «Estimado». */
+  presentacion?: PresentacionHuella;
+  /** Qué se midió y el nivel (`.specs/frente2-cierre` §3.1). Ausente en respuestas viejas. */
+  medicion?: Medicion;
   certificate_pdf_url: string | null;
   certificate_sha256: string | null;
   certificate_kms_key_version: string | null;
@@ -48,12 +54,39 @@ export interface ResultadoAsignacion {
     status: string;
     picked_up_at: string | null;
     delivered_at: string | null;
+    /** viaje-por-fases §3.5. Null = sin dato; ausente en respuestas viejas. */
+    evidencia_entrega?: EvidenciaEntrega | null;
   };
   trip: { id: string; tracking_code: string };
   metrics: MetricasResultado | null;
   /** Ausente en respuestas viejas. `null` si la cobertura persistida ya es > 0. */
   cobertura?: CoberturaExplicada | null;
   certificate: { issued_at: string | null; sha256: string | null; verify_url: string } | null;
+  /**
+   * Viaje propio (`.specs/frente2-cierre` §3.3): el cliente, su correo (solo
+   * cliente externo) y su huella del mes por presentación. Null en un servicio
+   * del marketplace; ausente en respuestas viejas.
+   */
+  viaje_propio?: ViajePropioResultado | null;
+}
+
+export interface ViajePropioResultado {
+  cliente_nombre: string | null;
+  cliente_correo: string | null;
+  total_mes_cliente: { certificados: number; por_presentacion: PorPresentacion };
+}
+
+/**
+ * Envía el certificado al correo del cliente externo de un viaje propio
+ * (`POST /assignments/:id/certificate/enviar-cliente`).
+ */
+export async function enviarCertificadoAlCliente(
+  assignmentId: string,
+): Promise<{ enviado: true; correo: string }> {
+  return await api.post<{ enviado: true; correo: string }>(
+    `/assignments/${assignmentId}/certificate/enviar-cliente`,
+    {},
+  );
 }
 
 export async function getResultadoAsignacion(assignmentId: string): Promise<ResultadoAsignacion> {

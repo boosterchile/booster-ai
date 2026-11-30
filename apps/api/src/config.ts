@@ -9,6 +9,7 @@ import {
 import { z } from 'zod';
 import { checkCertificateBackendInvariants } from './certificate-backend-invariants.js';
 import { checkGcpConfigInvariants } from './gcp-config-invariants.js';
+import { checkEvidenciaBucketInvariants } from './services/almacen-evidencia-entrega.js';
 
 // `booleanFlag` (anti-footgun de z.coerce.boolean) se importa de
 // `@booster-ai/config` — antes había una copia local byte-idéntica acá.
@@ -173,6 +174,15 @@ export const apiEnvSchema = commonEnvSchema
      *   el endpoint de subida devuelve 503 (sin GCS no se puede archivar).
      */
     TRANSPORT_DOCUMENTS_BUCKET: z.string().min(1).optional(),
+
+    /**
+     * Foto de la entrega (`.specs/foto-entrega`). Bucket GCS privado donde el
+     * api guarda la foto que el conductor adjunta al confirmar, bajo
+     * `entregas/{asignacionId}/{uuid}.{ext}`. En pruebas acepta `file:<dir>`
+     * (disco), vetado en producción. Optional: sin él, subir responde 503 y
+     * la entrega se confirma igual.
+     */
+    DELIVERY_EVIDENCE_BUCKET: z.string().min(1).optional(),
 
     /**
      * Instrucciones de retiro (spec instrucciones-retiro).
@@ -607,6 +617,14 @@ export const apiEnvSchema = commonEnvSchema
     RUTAS_API_ACTIVADA: booleanFlag(false),
 
     /**
+     * El export del observatorio manda la presentación de cada viaje
+     * (`.specs/observatorio-por-presentacion` §3). Terraform la calcula desde
+     * el esquema de `observatory.viajes`: es `true` solo cuando la columna
+     * existe, porque un load job falla con un campo que la tabla no tiene.
+     */
+    OBSERVATORIO_PRESENTACION_ACTIVADA: booleanFlag(false),
+
+    /**
      * Puntos de telemetría que el panel de Booster Fleet puede leer en una
      * consulta (`.specs/booster-fleet-ventana-completa` §4.2). Un camión
      * genera unos 25.000 por semana: 400.000 cubren 16 camiones con sus 7
@@ -742,6 +760,15 @@ export const apiEnvSchema = commonEnvSchema
      * lo consume `services/geofence-origen.ts` vía el caller (función pura).
      */
     GEOFENCE_RADIUS_M: z.coerce.number().int().positive().default(150),
+
+    /**
+     * viaje-por-fases §3.1 — radio (metros) alrededor del destino dentro del
+     * cual una entrega confirmada tiene evidencia de posición, y dentro del
+     * cual se activa «Confirmar entrega» para el conductor. Más amplio que el
+     * del origen: los patios de recepción son grandes y el destino geocodificado
+     * suele caer en la puerta de la calle.
+     */
+    GEOFENCE_ENTREGA_RADIUS_M: z.coerce.number().int().positive().default(300),
 
     /**
      * editar-anular-cargas §6.14 — cada cuántos minutos se le recuerda a la
@@ -926,6 +953,11 @@ export const apiEnvSchema = commonEnvSchema
         nodeEnv: env.NODE_ENV,
         signingKeyId: env.CERTIFICATE_SIGNING_KEY_ID,
         certificatesBucket: env.CERTIFICATES_BUCKET,
+      }),
+      // Backend de disco de la foto de entrega (pruebas) vetado en producción.
+      ...checkEvidenciaBucketInvariants({
+        nodeEnv: env.NODE_ENV,
+        bucket: env.DELIVERY_EVIDENCE_BUCKET,
       }),
     ];
     for (const message of errors) {

@@ -26,16 +26,21 @@ import { ProtectedRoute } from '../components/ProtectedRoute.js';
 import { ChatPanel } from '../components/chat/ChatPanel.js';
 import { PushSubscribeBanner } from '../components/chat/PushSubscribeBanner.js';
 import { CobraHoyButton } from '../components/cobra-hoy/CobraHoyButton.js';
+import { comunaDesdeDireccion } from '../components/inicio-transportista/modelo.js';
 import { AssignmentEcoRouteCard } from '../components/scoring/AssignmentEcoRouteCard.js';
 import { BehaviorScoreCard } from '../components/scoring/BehaviorScoreCard.js';
 import { DeliveryConfirmCard } from '../components/scoring/DeliveryConfirmCard.js';
 import { DriverAssignmentCard } from '../components/scoring/DriverAssignmentCard.js';
 import { IncidentReportCard } from '../components/scoring/IncidentReportCard.js';
 import { TrazaCargaCard } from '../components/scoring/TrazaCargaCard.js';
+import { CertificadoDelServicio } from '../components/servicio/CertificadoDelServicio.js';
 import { TransportDocumentsPanel } from '../components/transport-documents/TransportDocumentsPanel.js';
+import { BloqueFase } from '../components/viaje/BloqueFase.js';
+import { FotoEntrega } from '../components/viaje/FotoEntrega.js';
 import { api } from '../lib/api-client.js';
 import { flagsDe } from '../lib/capacidades.js';
 import { esConductorDelViaje } from '../lib/es-conductor-del-viaje.js';
+import { type EvidenciaEntrega, faseDeViaje, textoFase } from '../lib/fase-viaje.js';
 
 interface AssignmentDetail {
   trip_request: {
@@ -71,6 +76,12 @@ interface AssignmentDetail {
     vehicle_capacity_kg?: number | null;
     driver_user_id: string | null;
     driver_name: string | null;
+    /** viaje-por-fases §3.4: horas y evidencia para el bloque de la fase. */
+    picked_up_at?: string | null;
+    delivered_at?: string | null;
+    evidencia_entrega?: EvidenciaEntrega | null;
+    /** Última posición del vehículo; la ruta sugerida se dibuja desde ahí. */
+    ubicacion_actual?: { latitude: number | null; longitude: number | null } | null;
     cancelled_at?: string | null;
     cancelled_by_actor?: string | null;
     cancellation_reason?: string | null;
@@ -156,6 +167,12 @@ function AsignacionDetallePage({
   // flag está off, el modal muestra mensaje claro. Si no hay liquidación
   // (todavía no se calculó), el modal explica que falta ese paso.
   const isDelivered = trip?.status === 'entregado';
+  const fase = trip ? faseDeViaje(trip.status) : null;
+  const ubicacion = assignment?.ubicacion_actual;
+  const posicionCamion =
+    ubicacion?.latitude != null && ubicacion.longitude != null
+      ? { lat: ubicacion.latitude, lng: ubicacion.longitude }
+      : null;
   const otroLado = trip?.shipper_legal_name ?? 'generador de carga';
   // Paso de asignación: el viaje sigue `asignado` y todavía no hay conductor.
   // Ahí el transportista solo elige camión y conductor. La ejecución del
@@ -197,7 +214,32 @@ function AsignacionDetallePage({
           driver_user_id=NULL y no había forma de setearlo después.
           Sin conductor asignado, el endpoint /assignments/:id/driver-position
           rechaza con 403 y el conductor no puede reportar GPS. */}
-      {/* editar-anular-cargas §9: el cambio propuesto va arriba de todo. */}
+      {/* viaje-por-fases §3.4: el bloque de la fase abre el contenido. */}
+      {trip && assignment && fase && (
+        <div className="bg-white px-4 py-3">
+          <BloqueFase
+            fase={fase}
+            texto={textoFase('transportista', fase, {
+              origen: comunaDesdeDireccion(trip.origin.address_raw) ?? trip.origin.address_raw,
+              destino:
+                comunaDesdeDireccion(trip.destination.address_raw) ?? trip.destination.address_raw,
+              retiradoEn: assignment.picked_up_at ?? null,
+              entregadoEn: assignment.delivered_at ?? null,
+              conductor: assignment.driver_name,
+              evidencia: assignment.evidencia_entrega ?? null,
+            })}
+          />
+        </div>
+      )}
+
+      {/* foto-entrega §4: la foto que adjuntó quien condujo. */}
+      {assignment?.evidencia_entrega?.tiene_foto && (
+        <div className="bg-white px-4 pb-3">
+          <FotoEntrega ruta={`/assignments/${assignmentId}/evidencia-entrega/foto`} />
+        </div>
+      )}
+
+      {/* editar-anular-cargas §9: el cambio propuesto va debajo de la fase. */}
       {trip?.cambio_pendiente?.id &&
         trip.cambio_pendiente.cambios &&
         trip.cambio_pendiente.valores_anteriores && (
@@ -263,13 +305,21 @@ function AsignacionDetallePage({
           disponible durante el viaje para navegación consciente de
           huella. Visible para cualquier trip activo o entregado (la
           ruta sigue siendo informativa post-entrega para revisar). */}
-          {!isClosed && <AssignmentEcoRouteCard assignmentId={assignmentId} />}
+          {/* mapa-unico-viaje §3: un solo mapa. Con el viaje asignado, la ruta
+          sugerida (desde el camión si se conoce su posición); con la carga
+          retirada o entregada, solo el recorrido real, que ya dibuja la
+          ruta esperada. */}
+          {trip?.status === 'asignado' && (
+            <AssignmentEcoRouteCard assignmentId={assignmentId} posicion={posicionCamion} />
+          )}
 
           {/* Capa 2 — recorrido REAL de la carga (traza + ruta esperada + resumen).
           Collapsed por default (mapa pesado); expand-on-tap fetches la traza.
           Útil durante el viaje y post-entrega para revisar el recorrido real.
           Solo con vehículo asignado (si no, no hay telemetría posible). */}
-          {tripQ.data?.assignment && <TrazaCargaCard assignmentId={assignmentId} />}
+          {tripQ.data?.assignment && trip?.status !== 'asignado' && (
+            <TrazaCargaCard assignmentId={assignmentId} />
+          )}
 
           {/* Confirmación de entrega (voz + botón). Solo quien conduce
           este viaje. Doble confirmación dentro del componente. */}
@@ -284,6 +334,8 @@ function AsignacionDetallePage({
           Para trips en curso, el componente igual maneja el estado
           "no disponible" pero lo escondemos para no agregar ruido a
           la surface activa. */}
+          {/* `.specs/frente2-cierre` §3.3: la huella y el certificado del servicio entregado. */}
+          {isDelivered && <CertificadoDelServicio assignmentId={assignmentId} />}
           {isClosed && <BehaviorScoreCard assignmentId={assignmentId} />}
 
           {/* ADR-029 v1 / ADR-032 — Botón "Cobra hoy" para el carrier una

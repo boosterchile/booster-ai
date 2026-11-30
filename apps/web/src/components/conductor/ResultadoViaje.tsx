@@ -6,15 +6,17 @@
  * (fire-and-forget tras la entrega): mientras no exista se reconsulta cada
  * 3 s durante un minuto y se dice «Certificado en proceso».
  */
+import { Button } from '@booster-ai/ui-components';
 import { Download, Leaf, Loader2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { formatoEmisiones } from '../../lib/formato-emisiones.js';
+import { useEffect, useRef, useState } from 'react';
 import {
   type MotivoCoberturaCero,
   type ResultadoAsignacion,
   descargarCertificadoDeAsignacion,
   getResultadoAsignacion,
 } from '../../services/assignment-resultado.js';
+import { CifraHuella } from '../huella/CifraHuella.js';
+import { TablaMedicion } from '../huella/TablaMedicion.js';
 
 const REINTENTO_MS = 3_000;
 const MAX_REINTENTOS = 20;
@@ -117,7 +119,17 @@ export function textoMotivoCobertura(
   return base;
 }
 
-export function ResultadoViaje({ assignmentId }: { assignmentId: string }) {
+export function ResultadoViaje({
+  assignmentId,
+  onResultado,
+}: {
+  assignmentId: string;
+  /** Avisa cada resultado leído (la tarjeta del conductor toma de ahí la evidencia de entrega). */
+  onResultado?: (resultado: ResultadoAsignacion) => void;
+}) {
+  // En un ref: una función nueva en cada render no reinicia la consulta.
+  const avisar = useRef(onResultado);
+  avisar.current = onResultado;
   const [resultado, setResultado] = useState<ResultadoAsignacion | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [descargaError, setDescargaError] = useState<string | null>(null);
@@ -134,6 +146,7 @@ export function ResultadoViaje({ assignmentId }: { assignmentId: string }) {
           return;
         }
         setResultado(r);
+        avisar.current?.(r);
         setError(null);
         intentos += 1;
         if (!r.certificate && intentos < MAX_REINTENTOS) {
@@ -194,10 +207,8 @@ export function ResultadoViaje({ assignmentId }: { assignmentId: string }) {
   }
 
   const m = resultado.metrics;
-  const medida = m?.carbon_emissions_kgco2e_actual != null;
-  const huella = formatoEmisiones(
-    medida ? m.carbon_emissions_kgco2e_actual : (m?.carbon_emissions_kgco2e_estimated ?? null),
-  );
+  const kgHuella =
+    m?.carbon_emissions_kgco2e_actual ?? m?.carbon_emissions_kgco2e_estimated ?? null;
   const km = numero(m?.distance_km_actual ?? m?.distance_km_estimated ?? null, 1);
   const motivoRaw = resultado.cobertura?.motivo;
   const motivo = motivoRaw && esMotivo(motivoRaw) ? motivoRaw : null;
@@ -216,14 +227,15 @@ export function ResultadoViaje({ assignmentId }: { assignmentId: string }) {
       {m ? (
         <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 text-neutral-800">
           <div className="col-span-2">
-            <dt className="text-neutral-500 text-xs">
-              {medida
-                ? 'Huella medida'
-                : motivo
-                  ? 'Huella estimada'
-                  : 'Huella estimada (cobertura insuficiente para medir)'}
-            </dt>
-            <dd className="font-semibold text-lg">{huella}</dd>
+            {/* El sello dice qué se midió (ADR-091); el rótulo no lo repite. */}
+            <dt className="text-neutral-500 text-xs">Huella del viaje</dt>
+            <dd className="font-semibold text-lg">
+              <CifraHuella
+                valor={kgHuella}
+                presentacion={m.presentacion ?? 'estimado'}
+                data-testid="resultado-huella"
+              />
+            </dd>
           </div>
           <div>
             <dt className="text-neutral-500 text-xs">
@@ -244,11 +256,20 @@ export function ResultadoViaje({ assignmentId }: { assignmentId: string }) {
                 : textoPorcentaje(m?.coverage_pct ?? null)}
             </dd>
           </div>
-          {nivel && (
+          {m.medicion ? (
             <div className="col-span-2">
-              <dt className="text-neutral-500 text-xs">Nivel de certificación</dt>
-              <dd className="font-medium">{nivel}</dd>
+              <dt className="text-neutral-500 text-xs">Qué se midió</dt>
+              <dd>
+                <TablaMedicion medicion={m.medicion} data-testid="resultado-medicion" />
+              </dd>
             </div>
+          ) : (
+            nivel && (
+              <div className="col-span-2">
+                <dt className="text-neutral-500 text-xs">Nivel de certificación</dt>
+                <dd className="font-medium">{nivel}</dd>
+              </div>
+            )
           )}
           {m.linea_metodo && (
             <div className="col-span-2">
@@ -262,19 +283,20 @@ export function ResultadoViaje({ assignmentId }: { assignmentId: string }) {
       )}
       <div className="mt-3">
         {resultado.certificate ? (
-          <button
+          <Button
+            variant="secondary"
             type="button"
             onClick={() => void descargar()}
             disabled={descargando}
-            className="flex w-full items-center justify-center gap-2 rounded-md border border-success-300 bg-white px-4 py-3 font-medium text-base text-success-800 disabled:opacity-50"
+            className="w-full"
           >
             <Download className="h-4 w-4" aria-hidden />
             {descargando ? 'Abriendo…' : 'Descargar certificado'}
-          </button>
+          </Button>
         ) : (
           <output className="flex items-center gap-2 text-neutral-600">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-            Certificado en proceso. Tu empresa lo recibe en Servicios.
+            Certificado en proceso. Tu empresa lo descarga en el detalle del servicio.
           </output>
         )}
         {descargaError && (

@@ -453,6 +453,41 @@ describe('runMatching', () => {
     expect(result.offersCreated).toBe(1);
   });
 
+  // ADR-094, frente 3: la oferta lleva lo que recibe el transportista.
+  it('carga con tasa congelada → la oferta lleva el precio del viaje menos la comisión', async () => {
+    const db = makeDb({
+      selects: [
+        [{ ...TRIP_BASE, proposedPriceClp: 100_000, comisionPctAplicada: '5.00' }],
+        [{ empresaId: 'emp-1' }],
+        [{ id: 'emp-1', isTransportista: true, status: 'activa' }],
+        [{ id: 'v1', empresaId: 'emp-1', capacityKg: 6000 }],
+      ],
+      inserts: [[], [{ id: 'o1', empresaId: 'emp-1', proposedPriceClp: 95_000 }], []],
+    });
+    await runMatching({ db: db as never, logger: noopLogger, tripId: TRIP_ID });
+    const ofertas = (db.__insertValues as unknown[]).find(
+      (v) => Array.isArray(v) && v.some((o) => 'proposedPriceClp' in (o as object)),
+    ) as Array<{ proposedPriceClp: number }>;
+    expect(ofertas.map((o) => o.proposedPriceClp)).toEqual([95_000]);
+  });
+
+  it('carga sin tasa congelada → la oferta lleva el precio publicado, como antes', async () => {
+    const db = makeDb({
+      selects: [
+        [{ ...TRIP_BASE, proposedPriceClp: 100_000, comisionPctAplicada: null }],
+        [{ empresaId: 'emp-1' }],
+        [{ id: 'emp-1', isTransportista: true, status: 'activa' }],
+        [{ id: 'v1', empresaId: 'emp-1', capacityKg: 6000 }],
+      ],
+      inserts: [[], [{ id: 'o1', empresaId: 'emp-1', proposedPriceClp: 100_000 }], []],
+    });
+    await runMatching({ db: db as never, logger: noopLogger, tripId: TRIP_ID });
+    const ofertas = (db.__insertValues as unknown[]).find(
+      (v) => Array.isArray(v) && v.some((o) => 'proposedPriceClp' in (o as object)),
+    ) as Array<{ proposedPriceClp: number }>;
+    expect(ofertas.map((o) => o.proposedPriceClp)).toEqual([100_000]);
+  });
+
   it('candidateZones con duplicados → dedup empresaIds', async () => {
     const db = makeDb({
       selects: [

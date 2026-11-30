@@ -29,6 +29,7 @@ import { type RankeadorMatching, rankeadorLocal } from './matching-ranking.js';
 import { buildCandidateV2, lookupCarriersForV2 } from './matching-v2-lookups.js';
 import { resolveMatchingV2Weights } from './matching-v2-weights.js';
 import { type NotifyOfferDeps, notifyOfferToCarrier } from './notify-offer.js';
+import { precioOfertaTransportista } from './precio-oferta.js';
 
 /**
  * Orquestador del matching engine. La LÓGICA pura
@@ -336,7 +337,14 @@ async function runMatchingInner(opts: RunMatchingOptions): Promise<MatchingResul
       rankeo = { solicitud, resultado };
 
       const expiresAt = new Date(Date.now() + MATCHING_CONFIG.OFFER_TTL_MINUTES * 60_000);
-      const proposedPrice = trip.proposedPriceClp ?? 0;
+      // ADR-094, frente 3: la oferta lleva lo que recibe el transportista
+      // (precio del viaje menos la comisión congelada), nunca el precio del
+      // viaje. Sin tasa congelada, el precio publicado pasa sin cambio.
+      const proposedPrice =
+        precioOfertaTransportista({
+          precioPublicadoClp: trip.proposedPriceClp,
+          comisionPctAplicada: trip.comisionPctAplicada,
+        }) ?? 0;
       const offerRowsToInsert = resultado.top.map((c) => ({
         tripId: trip.id,
         empresaId: c.empresaId,

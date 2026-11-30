@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MeResponse } from '../hooks/use-me.js';
@@ -7,6 +7,13 @@ import { ApiError, api } from '../lib/api-client.js';
 type MeOnboarded = Extract<MeResponse, { needs_onboarding: false }>;
 
 let providedContext: { kind: string; me?: MeOnboarded } = { kind: 'unmanaged' };
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children, to, ...rest }: { children: ReactNode; to: string }) => (
+    <a href={to} {...rest}>
+      {children}
+    </a>
+  ),
+}));
 vi.mock('../components/ProtectedRoute.js', () => ({
   ProtectedRoute: ({ children }: { children: (ctx: unknown) => ReactNode }) =>
     children(providedContext),
@@ -107,7 +114,7 @@ describe('/app/empresa', () => {
     expect(sw).not.toBeChecked();
   });
 
-  it('el transportista guarda los umbrales y no se ofrece menos de 5 L', async () => {
+  it('el transportista ve cómo se detectan las desviaciones, sin umbrales que configurar', async () => {
     vi.spyOn(api, 'get').mockResolvedValue({
       id: 'e1',
       legal_name: 'Transportes X',
@@ -115,34 +122,24 @@ describe('/app/empresa', () => {
       umbral_robo_golpe_l: null,
       umbral_robo_hormiga_l: 12,
     });
-    const patchSpy = vi.spyOn(api, 'patch').mockResolvedValue({
-      ok: true,
-      umbral_robo_golpe_l: 5,
-      umbral_robo_hormiga_l: 12,
-      unchanged: false,
-    });
+    const patchSpy = vi.spyOn(api, 'patch');
 
     render(<EmpresaRoute />);
-    const golpe = await screen.findByLabelText('Umbral de golpe único');
-    const textos = Array.from(golpe.querySelectorAll('option')).map((opcion) => opcion.textContent);
-    expect(textos).toContain('5 L');
-    expect(textos).toContain('20 L');
-    expect(textos).not.toContain('4 L');
-    expect(screen.getByLabelText('Umbral de desviación gradual')).toHaveValue('12');
-
-    fireEvent.change(golpe, { target: { value: '5' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar umbrales' }));
-
-    await waitFor(() => {
-      expect(patchSpy).toHaveBeenCalledWith('/me/empresa/umbrales-combustible', {
-        umbral_robo_golpe_l: 5,
-        umbral_robo_hormiga_l: 12,
-      });
-    });
-    expect(await screen.findByText(/Guardamos los umbrales/)).toBeInTheDocument();
+    const seccion = within(
+      await screen.findByRole('region', { name: 'Desviaciones de combustible' }),
+    );
+    expect(seccion.getByText(/solo cuando el balance lo confirma/)).toBeInTheDocument();
+    expect(seccion.getByText(/Registra las cargas de combustible/)).toBeInTheDocument();
+    expect(seccion.getByRole('link', { name: 'Ir a los vehículos' })).toHaveAttribute(
+      'href',
+      '/app/vehiculos',
+    );
+    expect(screen.queryByLabelText('Umbral de golpe único')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Guardar umbrales' })).not.toBeInTheDocument();
+    expect(patchSpy).not.toHaveBeenCalled();
   });
 
-  it('un generador puro no configura los umbrales de combustible', async () => {
+  it('un generador puro no ve la sección de combustible', async () => {
     providedContext = { kind: 'onboarded', me: makeMe({ transportista: false }) };
     vi.spyOn(api, 'get').mockResolvedValue({
       id: 'e1',
@@ -153,7 +150,57 @@ describe('/app/empresa', () => {
     });
     render(<EmpresaRoute />);
     expect(await screen.findByRole('switch', { name: /Mide la huella/i })).toBeInTheDocument();
-    expect(screen.queryByLabelText('Umbral de golpe único')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('region', { name: 'Desviaciones de combustible' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('servicio completo: Booster Fleet y Booster Spot contratados', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      id: 'e1',
+      legal_name: 'Transportes X',
+      carbon_measurement_enabled: true,
+    });
+    render(<EmpresaRoute />);
+    await screen.findByRole('switch', { name: /Mide la huella/i });
+    expect(screen.getByTestId('servicio-fleet')).toHaveTextContent('Contratado');
+    expect(screen.getByTestId('servicio-spot')).toHaveAttribute('data-contratado', 'true');
+    expect(screen.queryByText(/Escríbenos para sumarlo/)).not.toBeInTheDocument();
+  });
+
+  it('Booster Fleet solo: Booster Spot aparece como invitación', async () => {
+    const me = makeMe();
+    const empresa = me.active_membership?.empresa;
+    if (!empresa) {
+      throw new Error('el fixture trae empresa');
+    }
+    empresa.is_generador_carga = false;
+    empresa.recibe_ofertas_carga = false;
+    providedContext = { kind: 'onboarded', me };
+    vi.spyOn(api, 'get').mockResolvedValue({
+      id: 'e1',
+      legal_name: 'Transportes X',
+      carbon_measurement_enabled: true,
+    });
+    render(<EmpresaRoute />);
+    await screen.findByRole('switch', { name: /Mide la huella/i });
+    const spot = screen.getByTestId('servicio-spot');
+    expect(spot).toHaveAttribute('data-contratado', 'false');
+    expect(within(spot).getByRole('link', { name: /Escríbenos para sumarlo/ })).toBeInTheDocument();
+    expect(screen.getByTestId('servicio-fleet')).toHaveAttribute('data-contratado', 'true');
+  });
+
+  it('generadora pura: solo Booster Spot', async () => {
+    providedContext = { kind: 'onboarded', me: makeMe({ transportista: false }) };
+    vi.spyOn(api, 'get').mockResolvedValue({
+      id: 'e1',
+      legal_name: 'Transportes X',
+      carbon_measurement_enabled: true,
+    });
+    render(<EmpresaRoute />);
+    await screen.findByRole('switch', { name: /Mide la huella/i });
+    expect(screen.queryByTestId('servicio-fleet')).not.toBeInTheDocument();
+    expect(screen.getByTestId('servicio-spot')).toHaveAttribute('data-contratado', 'true');
   });
 
   it('despachador no gestiona el opt-in', async () => {

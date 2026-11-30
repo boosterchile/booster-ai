@@ -1,3 +1,4 @@
+import { analizarCombustibleFlota, depsAnalisisDb } from '../services/analisis-combustible.js';
 import {
   type EcoRoutingDeps,
   barrerEcoRoutingTeltonika,
@@ -81,6 +82,8 @@ import {
 const recordatorioCambioCounter = getBusinessCounter('solicitud_cambio_recordatorio_total');
 /** matching-desde-la-carga §3.9: recordatorios de vehículo pendiente, por resultado. */
 const recordatorioVehiculoCounter = getBusinessCounter('vehiculo_pendiente_recordatorio_total');
+const combustibleAnalisisCounter = getBusinessCounter('combustible_analisis_total');
+const combustibleConfirmadaCounter = getBusinessCounter('combustible_desviacion_confirmada_total');
 
 function adaptarPool(pool: pg.Pool): PoolLike & OrphanPoolLike {
   return {
@@ -116,7 +119,12 @@ export function createAdminJobsRoutes(opts: {
    * T10-24 — export del observatorio a BigQuery. Ausente cuando
    * `BIGQUERY_OBSERVATORY_DATASET` no está configurado: el job responde skip.
    */
-  observatorio?: { datasetId: string; cargador: CargadorBigQuery };
+  observatorio?: {
+    datasetId: string;
+    cargador: CargadorBigQuery;
+    /** `OBSERVATORIO_PRESENTACION_ACTIVADA`; ausente = apagada. */
+    conPresentacion?: boolean;
+  };
   /**
    * T10-23 — eco-routing en tiempo real (mismas deps que `assignments`, para
    * compartir throttle). Ausente = flag `ECO_ROUTING_REALTIME_ACTIVATED` OFF.
@@ -141,6 +149,7 @@ export function createAdminJobsRoutes(opts: {
         datasetId: observatorio.datasetId,
         leerViajes: () => leerViajesEntregados(opts.db),
         cargador: observatorio.cargador,
+        conPresentacion: observatorio.conPresentacion === true,
       });
       setResultAttributes(span, { 'booster.observatorio.filas': res.filas });
       return res;
@@ -317,6 +326,29 @@ export function createAdminJobsRoutes(opts: {
    * (no es un error — el cron sigue activo aunque la feature esté off
    * por entornos de staging).
    */
+  /**
+   * `.specs/desviacion-combustible-confiable` (plan, entrega 3a): calcula el
+   * análisis de combustible de 30 días de cada camión, uno a la vez, y lo
+   * guarda en `analisis_combustible`. Un camión que falla no corta a los demás.
+   */
+  app.post('/analizar-combustible', async (c) => {
+    return withBusinessSpan({ name: 'combustible.analizar_flota' }, async (span) => {
+      const resultado = await analizarCombustibleFlota({
+        ahora: new Date(),
+        logger: opts.logger,
+        deps: depsAnalisisDb(opts.db),
+      });
+      setResultAttributes(span, {
+        'booster.combustible.analizados': resultado.analizados,
+        'booster.combustible.fallidos': resultado.fallidos,
+      });
+      combustibleAnalisisCounter.add(resultado.analizados, { resultado: 'ok' });
+      combustibleAnalisisCounter.add(resultado.fallidos, { resultado: 'error' });
+      combustibleConfirmadaCounter.add(resultado.confirmadas);
+      return c.json({ ok: true, ...resultado });
+    });
+  });
+
   app.post('/purgar-posiciones-movil', async (c) => {
     const result = await purgarPosicionesMovil({ db: opts.db, logger: opts.logger });
     return c.json({ ok: true, deleted: result.deleted, retention_days: result.retentionDays });

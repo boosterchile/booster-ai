@@ -1,4 +1,5 @@
 import { tripRequestCreateInputSchema } from '@booster-ai/shared-schemas';
+import { Button } from '@booster-ai/ui-components';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { APIProvider } from '@vis.gl/react-google-maps';
@@ -29,6 +30,7 @@ import {
   ContactoYNotasCard,
   type DatosLibresCarga,
 } from '../components/cargas/ContactoYNotasCard.js';
+import { type DatosGuia, DatosGuiaDespacho } from '../components/cargas/DatosGuiaDespacho.js';
 import { RecepcionYPagoCard } from '../components/comercial/RecepcionYPagoCard.js';
 import {
   DesgloseViaje,
@@ -36,9 +38,15 @@ import {
   type ModalidadCarga,
   SeccionComercial,
 } from '../components/comercial/SeccionComercial.js';
+import { CifraHuella } from '../components/huella/CifraHuella.js';
+import { TablaMedicion } from '../components/huella/TablaMedicion.js';
+import { comunaDesdeDireccion } from '../components/inicio-transportista/modelo.js';
 import { type LugarDetallado, SelectorLugar } from '../components/lugar/SelectorLugar.js';
 import { VehicleMap } from '../components/map/VehicleMap.js';
 import { PublicTrackingShare } from '../components/public-tracking-share.js';
+import { AvisarAlConductor } from '../components/viaje/AvisarAlConductor.js';
+import { BloqueFase } from '../components/viaje/BloqueFase.js';
+import { FotoEntrega } from '../components/viaje/FotoEntrega.js';
 import type { MeResponse } from '../hooks/use-me.js';
 import { useScrollToFirstError } from '../hooks/use-scroll-to-first-error.js';
 import { ApiError, api } from '../lib/api-client.js';
@@ -57,9 +65,10 @@ import {
   etiquetaEvento,
   regionLabel,
 } from '../lib/etiquetas-carga.js';
-import { formatoEmisiones } from '../lib/formato-emisiones.js';
+import { type EvidenciaEntrega, faseDeViaje, textoFase } from '../lib/fase-viaje.js';
 import { publicTrackingShareUrl } from '../lib/live-tracking.js';
 import { logger } from '../lib/logger.js';
+import type { Medicion, PresentacionHuella } from '../lib/presentacion-huella.js';
 
 type MeOnboarded = Extract<MeResponse, { needs_onboarding: false }>;
 
@@ -142,6 +151,8 @@ interface TripAssignment {
   accepted_at: string;
   picked_up_at: string | null;
   delivered_at: string | null;
+  /** viaje-por-fases §3.5: evidencia de posición de la entrega. */
+  evidencia_entrega?: EvidenciaEntrega | null;
   cancelled_at: string | null;
   empresa_id: string | null;
   empresa_legal_name: string | null;
@@ -180,6 +191,10 @@ interface TripMetrics {
   certification_level: string | null;
   /** ADR-077 §4 — línea de método derivada por el API; se muestra tal cual. */
   linea_metodo: string | null;
+  /** ADR-091, calculada por el API. Ausente en respuestas viejas: «Estimado». */
+  presentacion?: PresentacionHuella;
+  /** Qué se midió y el nivel (`.specs/frente2-cierre` §3.1). Ausente en respuestas viejas. */
+  medicion?: Medicion;
   certificate_pdf_url: string | null;
   certificate_sha256: string | null;
   certificate_kms_key_version: string | null;
@@ -194,6 +209,8 @@ interface TripMetrics {
 interface TripDetailResponse {
   trip_request: TripDetail;
   events: TripEvent[];
+  /** datos-guia-despacho: null sin asignación o con el viaje cancelado; ausente en un API anterior. */
+  datos_guia?: DatosGuia | null;
   assignment: TripAssignment | null;
   metrics: TripMetrics | null;
 }
@@ -567,28 +584,27 @@ function DescargarCertificadoButton({
 
   if (compact) {
     return (
-      <button
-        type="button"
+      <Button
+        variant="link"
+        size="sm"
         onClick={() => downloadM.mutate(tripId)}
         disabled={downloadM.isPending}
-        className="inline-flex items-center gap-1 text-primary-600 text-xs hover:underline disabled:opacity-60"
       >
         <Download className="h-3.5 w-3.5" aria-hidden />
         {downloadM.isPending ? 'Abriendo…' : 'Descargar'}
-      </button>
+      </Button>
     );
   }
 
   return (
-    <button
-      type="button"
+    <Button
+      variant="secondary"
       onClick={() => downloadM.mutate(tripId)}
       disabled={downloadM.isPending}
-      className="inline-flex items-center gap-2 rounded-md border border-primary-200 bg-primary-50 px-3 py-1.5 font-medium text-primary-700 text-sm transition hover:bg-primary-100 disabled:opacity-60"
     >
       <Download className="h-4 w-4" aria-hidden />
       {downloadM.isPending ? 'Abriendo…' : 'Descargar certificado de huella de carbono'}
-    </button>
+    </Button>
   );
 }
 
@@ -716,21 +732,17 @@ function CargaEditarPage({ me }: { me: MeOnboarded }) {
             la carga quedará sin transportista.
           </p>
           <div className="mt-3 flex gap-2">
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="sm"
               onClick={() => guardar.mutate(porConfirmar)}
               disabled={guardar.isPending}
-              className="rounded-md bg-amber-600 px-3 py-1.5 font-medium text-white disabled:opacity-60"
             >
               Sí, guardar cambios
-            </button>
-            <button
-              type="button"
-              onClick={() => setPorConfirmar(null)}
-              className="rounded-md border border-neutral-300 px-3 py-1.5 font-medium text-neutral-700"
-            >
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => setPorConfirmar(null)}>
               Volver
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -1471,13 +1483,9 @@ function TripForm({
         >
           Cancelar
         </Link>
-        <button
-          type="submit"
-          disabled={submitting}
-          className="rounded-md bg-primary-600 px-4 py-2 font-medium text-sm text-white hover:bg-primary-700 disabled:opacity-50"
-        >
+        <Button variant="primary" type="submit" disabled={submitting}>
           {submitting ? 'Guardando…' : (submitLabel ?? 'Crear carga')}
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -1540,6 +1548,7 @@ function CargaDetallePage({ me }: { me: MeOnboarded }) {
         ? 'cancelar'
         : null
     : null;
+  const faseCarga = trip ? faseDeViaje(trip.status) : null;
   const shareUrl = publicTrackingShareUrl(
     tripQ.data?.assignment?.public_tracking_token,
     trip?.status,
@@ -1574,6 +1583,47 @@ function CargaDetallePage({ me }: { me: MeOnboarded }) {
 
       {tripQ.isLoading && <p className="text-neutral-500">Cargando…</p>}
       {tripQ.error && <p className="text-danger-700">Error al cargar la carga.</p>}
+
+      {/* viaje-por-fases §3.4: el bloque de la fase abre el contenido. */}
+      {trip && faseCarga && tripQ.data?.assignment && (
+        <div className="mb-6">
+          <BloqueFase
+            fase={faseCarga}
+            texto={textoFase('generador', faseCarga, {
+              origen: comunaDesdeDireccion(trip.origin_address_raw) ?? trip.origin_address_raw,
+              destino:
+                comunaDesdeDireccion(trip.destination_address_raw) ?? trip.destination_address_raw,
+              retiradoEn: tripQ.data.assignment.picked_up_at,
+              entregadoEn: tripQ.data.assignment.delivered_at,
+              evidencia: tripQ.data.assignment.evidencia_entrega ?? null,
+            })}
+          />
+        </div>
+      )}
+
+      {/* foto-entrega §4: la foto que adjuntó quien condujo. */}
+      {trip && tripQ.data?.assignment?.evidencia_entrega?.tiene_foto && (
+        <div className="mb-6">
+          <FotoEntrega ruta={`/trip-requests-v2/${trip.id}/evidencia-entrega/foto`} />
+        </div>
+      )}
+
+      {/* mensajes-cortos-conductor §5: avisarle algo a quien conduce, con el viaje abierto. */}
+      {trip && tripQ.data?.assignment && (faseCarga === 'proximo' || faseCarga === 'en_camino') && (
+        <div className="mb-6">
+          <AvisarAlConductor
+            remitente="generador"
+            enviar={(body) => api.post(`/trip-requests-v2/${trip.id}/mensajes-cortos`, body)}
+          />
+        </div>
+      )}
+
+      {/* datos-guia-despacho: lo que la guía del generador debe decir del transporte. */}
+      {tripQ.data?.datos_guia && (
+        <div className="mb-6">
+          <DatosGuiaDespacho datos={tripQ.data.datos_guia} />
+        </div>
+      )}
 
       {trip?.acciones_permitidas?.editar && flagsDe(me).editarCarga && (
         <div className="mb-4">
@@ -1648,13 +1698,9 @@ function CargaDetallePage({ me }: { me: MeOnboarded }) {
                 onListo={() => setSolicitandoCambio(false)}
               />
             ) : (
-              <button
-                type="button"
-                onClick={() => setSolicitandoCambio(true)}
-                className="rounded-md border border-primary-300 px-3 py-1.5 font-medium text-primary-700 text-sm hover:bg-primary-50"
-              >
+              <Button variant="secondary" onClick={() => setSolicitandoCambio(true)}>
                 Solicitar cambio
-              </button>
+              </Button>
             )}
           </div>
         )}
@@ -1675,12 +1721,18 @@ function CargaDetallePage({ me }: { me: MeOnboarded }) {
                 <div className="text-neutral-600 text-sm">
                   <p>
                     Reportado por el dispositivo:{' '}
-                    <RelativeTime
-                      date={tripQ.data.assignment.ubicacion_actual?.timestamp_device ?? null}
-                      fallback="sin posición todavía"
-                    />
+                    {/* Sin posición, el texto va en gris legible (contraste AA);
+                        el gris tenue de RelativeTime no alcanza sobre blanco. */}
+                    {tripQ.data.assignment.ubicacion_actual?.timestamp_device ? (
+                      <RelativeTime
+                        date={tripQ.data.assignment.ubicacion_actual.timestamp_device}
+                        fallback="sin posición todavía"
+                      />
+                    ) : (
+                      <span>sin posición todavía</span>
+                    )}
                   </p>
-                  <p className="mt-0.5 text-neutral-400 text-xs">
+                  <p className="mt-0.5 text-neutral-600 text-xs">
                     Esta vista se refresca cada 30 segundos. La frecuencia de reporte del
                     dispositivo depende del vehículo.
                   </p>
@@ -1826,11 +1878,21 @@ function CargaDetallePage({ me }: { me: MeOnboarded }) {
                     ? `${tripQ.data.metrics.distance_km_actual} km`
                     : '—'}
                 </DataRow>
-                <DataRow label="Emisiones estimadas">
-                  {formatoEmisiones(tripQ.data.metrics.carbon_emissions_kgco2e_estimated)}
+                {/* La proyección previa al viaje es siempre «Estimado»; la del
+                    cierre lleva la presentación de ADR-091 que calcula el API. */}
+                <DataRow label="Emisiones estimadas antes del viaje">
+                  <CifraHuella
+                    valor={tripQ.data.metrics.carbon_emissions_kgco2e_estimated}
+                    presentacion="estimado"
+                    data-testid="carga-emisiones-estimadas"
+                  />
                 </DataRow>
-                <DataRow label="Emisiones reales">
-                  {formatoEmisiones(tripQ.data.metrics.carbon_emissions_kgco2e_actual)}
+                <DataRow label="Emisiones al cierre del viaje">
+                  <CifraHuella
+                    valor={tripQ.data.metrics.carbon_emissions_kgco2e_actual}
+                    presentacion={tripQ.data.metrics.presentacion ?? 'estimado'}
+                    data-testid="carga-emisiones-cierre"
+                  />
                 </DataRow>
                 {tripQ.data.metrics.consolidacion && (
                   <div className="sm:col-span-2">
@@ -1849,11 +1911,20 @@ function CargaDetallePage({ me }: { me: MeOnboarded }) {
                     {tripQ.data.metrics.linea_metodo ?? '—'}
                   </DataRow>
                 </div>
+                {tripQ.data.metrics.medicion && (
+                  <div className="sm:col-span-2">
+                    <p className="mb-1 font-medium text-neutral-500 text-xs">Qué se midió</p>
+                    <TablaMedicion
+                      medicion={tripQ.data.metrics.medicion}
+                      data-testid="carga-medicion"
+                    />
+                  </div>
+                )}
                 {tripQ.data.metrics.certificate_issued_at && (
                   <div className="sm:col-span-2">
                     <DescargarCertificadoButton tripId={tripQ.data.trip_request.id} />
                     {tripQ.data.metrics.certificate_sha256 && (
-                      <p className="mt-2 break-all font-mono text-neutral-400 text-xs">
+                      <p className="mt-2 break-all font-mono text-neutral-600 text-xs">
                         SHA-256: {tripQ.data.metrics.certificate_sha256}
                       </p>
                     )}

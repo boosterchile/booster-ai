@@ -161,7 +161,7 @@ describe('PublicTrackingRoute', () => {
       eta_minutes: null,
     });
     const { container } = render(renderWithRouter(VALID_TOKEN));
-    await waitFor(() => expect(screen.getByText(/asignado/i)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/^Asignado$/)).toBeInTheDocument());
     // Defensa: el DOM completo no debe contener "TOPSECRET" ni similar.
     expect(container.textContent).not.toMatch(/[A-Z]{6,}\d/);
   });
@@ -289,22 +289,85 @@ describe('PublicTrackingRoute', () => {
     await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
   });
 
-  it('status entregado → muestra label "Entregado" + check icon', async () => {
-    vi.spyOn(api, 'get').mockResolvedValue({
-      status: 'found',
-      trip: {
-        tracking_code: 'BOO-X',
-        status: 'entregado',
-        origin_address: 'A',
-        destination_address: 'B',
-        cargo_type: 'carga_seca',
-      },
-      vehicle: { type: 'camion_3_4', plate_partial: '***AS12' },
-      position: null,
-      progress: { avg_speed_kmh_last_15min: null, last_position_age_seconds: null },
-      eta_minutes: null,
-    });
+  const entregado = (extra: Record<string, unknown> = {}) => ({
+    status: 'found',
+    trip: {
+      tracking_code: 'BOO-X',
+      status: 'entregado',
+      origin_address: 'A',
+      destination_address: 'B',
+      cargo_type: 'carga_seca',
+    },
+    vehicle: { type: 'camion_3_4', plate_partial: '***AS12' },
+    position: null,
+    progress: { avg_speed_kmh_last_15min: null, last_position_age_seconds: null },
+    eta_minutes: null,
+    ...extra,
+  });
+
+  it('entregado → el bloque dice «Tu carga llegó», aun con un API que no manda entrega ni huella', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(entregado());
     render(renderWithRouter(VALID_TOKEN));
-    await waitFor(() => expect(screen.getByText(/^Entregado$/)).toBeInTheDocument());
+    const bloque = await screen.findByTestId('bloque-fase');
+    expect(bloque).toHaveAttribute('data-fase', 'entregado');
+    expect(bloque).toHaveTextContent('Entregada');
+    expect(bloque).toHaveTextContent('Tu carga llegó.');
+    expect(screen.queryByTestId('huella-publica')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('bloque-fase-detalle')).not.toBeInTheDocument();
+    // Con la carga entregada no se habla de la posición del camión.
+    expect(screen.queryByText('Sin posición reciente')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('progress-card')).not.toBeInTheDocument();
+  });
+
+  it('entregado lejos del destino → «sin evidencia de posición», con la huella y su sello', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(
+      entregado({
+        entrega: { entregado_en: '2026-11-24T19:48:00.000Z', con_evidencia_posicion: false },
+        huella: { kg_co2e: 12.4, presentacion: 'estimado' },
+      }),
+    );
+    render(renderWithRouter(VALID_TOKEN));
+    const bloque = await screen.findByTestId('bloque-fase');
+    expect(bloque).toHaveTextContent('Entregada · 24 nov a las 16:48');
+    expect(screen.getByTestId('bloque-fase-detalle')).toHaveTextContent(
+      'Entrega sin evidencia de posición.',
+    );
+    const huella = screen.getByTestId('huella-publica');
+    expect(huella).toHaveTextContent('12,4');
+    expect(huella).toHaveTextContent('Estimado');
+  });
+
+  it('entregado en el destino → lo dice', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(
+      entregado({
+        entrega: { entregado_en: '2026-11-24T19:48:00.000Z', con_evidencia_posicion: true },
+      }),
+    );
+    render(renderWithRouter(VALID_TOKEN));
+    expect(await screen.findByTestId('bloque-fase-detalle')).toHaveTextContent(
+      'La entrega se confirmó en el destino.',
+    );
+  });
+
+  it('cada fase abre con un bloque distinto; un viaje cancelado conserva la tarjeta de estado', async () => {
+    const con = (status: string) => ({ ...entregado(), trip: { ...entregado().trip, status } });
+    const espia = vi.spyOn(api, 'get').mockResolvedValue(con('asignado'));
+    const primera = render(renderWithRouter(VALID_TOKEN));
+    const proximo = await screen.findByTestId('bloque-fase');
+    expect(proximo).toHaveAttribute('data-fase', 'proximo');
+    expect(proximo).toHaveTextContent('Tu carga tiene camión asignado.');
+    primera.unmount();
+
+    espia.mockResolvedValue(con('en_proceso'));
+    const segunda = render(renderWithRouter(VALID_TOKEN));
+    const enCamino = await screen.findByTestId('bloque-fase');
+    expect(enCamino).toHaveAttribute('data-fase', 'en_camino');
+    expect(enCamino).toHaveTextContent('Tu carga viene en camino.');
+    segunda.unmount();
+
+    espia.mockResolvedValue(con('cancelado'));
+    render(renderWithRouter(VALID_TOKEN));
+    expect(await screen.findByText('Cancelado')).toBeInTheDocument();
+    expect(screen.queryByTestId('bloque-fase')).not.toBeInTheDocument();
   });
 });

@@ -1,3 +1,4 @@
+import { Button } from '@booster-ai/ui-components';
 import { Inbox, RefreshCw } from 'lucide-react';
 import { EmptyState } from '../components/EmptyState.js';
 import { Layout } from '../components/Layout.js';
@@ -30,7 +31,7 @@ export function OfertasRoute() {
         // servicios-por-empresa: transportista sin ofertas de carga.
         const empresa = ctx.me.active_membership?.empresa;
         if (empresa?.is_transportista && !flagsDe(ctx.me).ofertasCarga) {
-          return <ServicioNoActivo me={ctx.me} titulo="Ofertas activas" />;
+          return <ServicioNoActivo me={ctx.me} titulo="Ofertas de Booster Spot" />;
         }
         return <OfertasPage me={ctx.me} />;
       }}
@@ -50,7 +51,7 @@ function OfertasPage({ me }: { me: MeOnboarded }) {
   const abiertosQuery = useViajesAbiertos({ enabled: isCarrier && flags.aceptarOferta });
 
   return (
-    <Layout me={me} title="Ofertas activas">
+    <Layout me={me} title="Ofertas de Booster Spot">
       {/* Header de página: en mobile stack vertical (título arriba,
           descripción debajo, botones full-width). En sm+ vuelve al
           layout horizontal compacto. Antes era flex row fijo y
@@ -58,7 +59,7 @@ function OfertasPage({ me }: { me: MeOnboarded }) {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <h1 className="font-bold text-2xl text-neutral-900 tracking-tight sm:text-3xl">
-            Ofertas activas
+            Ofertas de Booster Spot
           </h1>
           <p className="mt-1 text-neutral-600 text-sm">
             Cargas disponibles para tu empresa. Las ofertas expiran en 1 hora. También puedes
@@ -66,21 +67,20 @@ function OfertasPage({ me }: { me: MeOnboarded }) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
-          <button
-            type="button"
+          <Button
+            variant="secondary"
             onClick={() => {
               void offersQuery.refetch();
               void abiertosQuery.refetch();
             }}
             disabled={offersQuery.isFetching || abiertosQuery.isFetching}
-            className="inline-flex items-center gap-2 rounded-md border border-neutral-300 bg-white px-3 py-2 font-medium text-neutral-700 text-sm shadow-xs transition hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-60"
           >
             <RefreshCw
               className={`h-4 w-4 ${offersQuery.isFetching || abiertosQuery.isFetching ? 'animate-spin' : ''}`}
               aria-hidden
             />
             {offersQuery.isFetching || abiertosQuery.isFetching ? 'Actualizando…' : 'Actualizar'}
-          </button>
+          </Button>
         </div>
       </div>
 

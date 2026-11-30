@@ -77,6 +77,10 @@ test.describe('flujo conductor T2', () => {
 
     await expect(page.getByTestId('confirmar-entrega')).toBeVisible();
 
+    // viaje-por-fases §3.3: la entrega se activa al llegar al destino con el
+    // camión detenido. El destino del seed está en Colina.
+    await page.context().setGeolocation({ latitude: -33.201, longitude: -70.675 });
+    await expect(page.getByTestId('confirmar-entrega')).toBeEnabled({ timeout: 60_000 });
     await page.getByTestId('confirmar-entrega').click();
     await page
       .getByTestId('confirmacion-inline')

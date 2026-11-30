@@ -14,6 +14,12 @@ import { and, desc, eq, isNull, ne } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { mantencionesVehiculo, vehicles } from '../db/schema.js';
 import { getBusinessHistogram } from '../observability/business-metrics.js';
+import {
+  balancesMesDe,
+  consumosNivelDe,
+  desviacionesConfirmadasDe,
+  leerAnalisisDeEmpresa,
+} from './analisis-combustible.js';
 import { leerEntradaDocumental, leerZonaEmpresa } from './documental-flota.js';
 import { PRESUPUESTO_PUNTOS_PANEL, leerTrayectosDeLaFlota } from './listar-trayectos-teltonika.js';
 
@@ -62,6 +68,8 @@ export async function armarPanelBoosterFleet(opts: {
   presupuestoPuntos?: number | undefined;
   /** Aceptar una lectura de combustible guardada de más de 10 minutos. */
   combustibleGuardado?: boolean | undefined;
+  /** Los análisis de combustible guardados de la empresa (entrega 3a). */
+  leerAnalisis?: typeof leerAnalisisDeEmpresa;
 }): Promise<PanelBoosterFleet> {
   const ahora = opts.ahora ?? new Date();
   const documentos = await leerEntradaDocumental({ db: opts.db, empresaId: opts.empresaId, ahora });
@@ -109,6 +117,10 @@ export async function armarPanelBoosterFleet(opts: {
   });
   puntosLeidos.record(lectura.puntosLeidos, { resultado });
 
+  // D1: el cliente ve solo las desviaciones que el análisis confirmó por balance.
+  const analisis = await (opts.leerAnalisis ?? leerAnalisisDeEmpresa)(opts.db, opts.empresaId);
+  const balanceMes = balancesMesDe(analisis);
+
   const mantenciones = filasMantencion
     .slice(0, TOPE_MANTENCIONES)
     .map((fila) => filaMantencion(fila.mantencion, fila.patente));
@@ -141,6 +153,10 @@ export async function armarPanelBoosterFleet(opts: {
       ctaCapacidadEstanque: trayecto.ctaCapacidadEstanque,
       fuenteCombustible: trayecto.fuenteCombustible,
     })),
+    desviacionesConfirmadas: desviacionesConfirmadasDe(analisis),
+    consumosNivel: consumosNivelDe(analisis),
+    balancesMes: balanceMes.balances,
+    vehiculosSinCargasMes: balanceMes.sinCargas,
     mantenciones,
   });
 }

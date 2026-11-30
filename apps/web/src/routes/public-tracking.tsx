@@ -22,6 +22,7 @@
  *   - Precio acordado
  */
 
+import { Button } from '@booster-ai/ui-components';
 import { useParams } from '@tanstack/react-router';
 import {
   AlertCircle,
@@ -33,12 +34,16 @@ import {
   RefreshCw,
   Truck,
 } from 'lucide-react';
+import { CifraHuella } from '../components/huella/CifraHuella.js';
+import { AvisarAlConductor } from '../components/viaje/AvisarAlConductor.js';
+import { BloqueFase } from '../components/viaje/BloqueFase.js';
 import {
   type PublicTrackingFoundResponse,
   type PublicTrackingProgress,
   usePublicTracking,
 } from '../hooks/use-public-tracking.js';
-import { ApiError } from '../lib/api-client.js';
+import { ApiError, api } from '../lib/api-client.js';
+import { type FaseViaje, faseDeViaje, textoFase } from '../lib/fase-viaje.js';
 import { etaLine, positionSourceLabel } from '../lib/live-tracking.js';
 
 export function PublicTrackingRoute() {
@@ -58,6 +63,7 @@ export function PublicTrackingRoute() {
         {query.isError && <ErrorState error={query.error} />}
         {query.data && (
           <TrackingContent
+            token={token}
             data={query.data}
             isFetching={query.isFetching}
             onRefresh={handleRefresh}
@@ -123,26 +129,104 @@ function ErrorState({ error }: { error: unknown }) {
 }
 
 function TrackingContent({
+  token,
   data,
   isFetching,
   onRefresh,
 }: {
+  token: string;
   data: PublicTrackingFoundResponse;
   isFetching: boolean;
   onRefresh: () => void;
 }) {
+  const fase = faseDeViaje(data.trip.status);
   return (
     <div className="space-y-4">
-      <StatusCard data={data} isFetching={isFetching} onRefresh={onRefresh} />
+      {fase ? (
+        <FaseCard data={data} fase={fase} isFetching={isFetching} onRefresh={onRefresh} />
+      ) : (
+        <StatusCard data={data} isFetching={isFetching} onRefresh={onRefresh} />
+      )}
+      {/* mensajes-cortos-conductor §5: solo con el viaje abierto. */}
+      {fase === 'proximo' || fase === 'en_camino' ? (
+        <AvisarAlConductor
+          remitente="destinatario"
+          enviar={(body) => api.post(`/public/tracking/${token}/mensajes`, body)}
+        />
+      ) : null}
       <RouteCard data={data} />
       <VehicleCard data={data} />
-      <PositionCard data={data} />
-      <ProgressCard
-        progress={data.progress}
-        etaMinutes={data.eta_minutes}
-        hasPosition={data.position !== null}
-      />
+      {/* Entregada: el estado final ya está arriba; la posición del camión
+          dejó de publicarse y «sin posición reciente» confundiría. */}
+      {fase !== 'entregado' && (
+        <>
+          <PositionCard data={data} />
+          <ProgressCard
+            progress={data.progress}
+            etaMinutes={data.eta_minutes}
+            hasPosition={data.position !== null}
+          />
+        </>
+      )}
       <Footer />
+    </div>
+  );
+}
+
+/**
+ * Bloque superior por fase (`.specs/viaje-por-fases/` §3.4): próximo, en
+ * camino y entregado dicen cosas distintas a quien recibe. Entregado muestra
+ * la huella con su sello. Conserva `status-card` como envoltorio: es el ancla
+ * del estado para quien ya lo consultaba.
+ */
+function FaseCard({
+  data,
+  fase,
+  isFetching,
+  onRefresh,
+}: {
+  data: PublicTrackingFoundResponse;
+  fase: FaseViaje;
+  isFetching: boolean;
+  onRefresh: () => void;
+}) {
+  const texto = textoFase('publico', fase, {
+    origen: data.trip.origin_address,
+    destino: data.trip.destination_address,
+    entregadoEn: data.entrega?.entregado_en ?? null,
+    conEvidenciaPosicion: data.entrega?.con_evidencia_posicion ?? null,
+  });
+  return (
+    <div data-testid="status-card">
+      <BloqueFase fase={fase} texto={texto}>
+        {fase === 'entregado' && data.huella ? (
+          <div
+            data-testid="huella-publica"
+            className="mb-3 rounded-lg bg-white p-3 text-neutral-900"
+          >
+            <p className="text-neutral-600 text-xs">Huella de este viaje</p>
+            <p className="font-semibold text-lg">
+              <CifraHuella
+                valor={data.huella.kg_co2e}
+                presentacion={data.huella.presentacion}
+                data-testid="huella-publica-cifra"
+              />
+            </p>
+          </div>
+        ) : null}
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-primary-100 text-xs">Carga {data.trip.tracking_code}</p>
+          <Button
+            variant="secondary"
+            size="icon"
+            onClick={onRefresh}
+            disabled={isFetching}
+            aria-label="Refrescar"
+          >
+            <RefreshCw className={`h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} aria-hidden />
+          </Button>
+        </div>
+      </BloqueFase>
     </div>
   );
 }
@@ -189,15 +273,15 @@ function StatusCard({
           ) : (
             <Truck className={`h-8 w-8 ${meta.text}`} aria-hidden />
           )}
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="icon"
             onClick={onRefresh}
             disabled={isFetching}
             aria-label="Refrescar"
-            className={`rounded p-1 transition ${meta.text} hover:bg-white/50 disabled:opacity-50`}
           >
             <RefreshCw className={`h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} aria-hidden />
-          </button>
+          </Button>
         </div>
       </div>
     </section>

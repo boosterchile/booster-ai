@@ -119,13 +119,42 @@ let ecoRouteState: {
   data?: { polyline_encoded: string | null };
   isPending?: boolean;
 } = {};
+// viaje-por-fases §3.3: la llegada al destino. Por defecto, en el destino y detenido.
+const llegadaState: { data?: unknown; isError: boolean; isPending: boolean } = {
+  data: { estado: 'en_destino', distancia_m: 40, detenido: true, puede_confirmar: true },
+  isError: false,
+  isPending: false,
+};
+vi.mock('../hooks/use-llegada-destino.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../hooks/use-llegada-destino.js')>()),
+  useLlegadaDestino: () => llegadaState,
+}));
+
+// Los mensajes cortos consultan al api con react-query; su test es propio.
+vi.mock('../components/conductor/MensajesCortosConductor.js', () => ({
+  MensajesCortosConductor: ({ assignmentId }: { assignmentId: string }) => (
+    <div data-testid="mensajes-cortos-stub" data-assignment={assignmentId} />
+  ),
+}));
+
 vi.mock('../hooks/use-assignment-eco-route.js', () => ({
   useAssignmentEcoRoute: () => ecoRouteState,
 }));
 
 vi.mock('../components/offers/EcoRouteMapPreview.js', () => ({
-  EcoRouteMapPreview: ({ polylineEncoded }: { polylineEncoded: string }) => (
-    <div data-testid="eco-route-map">{polylineEncoded}</div>
+  EcoRouteMapPreview: ({
+    polylineEncoded,
+    posicion,
+  }: {
+    polylineEncoded: string;
+    posicion?: { lat: number; lng: number } | null;
+  }) => (
+    <div
+      data-testid="eco-route-map"
+      data-posicion={posicion ? `${posicion.lat},${posicion.lng}` : ''}
+    >
+      {polylineEncoded}
+    </div>
   ),
 }));
 
@@ -163,6 +192,7 @@ vi.mock('../services/assignment-resultado.js', () => ({
 
 const apiGetSpy = vi.fn();
 const apiPatchSpy = vi.fn();
+const apiPostFormSpy = vi.fn();
 vi.mock('../lib/api-client.js', async () => {
   const actual =
     await vi.importActual<typeof import('../lib/api-client.js')>('../lib/api-client.js');
@@ -172,6 +202,7 @@ vi.mock('../lib/api-client.js', async () => {
       ...actual.api,
       get: (...args: unknown[]) => apiGetSpy(...args),
       patch: (...args: unknown[]) => apiPatchSpy(...args),
+      postForm: (...args: unknown[]) => apiPostFormSpy(...args),
     },
   };
 });
@@ -543,13 +574,31 @@ describe('ConductorDashboardRoute', () => {
     expect(orden).toEqual(['flush', 'patch']);
   });
 
-  it('antes de entregar muestra la ruta eco sugerida (colapsable, reusa AssignmentEcoRouteCard)', async () => {
+  // mapa-unico-viaje: un solo mapa por pantalla, desde la posición real.
+  it('no monta la tarjeta de ruta sugerida: el único mapa es el de «Cómo llegar»', async () => {
     providedContext = { kind: 'onboarded', me: makeMe() };
     apiGetSpy.mockResolvedValue({ assignments: [sampleAssignment] });
     render(<ConductorDashboardRoute />);
-    expect(await screen.findByTestId('assignment-eco-route-card')).toHaveTextContent(
-      sampleAssignment.id,
+    await screen.findByTestId(`assignment-card-${sampleAssignment.id}`);
+    expect(screen.queryByTestId('assignment-eco-route-card')).not.toBeInTheDocument();
+  });
+
+  it('el mapa parte de la última posición del teléfono', async () => {
+    providedContext = { kind: 'onboarded', me: makeMe() };
+    ecoRouteState = { data: { polyline_encoded: '_p~iF~ps|U_ulLnnqC_mqNvxq`@' } };
+    reporterState.lastPosition = {
+      latitude: -33.39,
+      longitude: -70.661,
+      timestamp: '2026-11-30T15:00:00.000Z',
+    };
+    apiGetSpy.mockResolvedValue({ assignments: [sampleAssignment] });
+    render(<ConductorDashboardRoute />);
+    fireEvent.click(await screen.findByTestId('navegar-origen'));
+    expect(await screen.findByTestId('eco-route-map')).toHaveAttribute(
+      'data-posicion',
+      '-33.39,-70.661',
     );
+    expect(screen.getAllByTestId('eco-route-map')).toHaveLength(1);
   });
 
   it('tras entregar muestra el resultado: huella, distancia, cobertura y línea de método (solo lectura)', async () => {
@@ -864,6 +913,7 @@ describe('ConductorDashboardRoute — acciones del servicio', () => {
     await waitFor(() =>
       expect(apiPatchSpy).toHaveBeenCalledWith(
         `/assignments/${sampleAssignment.id}/confirmar-entrega`,
+        expect.any(Object),
       ),
     );
   });
@@ -999,7 +1049,7 @@ describe('ConductorDashboardRoute — acciones del servicio', () => {
     apiPatchSpy.mockResolvedValue({ ok: true, already_picked_up: false });
 
     render(<ConductorDashboardRoute />);
-    fireEvent.click(await screen.findByRole('button', { name: /Iniciar viaje/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Confirmar retiro/i }));
     fireEvent.click(await screen.findByRole('button', { name: /Sí, confirmar/i }));
 
     await waitFor(() =>
@@ -1013,7 +1063,7 @@ describe('ConductorDashboardRoute — acciones del servicio', () => {
     providedContext = { kind: 'onboarded', me: makeMe() };
     apiGetSpy.mockResolvedValue({ assignments: [sampleAssignment] });
     render(<ConductorDashboardRoute />);
-    fireEvent.click(await screen.findByRole('button', { name: /Iniciar viaje/i })); // sin confirmar
+    fireEvent.click(await screen.findByRole('button', { name: /Confirmar retiro/i })); // sin confirmar
     const franja = await screen.findByTestId('confirmacion-inline');
     expect(franja).toHaveTextContent(/¿Confirmas que ya cargaste esta carga en el camión\?/);
     expect(apiPatchSpy).not.toHaveBeenCalled();
@@ -1030,7 +1080,7 @@ describe('ConductorDashboardRoute — acciones del servicio', () => {
     render(<ConductorDashboardRoute />);
     await screen.findByTestId(`assignment-card-${sampleAssignment.id}`);
 
-    expect(screen.queryByRole('button', { name: /Iniciar viaje/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Confirmar retiro/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Confirmar entrega/i })).toBeInTheDocument();
   });
 
@@ -1052,6 +1102,7 @@ describe('ConductorDashboardRoute — acciones del servicio', () => {
     await waitFor(() =>
       expect(apiPatchSpy).toHaveBeenCalledWith(
         `/assignments/${sampleAssignment.id}/confirmar-entrega`,
+        expect.any(Object),
       ),
     );
   });
@@ -1075,7 +1126,7 @@ describe('ConductorDashboardRoute — acciones del servicio', () => {
 
     const sugerencia = await screen.findByTestId('sugerencia-recogida');
     expect(sugerencia.textContent ?? '').toMatch(/punto de recogida/i);
-    fireEvent.click(screen.getByRole('button', { name: /Iniciar viaje/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Confirmar retiro/i }));
     fireEvent.click(await screen.findByRole('button', { name: /Sí, confirmar/i }));
 
     await waitFor(() =>
@@ -1100,7 +1151,7 @@ describe('ConductorDashboardRoute — acciones del servicio', () => {
     await screen.findByTestId(`assignment-card-${sampleAssignment.id}`);
 
     expect(screen.queryByTestId('sugerencia-recogida')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Iniciar viaje/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Confirmar retiro/i }));
     fireEvent.click(await screen.findByRole('button', { name: /Sí, confirmar/i }));
     await waitFor(() =>
       expect(apiPatchSpy).toHaveBeenCalledWith(
@@ -1115,7 +1166,7 @@ describe('ConductorDashboardRoute — acciones del servicio', () => {
     apiPatchSpy.mockRejectedValue(new ApiError(409, 'invalid_status', {}));
 
     render(<ConductorDashboardRoute />);
-    fireEvent.click(await screen.findByRole('button', { name: /Iniciar viaje/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Confirmar retiro/i }));
     fireEvent.click(await screen.findByRole('button', { name: /Sí, confirmar/i }));
 
     const alerta = await screen.findByRole('alert');
@@ -1380,5 +1431,223 @@ describe('ConductorDashboardRoute — hoja de ruta', () => {
     render(<ConductorDashboardRoute />);
     await screen.findByTestId(`assignment-card-${A}`);
     expect(screen.queryByRole('region', { name: 'Hoja de ruta' })).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// viaje-por-fases (rediseño, frente 3)
+// ---------------------------------------------------------------------------
+describe('ConductorDashboardRoute — el viaje por fases', () => {
+  const EN_DESTINO = {
+    estado: 'en_destino',
+    distancia_m: 40,
+    detenido: true,
+    puede_confirmar: true,
+  };
+  const enRuta = {
+    ...sampleAssignment,
+    status: 'recogido',
+    picked_up_at: '2026-11-24T18:12:00.000Z',
+    trip: {
+      ...sampleAssignment.trip,
+      status: 'en_proceso',
+      consignee: { name: 'Marta Rojas', phone_e164: null },
+    },
+  };
+
+  beforeEach(() => {
+    providedContext = { kind: 'onboarded', me: makeMe() };
+    llegadaState.data = EN_DESTINO;
+    llegadaState.isError = false;
+    llegadaState.isPending = false;
+    apiPatchSpy.mockResolvedValue({ ok: true, delivered_at: '2026-11-24T19:48:00.000Z' });
+    resultadoSpy.mockResolvedValue({
+      assignment: {
+        id: enRuta.id,
+        status: 'entregado',
+        picked_up_at: enRuta.picked_up_at,
+        delivered_at: '2026-11-24T19:48:00.000Z',
+        evidencia_entrega: {
+          estado: 'lejos',
+          distancia_m: 12400,
+          con_evidencia_posicion: false,
+          receptor_nombre: 'Marta Rojas',
+        },
+      },
+      trip: { id: enRuta.trip.id, tracking_code: enRuta.trip.tracking_code },
+      metrics: null,
+      certificate: null,
+    });
+  });
+
+  it('el bloque de la fase abre la pantalla, antes del aviso de seguridad', async () => {
+    apiGetSpy.mockResolvedValue({ assignments: [sampleAssignment] });
+    render(<ConductorDashboardRoute />);
+    const bloque = await screen.findByTestId('bloque-fase');
+    expect(bloque).toHaveAttribute('data-fase', 'proximo');
+    expect(bloque).toHaveTextContent('Tu próximo viaje');
+    expect(bloque).toHaveTextContent('Maipú → Valparaíso');
+    const aviso = screen.getByText('No uses WhatsApp manejando');
+    expect(bloque.compareDocumentPosition(aviso) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('el botón del retiro se llama «Confirmar retiro» y al confirmarlo el bloque pasa a «En camino»', async () => {
+    apiGetSpy.mockResolvedValue({ assignments: [sampleAssignment] });
+    render(<ConductorDashboardRoute />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirmar retiro' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Sí, confirmar/i }));
+    await waitFor(() =>
+      expect(screen.getByTestId('bloque-fase')).toHaveAttribute('data-fase', 'en_camino'),
+    );
+    expect(screen.getByTestId('bloque-fase')).toHaveTextContent('Vas a Valparaíso');
+  });
+
+  it('en camino muestra la hora del retiro y deja avisar un incidente', async () => {
+    apiGetSpy.mockResolvedValue({ assignments: [enRuta] });
+    render(<ConductorDashboardRoute />);
+    const bloque = await screen.findByTestId('bloque-fase');
+    expect(bloque).toHaveAttribute('data-fase', 'en_camino');
+    expect(bloque).toHaveTextContent('En camino · retiraste a las 15:12');
+    // El panel de incidente tiene sus propios tests; acá basta con que se ofrezca en camino.
+    expect(screen.getByRole('button', { name: 'Incidente' })).toBeEnabled();
+  });
+
+  it('lejos del destino: «Confirmar entrega» queda inactivo y lo explica', async () => {
+    llegadaState.data = {
+      estado: 'lejos',
+      distancia_m: 12400,
+      detenido: true,
+      puede_confirmar: false,
+    };
+    apiGetSpy.mockResolvedValue({ assignments: [enRuta] });
+    render(<ConductorDashboardRoute />);
+    expect(await screen.findByTestId('confirmar-entrega')).toBeDisabled();
+    expect(screen.getByTestId('entrega-espera-llegada')).toHaveTextContent(
+      'Se activa cuando llegues y el camión esté detenido.',
+    );
+  });
+
+  it('mientras llega la primera respuesta, espera; si la consulta falla, el botón queda activo', async () => {
+    llegadaState.data = undefined;
+    llegadaState.isPending = true;
+    apiGetSpy.mockResolvedValue({ assignments: [enRuta] });
+    const { unmount } = render(<ConductorDashboardRoute />);
+    expect(await screen.findByTestId('confirmar-entrega')).toBeDisabled();
+    expect(screen.getByTestId('entrega-espera-llegada')).toHaveTextContent('Comprobando');
+    unmount();
+
+    llegadaState.isPending = false;
+    llegadaState.isError = true;
+    render(<ConductorDashboardRoute />);
+    expect(await screen.findByTestId('confirmar-entrega')).toBeEnabled();
+    expect(screen.queryByTestId('entregar-sin-destino')).not.toBeInTheDocument();
+  });
+
+  it('entregar sin estar en el destino avisa que queda sin evidencia, y el resultado ocupa el bloque', async () => {
+    llegadaState.data = {
+      estado: 'lejos',
+      distancia_m: 12400,
+      detenido: true,
+      puede_confirmar: false,
+    };
+    apiGetSpy.mockResolvedValue({ assignments: [enRuta] });
+    render(<ConductorDashboardRoute />);
+    fireEvent.click(await screen.findByTestId('entregar-sin-destino'));
+    expect(screen.getByTestId('confirmacion-inline')).toHaveTextContent(
+      'Quedará sin evidencia de posición',
+    );
+    // Quién recibe viene propuesto desde el destinatario de la carga.
+    expect(screen.getByTestId('receptor-entrega')).toHaveValue('Marta Rojas');
+    fireEvent.click(screen.getByRole('button', { name: /Sí, confirmar/i }));
+
+    await waitFor(() =>
+      expect(apiPatchSpy).toHaveBeenCalledWith(`/assignments/${enRuta.id}/confirmar-entrega`, {
+        receptor_nombre: 'Marta Rojas',
+      }),
+    );
+    const bloque = await screen.findByTestId('bloque-fase');
+    await waitFor(() => expect(bloque).toHaveAttribute('data-fase', 'entregado'));
+    expect(bloque).toHaveTextContent('Entregado · 24 nov a las 16:48');
+    expect(bloque).toHaveTextContent('Entrega confirmada. ¡Gracias!');
+    expect(within(bloque).getByTestId('resultado-viaje')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(bloque).getByTestId('bloque-fase-detalle')).toHaveTextContent(
+        'Recibió Marta Rojas. Entrega sin evidencia de posición.',
+      ),
+    );
+  });
+
+  it('sin Teltonika manda la última posición del teléfono con la entrega', async () => {
+    reporterState.lastPosition = {
+      latitude: -33.201,
+      longitude: -70.675,
+      timestamp: '2026-11-24T19:47:50.000Z',
+    };
+    apiGetSpy.mockResolvedValue({
+      assignments: [{ ...enRuta, trip: { ...enRuta.trip, consignee: null } }],
+    });
+    render(<ConductorDashboardRoute />);
+    fireEvent.click(await screen.findByTestId('confirmar-entrega'));
+    fireEvent.click(await screen.findByRole('button', { name: /Sí, confirmar/i }));
+    await waitFor(() =>
+      expect(apiPatchSpy).toHaveBeenCalledWith(`/assignments/${enRuta.id}/confirmar-entrega`, {
+        posicion: {
+          latitude: -33.201,
+          longitude: -70.675,
+          timestamp_device: '2026-11-24T19:47:50.000Z',
+        },
+      }),
+    );
+  });
+
+  // foto-entrega: la foto es opcional y no detiene la entrega.
+  it('con foto: la sube antes de confirmar la entrega', async () => {
+    apiPostFormSpy.mockResolvedValue({ ok: true });
+    apiGetSpy.mockResolvedValue({ assignments: [enRuta] });
+    render(<ConductorDashboardRoute />);
+    fireEvent.click(await screen.findByTestId('confirmar-entrega'));
+    const archivo = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'entrega.jpg', {
+      type: 'image/jpeg',
+    });
+    fireEvent.change(screen.getByTestId('foto-entrega'), { target: { files: [archivo] } });
+    fireEvent.click(screen.getByRole('button', { name: /Sí, confirmar/i }));
+
+    await waitFor(() => expect(apiPatchSpy).toHaveBeenCalled());
+    expect(apiPostFormSpy).toHaveBeenCalledWith(
+      `/assignments/${enRuta.id}/evidencia-entrega/foto`,
+      expect.any(FormData),
+    );
+    const form = apiPostFormSpy.mock.calls[0]?.[1] as FormData;
+    expect(form.get('file')).toBe(archivo);
+    expect(apiPostFormSpy.mock.invocationCallOrder[0]).toBeLessThan(
+      apiPatchSpy.mock.invocationCallOrder[0] ?? 0,
+    );
+    expect(screen.queryByTestId('foto-no-subida')).not.toBeInTheDocument();
+  });
+
+  it('si la foto no sube, la entrega se confirma igual y la pantalla lo dice', async () => {
+    apiPostFormSpy.mockRejectedValue(new Error('503'));
+    apiGetSpy.mockResolvedValue({ assignments: [enRuta] });
+    render(<ConductorDashboardRoute />);
+    fireEvent.click(await screen.findByTestId('confirmar-entrega'));
+    fireEvent.change(screen.getByTestId('foto-entrega'), {
+      target: { files: [new File(['x'], 'entrega.jpg', { type: 'image/jpeg' })] },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Sí, confirmar/i }));
+
+    await waitFor(() => expect(apiPatchSpy).toHaveBeenCalled());
+    expect(await screen.findByTestId('foto-no-subida')).toHaveTextContent(
+      'no pudimos guardar la foto',
+    );
+  });
+
+  it('sin foto no hay subida', async () => {
+    apiPostFormSpy.mockClear();
+    apiGetSpy.mockResolvedValue({ assignments: [enRuta] });
+    render(<ConductorDashboardRoute />);
+    fireEvent.click(await screen.findByTestId('confirmar-entrega'));
+    fireEvent.click(screen.getByRole('button', { name: /Sí, confirmar/i }));
+    await waitFor(() => expect(apiPatchSpy).toHaveBeenCalled());
+    expect(apiPostFormSpy).not.toHaveBeenCalled();
   });
 });

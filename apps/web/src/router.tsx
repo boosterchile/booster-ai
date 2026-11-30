@@ -445,6 +445,26 @@ const platformAdminFlotaRoute = createRoute({
   ),
 });
 
+// .specs/frente2-cierre §3.4 — solicitudes «Pedir a Booster» abiertas.
+const platformAdminSolicitudesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/app/platform-admin/solicitudes',
+  component: lazyRouteComponent(
+    () => import('./routes/platform-admin-solicitudes.js'),
+    'PlatformAdminSolicitudesRoute',
+  ),
+});
+
+// .specs/desviacion-combustible-confiable (plan 3b) — revisión de combustible.
+const platformAdminCombustibleRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/app/platform-admin/combustible',
+  component: lazyRouteComponent(
+    () => import('./routes/platform-admin-combustible.js'),
+    'PlatformAdminCombustibleRoute',
+  ),
+});
+
 // T10-24 / ADR-012 Capa 2 — observatorio urbano (vista interna).
 const platformAdminObservatorioRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -745,6 +765,8 @@ const routeTree = rootRoute.addChildren([
   confirmarAccesoBoosterRoute,
   platformAdminTeltonikaRoute,
   platformAdminFlotaRoute,
+  platformAdminSolicitudesRoute,
+  platformAdminCombustibleRoute,
   platformAdminStakeholdersRoute,
   platformAdminObservatorioRoute,
   platformAdminImpersonarRoute,

@@ -35,6 +35,12 @@ export interface DatosViajeCertificado {
    * (`.specs/reemision-certificado/` §8-2).
    */
   version?: VersionCertificado;
+  /**
+   * Evidencia de posición de la entrega (`.specs/viaje-por-fases/` §3.2).
+   * Ausente = sin dato: el certificado no afirma ni niega. Con
+   * `conEvidenciaPosicion: false` declara «sin evidencia de posición».
+   */
+  evidenciaEntrega?: { conEvidenciaPosicion: boolean; distanciaM: number | null };
 }
 
 /**
@@ -119,6 +125,16 @@ export interface DatosMetricasCertificado {
 export interface DatosEmpresaCertificado {
   id: string;
   legalName: string;
+  rut: string | null;
+}
+
+/**
+ * Cliente externo de un viaje propio del transportista (`.specs/frente2-cierre`
+ * D2): no es una empresa de Booster. Con él, el certificado queda bajo la
+ * transportista (`empresaShipper` es la titular) y el PDF imprime «Cliente».
+ */
+export interface DatosClienteExternoCertificado {
+  nombre: string;
   rut: string | null;
 }
 

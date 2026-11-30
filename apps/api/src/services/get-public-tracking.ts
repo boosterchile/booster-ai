@@ -29,16 +29,18 @@
  *   - Telemetría histórica más vieja que 30min
  */
 
+import type { Presentacion } from '@booster-ai/certificate-generator';
 import type { Logger } from '@booster-ai/logger';
 import { regionLabel } from '@booster-ai/notification-fan-out';
 import { comunaPorCodigo } from '@booster-ai/shared-schemas';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { vehiculoDeAsignacion } from '../db/configuracion-de-asignacion.js';
-import { assignments, trips, vehicles } from '../db/schema.js';
+import { assignments, tripMetrics, trips, vehicles } from '../db/schema.js';
 import { haversineKm } from './calcular-cobertura-telemetria.js';
 import { computeRouteEta } from './compute-route-eta.js';
 import { type LivePositionSource, resolverPosicionEnVivo } from './posicion-en-vivo.js';
+import { presentacionDesdeMetricas } from './presentacion-huella.js';
 import { contextoDeRuta, minutosPorParadasIntermedias } from './ruta-en-seguimiento.js';
 
 /**
@@ -157,6 +159,17 @@ export interface PublicTrackingResponse {
    *   - Trip status ya entregado / cancelado (no aplica ETA)
    */
   eta_minutes: number | null;
+  /**
+   * viaje-por-fases §3.5 — solo con el viaje entregado. `con_evidencia_posicion`
+   * es null en entregas anteriores a la regla. No sale quién recibió, la
+   * distancia ni coordenadas (minimización).
+   */
+  entrega: { entregado_en: string | null; con_evidencia_posicion: boolean | null } | null;
+  /**
+   * Huella del viaje entregado, con la presentación de su sello (ADR-091).
+   * Null mientras el viaje no esté entregado o si aún no hay cifra.
+   */
+  huella: { kg_co2e: number; presentacion: Presentacion } | null;
 }
 
 export type PublicTrackingResult = PublicTrackingResponse | { status: 'not_found' };
@@ -217,6 +230,43 @@ function zona(comunaCode: string | null, regionCode: string | null): string {
   return comuna ? `${comuna}, ${region}` : region;
 }
 
+/**
+ * La asignación de un token público vigente, o null. Mismas reglas que el
+ * seguimiento: formato, existencia y vencimiento, sin decir cuál falló. La
+ * usan las acciones de quien recibe (`.specs/mensajes-cortos-conductor`).
+ */
+export async function resolverAsignacionPorToken(opts: {
+  db: Db;
+  token: string;
+  nowMs?: number;
+}): Promise<{ assignmentId: string } | null> {
+  if (!isUuidLike(opts.token)) {
+    return null;
+  }
+  // rls-allowlist: acceso público por token, sin tenant de sesión por diseño (igual que getPublicTracking).
+  const [row] = await opts.db
+    .select({
+      assignmentId: assignments.id,
+      acceptedAt: assignments.acceptedAt,
+      deliveredAt: assignments.deliveredAt,
+      cancelledAt: assignments.cancelledAt,
+      tokenExpiresAt: assignments.trackingTokenExpiresAt,
+    })
+    .from(assignments)
+    .where(eq(assignments.publicTrackingToken, opts.token))
+    .limit(1);
+  if (!row) {
+    return null;
+  }
+  const vence = computeTokenExpiry({
+    acceptedAtMs: row.acceptedAt.getTime(),
+    deliveredAtMs: row.deliveredAt ? row.deliveredAt.getTime() : null,
+    cancelledAtMs: row.cancelledAt ? row.cancelledAt.getTime() : null,
+    overrideMs: row.tokenExpiresAt ? row.tokenExpiresAt.getTime() : null,
+  });
+  return (opts.nowMs ?? Date.now()) > vence ? null : { assignmentId: row.assignmentId };
+}
+
 export async function getPublicTracking(opts: {
   db: Db;
   logger: Logger;
@@ -263,11 +313,18 @@ export async function getPublicTracking(opts: {
       rutaId: assignments.rutaId,
       destLat: trips.destinationLatitude,
       destLng: trips.destinationLongitude,
+      deliveryPositionStatus: assignments.deliveryPositionStatus,
+      emisionesReales: tripMetrics.carbonEmissionsKgco2eActual,
+      emisionesEstimadas: tripMetrics.carbonEmissionsKgco2eEstimated,
+      certificationLevel: tripMetrics.certificationLevel,
+      routeDataSource: tripMetrics.routeDataSource,
+      coveragePct: tripMetrics.coveragePct,
     })
     // rls-allowlist: tracking público por token, sin tenant de sesión por diseño (censo §2 / rls-viabilidad §3)
     .from(assignments)
     .innerJoin(trips, eq(trips.id, assignments.tripId))
     .leftJoin(vehicles, eq(vehicles.id, vehiculoDeAsignacion))
+    .leftJoin(tripMetrics, eq(tripMetrics.tripId, trips.id))
     .where(eq(assignments.publicTrackingToken, token))
     .limit(1);
 
@@ -318,6 +375,11 @@ export async function getPublicTracking(opts: {
         etaMinutes: null,
       };
 
+  const entregado = row.tripStatus === 'entregado';
+  const kgCrudo = row.emisionesReales ?? row.emisionesEstimadas;
+  const kgNumero = kgCrudo == null ? Number.NaN : Number(kgCrudo);
+  const kgHuella = Number.isFinite(kgNumero) ? kgNumero : null;
+
   return {
     status: 'found',
     trip: {
@@ -341,6 +403,25 @@ export async function getPublicTracking(opts: {
     position_source: live.positionSource,
     progress: live.progress,
     eta_minutes: live.etaMinutes,
+    entrega: entregado
+      ? {
+          entregado_en: row.deliveredAt ? row.deliveredAt.toISOString() : null,
+          con_evidencia_posicion: row.deliveryPositionStatus
+            ? row.deliveryPositionStatus === 'en_destino'
+            : null,
+        }
+      : null,
+    huella:
+      entregado && kgHuella !== null
+        ? {
+            kg_co2e: kgHuella,
+            presentacion: presentacionDesdeMetricas({
+              certificationLevel: row.certificationLevel,
+              routeDataSource: row.routeDataSource,
+              coveragePct: row.coveragePct,
+            }),
+          }
+        : null,
   };
 }
 

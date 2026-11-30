@@ -2,6 +2,7 @@ import type { PanelBoosterFleet } from '@booster-ai/shared-schemas';
 import { cn } from '@booster-ai/ui-components';
 import { Link } from '@tanstack/react-router';
 import { Fuel } from 'lucide-react';
+import { PedirABooster } from '../pedir-a-booster.js';
 import { EtiquetaSeveridad, Patente } from './etiqueta-severidad.js';
 import {
   type Destino,
@@ -29,6 +30,13 @@ function EnlaceAccion({
   if (destino.to === '/app/trayectos') {
     return (
       <Link to="/app/trayectos" search={destino.search} className={className}>
+        {children}
+      </Link>
+    );
+  }
+  if (destino.to === '/app/booster-fleet/vehiculos/$id') {
+    return (
+      <Link to="/app/booster-fleet/vehiculos/$id" params={destino.params} className={className}>
         {children}
       </Link>
     );
@@ -73,12 +81,17 @@ function Consumo({ vehiculo, mediana }: { vehiculo: VehiculoFlota; mediana: numb
 }
 
 /** Un camión: patente, señal, litros, consumo contra la mediana y la acción. */
+const NINGUNO: ReadonlySet<string> = new Set();
+
 export function FilaFlota({
   vehiculo,
   mediana,
+  pedidos = NINGUNO,
 }: {
   vehiculo: VehiculoFlota;
   mediana: number | null;
+  /** Claves `vehiculo_id:tipo` con una solicitud «Pedir a Booster» abierta. */
+  pedidos?: ReadonlySet<string>;
 }) {
   const tono = TONO_DE_SENAL[vehiculo.senal];
   const accion = accionDe(vehiculo);
@@ -108,7 +121,14 @@ export function FilaFlota({
         <Consumo vehiculo={vehiculo} mediana={mediana} />
       </td>
       <td className="px-4 py-2.5 text-right align-top">
-        {accion ? (
+        {accion && 'pedirBooster' in accion ? (
+          <PedirABooster
+            vehiculoId={accion.pedirBooster.vehiculoId}
+            tipo={accion.pedirBooster.tipo}
+            yaPedido={pedidos.has(`${accion.pedirBooster.vehiculoId}:${accion.pedirBooster.tipo}`)}
+            className="items-end"
+          />
+        ) : accion ? (
           <EnlaceAccion
             destino={accion.destino}
             className={
@@ -132,9 +152,13 @@ export function FilaFlota({
  */
 export function CombustibleFlota({
   combustible,
+  solicitudesAbiertas = [],
 }: {
   combustible: PanelBoosterFleet['combustible'];
+  /** `.specs/frente2-cierre` §3.4: el camión ya pedido se ve pedido al recargar. */
+  solicitudesAbiertas?: PanelBoosterFleet['solicitudes_booster_abiertas'];
 }) {
+  const pedidos = new Set(solicitudesAbiertas.map((s) => `${s.vehiculo_id}:${s.tipo}`));
   const mediana = medianaLectura(combustible.vehiculos);
   const grupos = agruparPorTono(combustible.vehiculos);
 
@@ -210,7 +234,12 @@ export function CombustibleFlota({
                 </tr>
               ) : (
                 grupo.vehiculos.map((vehiculo) => (
-                  <FilaFlota key={vehiculo.vehiculo_id} vehiculo={vehiculo} mediana={mediana} />
+                  <FilaFlota
+                    key={vehiculo.vehiculo_id}
+                    vehiculo={vehiculo}
+                    mediana={mediana}
+                    pedidos={pedidos}
+                  />
                 ))
               )}
             </tbody>

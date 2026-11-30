@@ -18,6 +18,7 @@
 
 import { generarSignedUrlPdf, versionDePdf } from '@booster-ai/certificate-generator';
 import type { Logger } from '@booster-ai/logger';
+import { marcarMensajesLeidosBodySchema } from '@booster-ai/shared-schemas';
 import { and, desc, eq, gte, inArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { Hono } from 'hono';
@@ -47,9 +48,11 @@ import {
   users as usersTable,
   vehicles,
 } from '../db/schema.js';
+import { validarArchivoSubido } from '../lib/archivo-subido.js';
 import { zValidator } from '../lib/validation.js';
 import { getBusinessCounter } from '../observability/business-metrics.js';
 import { setResultAttributes, withBusinessSpan } from '../observability/business-span.js';
+import { guardarFotoEntrega, leerFotoEntrega } from '../services/almacen-evidencia-entrega.js';
 import {
   AssignmentNotFoundError,
   AssignmentNotMutableError,
@@ -75,11 +78,20 @@ import {
 } from '../services/eco-routing-tiempo-real.js';
 import type { EmitirCertificadoConfig } from '../services/emitir-certificado-viaje.js';
 import { estimarHuellaDeRuta } from '../services/estimar-huella-de-ruta.js';
+import { MAX_FOTO_ENTREGA_BYTES, ventanaFotoEntregaAbierta } from '../services/foto-entrega.js';
 import { evaluarGeofenceOrigen } from '../services/geofence-origen.js';
 import { getAssignmentEcoRoute } from '../services/get-assignment-eco-route.js';
+import { listarMensajesCortos, marcarMensajesLeidos } from '../services/mensajes-cortos.js';
+import type { EmailSender } from '../services/notifications/email-sender.js';
 import { notifyCambioCarga } from '../services/notify-cambio-carga.js';
 import { obtenerTrazaCarga } from '../services/obtener-traza-carga.js';
+import { precioOfertaTransportista } from '../services/precio-oferta.js';
 import { INCIDENT_TYPES, reportarIncidente } from '../services/reportar-incidente.js';
+import {
+  evidenciaEntregaPublica,
+  resolverEvidenciaEntrega,
+} from '../services/resolver-evidencia-entrega.js';
+import { resumenCertificados } from '../services/resumen-certificados.js';
 import { rutaCompartidaDelViaje } from '../services/ruta-compartida.js';
 import { safeIsoString } from '../services/safe-iso-string.js';
 import {
@@ -87,9 +99,14 @@ import {
   rechazarSolicitudCambio,
   solicitudPendienteDeViaje,
 } from '../services/solicitud-cambio-carga.js';
+import { titularCertificado } from '../services/titular-certificado.js';
 import { serializeTripMetrics } from './trip-requests-v2.js';
 
 const trazaCargaConsultasCounter = getBusinessCounter('carga_traza_consultas_total');
+const huellaMesConsultasCounter = getBusinessCounter('huella_mes_transportista_consultas_total');
+const certificadoEnviadoClienteCounter = getBusinessCounter('certificado_enviado_cliente_total');
+/** Vigencia del enlace firmado al PDF que recibe el cliente: 7 días, el máximo de GCS V4. */
+const ENLACE_CLIENTE_SEGUNDOS = 7 * 24 * 3600;
 /**
  * T7 (medicion-huella-segmento): recogidas confirmadas por el endpoint. Atributos
  * `via` (conductor|carrier), `picked_up_at_source` (cliente = cruce del geofence
@@ -97,6 +114,10 @@ const trazaCargaConsultasCounter = getBusinessCounter('carga_traza_consultas_tot
  * idempotente, distinguible para no inflar el conteo de recogidas nuevas).
  */
 const recogidasConfirmadasCounter = getBusinessCounter('recogidas_confirmadas_total');
+/** foto-entrega: subidas de la foto de la entrega, por resultado. */
+const fotosEntregaCounter = getBusinessCounter('fotos_entrega_total');
+/** viaje-por-fases §3.3: consultas de llegada al destino, por estado. */
+const llegadasConsultadasCounter = getBusinessCounter('llegadas_destino_consultadas_total');
 /** editar-anular-cargas §6: respuestas del transportista a un cambio de carga. */
 const solicitudCambioCounter = getBusinessCounter('solicitud_cambio_total');
 /** Ids de las rutas de solicitudes: un id mal formado es un recurso que no existe (404). */
@@ -123,10 +144,53 @@ const confirmarRecogidaBodySchema = z.object({
   picked_up_at: z.string().datetime({ offset: true }).optional(),
 });
 
+/**
+ * Body opcional de `PATCH /:id/confirmar-entrega` (viaje-por-fases §3.1): la
+ * posición del teléfono al confirmar, como respaldo de la que el servidor ya
+ * tiene, y el nombre de quien recibió. Sin body, la entrega se confirma igual.
+ */
+const posicionTelefonoSchema = z.object({
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  timestamp_device: z.string().datetime({ offset: true }),
+  speed_kmh: z.number().min(0).max(300).nullable().optional(),
+});
+
+const confirmarEntregaBodySchema = z
+  .object({
+    posicion: posicionTelefonoSchema.optional(),
+    receptor_nombre: z.string().trim().max(120).optional(),
+  })
+  .optional();
+
+/** Body de `POST /:id/llegada`: la última posición que conoce el teléfono, si la hay. */
+const llegadaBodySchema = z.object({ posicion: posicionTelefonoSchema.optional() });
+
+function posicionDelTelefono(p: z.infer<typeof posicionTelefonoSchema> | undefined) {
+  return p
+    ? {
+        lat: p.latitude,
+        lng: p.longitude,
+        timestamp: new Date(p.timestamp_device),
+        speedKmh: p.speed_kmh ?? null,
+      }
+    : null;
+}
+
 export function createAssignmentsRoutes(opts: {
   db: Db;
   logger: Logger;
   certConfig?: Partial<EmitirCertificadoConfig>;
+  /**
+   * Bucket de la foto de entrega (`.specs/foto-entrega`): un bucket GCS o
+   * `file:<dir>` en pruebas. Ausente: subir responde 503 y leer, 404.
+   */
+  deliveryEvidenceBucket?: string | undefined;
+  /**
+   * Correo saliente (`.specs/frente2-cierre` D2): «Enviar al cliente» del
+   * certificado de un viaje propio. Ausente: el envío responde 503.
+   */
+  emailSender?: EmailSender;
   /**
    * Política de cierre flexible documental (ADR-070, F4-4a). Si se provee y el
    * flag está ON, el cierre POD del carrier exige ≥1 documento subido (según
@@ -207,6 +271,34 @@ export function createAssignmentsRoutes(opts: {
   // eso cambia se agrega un `limit` explícito — un tope implícito acá sería
   // peor que ninguno, porque escondería servicios sin avisar.
   // ---------------------------------------------------------------------
+  // ---------------------------------------------------------------------
+  // GET /assignments/huella-mes — huella de los viajes de la empresa
+  // transportista certificados en el mes en curso (hora de Santiago),
+  // separada por presentación de ADR-091 (`.specs/frente2-cierre` §3.1). La
+  // muestran el Inicio del transportista y el de Booster Fleet.
+  // ---------------------------------------------------------------------
+  app.get('/huella-mes', async (c) => {
+    const auth = requireCarrierAuth(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const empresaId = auth.activeMembership.empresa.id;
+    const resumen = await withBusinessSpan(
+      { name: 'huella.mes_transportista', attributes: { 'booster.empresa_id': empresaId } },
+      async (span) => {
+        const r = await resumenCertificados({
+          db: opts.db,
+          transportistaEmpresaId: empresaId,
+          mesDe: new Date(),
+        });
+        setResultAttributes(span, { 'booster.huella.certificados': r.certificados });
+        return r;
+      },
+    );
+    huellaMesConsultasCounter.add(1);
+    return c.json({ resumen });
+  });
+
   app.get('/', async (c) => {
     const auth = requireCarrierAuth(c);
     if (!auth.ok) {
@@ -390,6 +482,10 @@ export function createAssignmentsRoutes(opts: {
         acceptedAt: assignments.acceptedAt,
         pickedUpAt: assignments.pickedUpAt,
         deliveredAt: assignments.deliveredAt,
+        deliveryPositionStatus: assignments.deliveryPositionStatus,
+        deliveryDistanceM: assignments.deliveryDistanceM,
+        deliveryReceiverName: assignments.deliveryReceiverName,
+        deliveryEvidenceUrl: assignments.deliveryEvidenceUrl,
         cancelledAt: assignments.cancelledAt,
         cancelledByActor: assignments.cancelledByActor,
         cancellationReason: assignments.cancellationReason,
@@ -417,6 +513,7 @@ export function createAssignmentsRoutes(opts: {
         pickupWindowStart: trips.pickupWindowStart,
         pickupWindowEnd: trips.pickupWindowEnd,
         proposedPriceClp: trips.proposedPriceClp,
+        comisionPctAplicada: trips.comisionPctAplicada,
         // editar-anular-cargas §12-P4: datos libres que ve la transportista.
         consigneeName: trips.consigneeName,
         consigneeWhatsappE164: trips.consigneeWhatsappE164,
@@ -517,7 +614,13 @@ export function createAssignmentsRoutes(opts: {
         cargo_volume_m3: row.cargoVolumeM3,
         pickup_window_start: row.pickupWindowStart?.toISOString() ?? null,
         pickup_window_end: row.pickupWindowEnd?.toISOString() ?? null,
-        proposed_price_clp: row.proposedPriceClp,
+        // ADR-094, frente 3: en una carga con tasa congelada el precio
+        // publicado es el del viaje, que el transportista no ve. Va lo que
+        // él recibe; sin tasa congelada, el precio publicado.
+        proposed_price_clp: precioOfertaTransportista({
+          precioPublicadoClp: row.proposedPriceClp,
+          comisionPctAplicada: row.comisionPctAplicada,
+        }),
         shipper_legal_name: row.shipperLegalName,
         consignee: { name: row.consigneeName, phone_e164: row.consigneeWhatsappE164 },
         notes: row.notes,
@@ -531,6 +634,8 @@ export function createAssignmentsRoutes(opts: {
         accepted_at: row.acceptedAt?.toISOString() ?? null,
         picked_up_at: row.pickedUpAt?.toISOString() ?? null,
         delivered_at: row.deliveredAt?.toISOString() ?? null,
+        // viaje-por-fases §3.5: evidencia de posición de la entrega.
+        evidencia_entrega: evidenciaEntregaPublica(row),
         cancelled_at: row.cancelledAt?.toISOString() ?? null,
         // Quién canceló y por qué: el banner de la transportista (editar-anular-cargas §9).
         cancelled_by_actor: row.cancelledByActor ?? null,
@@ -739,6 +844,23 @@ export function createAssignmentsRoutes(opts: {
       return auth.response;
     }
     const assignmentId = c.req.param('id');
+    // El body es opcional y los clientes anteriores no lo mandan: sin
+    // Content-Type o sin cuerpo se confirma igual (no pasa por zValidator,
+    // que rechaza un PATCH sin cuerpo).
+    let cuerpo: z.infer<typeof confirmarEntregaBodySchema>;
+    try {
+      const texto = await c.req.text();
+      const parsed = confirmarEntregaBodySchema.safeParse(
+        texto.trim() === '' ? undefined : JSON.parse(texto),
+      );
+      if (!parsed.success) {
+        return c.json({ error: 'invalid_body', code: 'invalid_body' }, 400);
+      }
+      cuerpo = parsed.data;
+    } catch (err) {
+      opts.logger.warn({ err, assignmentId }, 'confirmar-entrega: cuerpo que no es JSON');
+      return c.json({ error: 'invalid_body', code: 'invalid_body' }, 400);
+    }
 
     // Resolver tripId desde assignmentId. El servicio toma tripId como
     // identificador canónico — esto es el shim para que el carrier no
@@ -780,6 +902,8 @@ export function createAssignmentsRoutes(opts: {
       },
       config: opts.certConfig ?? {},
       ...(opts.documentClosePolicy ? { documentClosePolicy: opts.documentClosePolicy } : {}),
+      posicionCliente: posicionDelTelefono(cuerpo?.posicion),
+      receptorNombre: cuerpo?.receptor_nombre ?? null,
     });
 
     if (!result.ok && result.code === 'cambio_pendiente') {
@@ -813,6 +937,117 @@ export function createAssignmentsRoutes(opts: {
   });
 
   // ---------------------------------------------------------------------
+  // Mensajes cortos hacia quien conduce (`.specs/mensajes-cortos-conductor`).
+  //
+  // GET  /:id/mensajes-cortos — los últimos del viaje, con su texto. Para el
+  //   conductor asignado o quien gestiona la transportista.
+  // POST /:id/mensajes-cortos/leidos — el teléfono del conductor avisa cuáles
+  //   leyó. Solo el conductor asignado.
+  // ---------------------------------------------------------------------
+  app.get('/:id/mensajes-cortos', async (c) => {
+    const auth = requireCarrierAuth(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const assignmentId = c.req.param('id');
+    // rls-allowlist: el permiso se decide abajo con puedeLeerResultado (conductor asignado o gestor de la empresa dueña).
+    const [row] = await opts.db
+      .select({ driverUserId: conductorDeAsignacion, empresaId: assignments.empresaId })
+      .from(assignments)
+      .where(eq(assignments.id, assignmentId))
+      .limit(1);
+    if (!row) {
+      return c.json({ error: 'assignment_not_found', code: 'assignment_not_found' }, 404);
+    }
+    if (!puedeLeerResultado(row, auth)) {
+      return c.json({ error: 'forbidden', code: 'forbidden' }, 403);
+    }
+    return c.json({ mensajes: await listarMensajesCortos({ db: opts.db, assignmentId }) });
+  });
+
+  app.post(
+    '/:id/mensajes-cortos/leidos',
+    zValidator('json', marcarMensajesLeidosBodySchema),
+    async (c) => {
+      const auth = requireCarrierAuth(c);
+      if (!auth.ok) {
+        return auth.response;
+      }
+      const assignmentId = c.req.param('id');
+      // rls-allowlist: el permiso es por conductor asignado (driverUserId), verificado abajo; no por empresa.
+      const [row] = await opts.db
+        .select({ driverUserId: conductorDeAsignacion })
+        .from(assignments)
+        .where(eq(assignments.id, assignmentId))
+        .limit(1);
+      if (!row) {
+        return c.json({ error: 'assignment_not_found', code: 'assignment_not_found' }, 404);
+      }
+      if (row.driverUserId !== auth.userContext.user.id) {
+        return c.json({ error: 'not_assigned_driver', code: 'not_assigned_driver' }, 403);
+      }
+      await marcarMensajesLeidos({ db: opts.db, assignmentId, ids: c.req.valid('json').ids });
+      return c.json({ ok: true });
+    },
+  );
+
+  // ---------------------------------------------------------------------
+  // POST /:id/llegada — viaje-por-fases §3.3
+  //
+  // ¿Llegó el camión al destino y está detenido? La PWA del conductor lo
+  // consulta en camino para activar «Confirmar entrega». Misma regla y misma
+  // posición que la evidencia que se guarda al confirmar. Es POST porque el
+  // teléfono manda su última posición en el cuerpo (el reporte se espacia y
+  // la pantalla ya conoce el punto siguiente); una coordenada no va en la
+  // URL. Solo el conductor asignado. No escribe nada.
+  // ---------------------------------------------------------------------
+  app.post('/:id/llegada', zValidator('json', llegadaBodySchema), async (c) => {
+    const auth = requireCarrierAuth(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const assignmentId = c.req.param('id');
+    return await withBusinessSpan(
+      { name: 'assignments.llegada', attributes: { 'booster.assignment_id': assignmentId } },
+      async (span) => {
+        // rls-allowlist: el permiso es por conductor asignado (driverUserId), verificado abajo; no por empresa.
+        const rows = await opts.db
+          .select({ tripId: assignments.tripId, driverUserId: conductorDeAsignacion })
+          .from(assignments)
+          .where(eq(assignments.id, assignmentId))
+          .limit(1);
+        const row = rows[0];
+        if (!row) {
+          return c.json({ error: 'assignment_not_found', code: 'assignment_not_found' }, 404);
+        }
+        if (row.driverUserId !== auth.userContext.user.id) {
+          return c.json({ error: 'not_assigned_driver', code: 'not_assigned_driver' }, 403);
+        }
+        const { evidencia, detenido } = await resolverEvidenciaEntrega({
+          db: opts.db,
+          tripId: row.tripId,
+          posicionCliente: posicionDelTelefono(c.req.valid('json').posicion),
+        });
+        // Sin posición o sin destino no hay con qué comprobar la llegada: el
+        // botón queda activo y la entrega saldrá declarada sin evidencia.
+        const comprobable = evidencia.estado === 'en_destino' || evidencia.estado === 'lejos';
+        const puedeConfirmar = !comprobable || (evidencia.estado === 'en_destino' && detenido);
+        setResultAttributes(span, {
+          'booster.llegada.estado': evidencia.estado,
+          'booster.llegada.puede_confirmar': puedeConfirmar,
+        });
+        llegadasConsultadasCounter.add(1, { estado: evidencia.estado });
+        return c.json({
+          estado: evidencia.estado,
+          distancia_m: evidencia.distanciaM,
+          detenido,
+          puede_confirmar: puedeConfirmar,
+        });
+      },
+    );
+  });
+
+  // ---------------------------------------------------------------------
   // POST /:id/incidents — Phase 4 PR-K6
   //
   // El conductor reporta un incidente operacional durante el viaje
@@ -833,6 +1068,137 @@ export function createAssignmentsRoutes(opts: {
   const incidentBodySchema = z.object({
     incident_type: z.enum(INCIDENT_TYPES),
     description: z.string().trim().max(1000).optional(),
+  });
+
+  // ---------------------------------------------------------------------
+  // Foto de la entrega (`.specs/foto-entrega`).
+  //
+  // POST /:id/evidencia-entrega/foto — multipart `file` (JPEG o PNG, hasta
+  //   8 MB). Solo el conductor asignado, con el viaje abierto o hasta 30
+  //   minutos después de entregado. Reemplaza la referencia anterior.
+  // GET  /:id/evidencia-entrega/foto — la imagen, para el conductor asignado
+  //   o quien gestiona la transportista. Pasa por el api: sin URL firmadas.
+  // ---------------------------------------------------------------------
+  app.post('/:id/evidencia-entrega/foto', async (c) => {
+    const auth = requireCarrierAuth(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const assignmentId = c.req.param('id');
+    return await withBusinessSpan(
+      {
+        name: 'assignments.foto_entrega_subir',
+        attributes: { 'booster.assignment_id': assignmentId },
+      },
+      async (span) => {
+        const responder = (
+          status: 400 | 403 | 404 | 409 | 413 | 500 | 503,
+          body: { error: string; code: string; [k: string]: unknown },
+        ) => {
+          setResultAttributes(span, { 'booster.foto_entrega.resultado': body.code });
+          fotosEntregaCounter.add(1, { resultado: body.code });
+          return c.json(body, status);
+        };
+        // rls-allowlist: el permiso es por conductor asignado (driverUserId), verificado abajo; no por empresa.
+        const rows = await opts.db
+          .select({
+            driverUserId: conductorDeAsignacion,
+            status: assignments.status,
+            deliveredAt: assignments.deliveredAt,
+          })
+          .from(assignments)
+          .where(eq(assignments.id, assignmentId))
+          .limit(1);
+        const row = rows[0];
+        if (!row) {
+          return responder(404, { error: 'assignment_not_found', code: 'assignment_not_found' });
+        }
+        if (row.driverUserId !== auth.userContext.user.id) {
+          return responder(403, { error: 'not_assigned_driver', code: 'not_assigned_driver' });
+        }
+        if (!ventanaFotoEntregaAbierta(row.status, row.deliveredAt, new Date())) {
+          return responder(409, { error: 'entrega_cerrada', code: 'entrega_cerrada' });
+        }
+        if (!opts.deliveryEvidenceBucket) {
+          opts.logger.error({ assignmentId }, 'DELIVERY_EVIDENCE_BUCKET ausente: foto no guardada');
+          return responder(503, { error: 'storage_unavailable', code: 'storage_unavailable' });
+        }
+        const formData = await c.req.formData().catch(() => null);
+        const file = formData?.get('file');
+        if (!(file instanceof File)) {
+          return responder(400, { error: 'file_missing', code: 'file_missing' });
+        }
+        if (file.size > MAX_FOTO_ENTREGA_BYTES) {
+          return responder(413, {
+            error: 'file_too_large',
+            code: 'file_too_large',
+            max_bytes: MAX_FOTO_ENTREGA_BYTES,
+          });
+        }
+        const validado = await validarArchivoSubido(file);
+        if (!validado.ok) {
+          return responder(validado.status, validado.body);
+        }
+        if (validado.mime === 'application/pdf') {
+          return responder(400, { error: 'mime_not_allowed', code: 'mime_not_allowed' });
+        }
+        let uri: string;
+        try {
+          uri = await guardarFotoEntrega({
+            bucket: opts.deliveryEvidenceBucket,
+            assignmentId,
+            buffer: validado.buffer,
+            mime: validado.mime,
+          });
+        } catch (err) {
+          opts.logger.error({ err, assignmentId }, 'no se pudo guardar la foto de la entrega');
+          return responder(500, { error: 'upload_failed', code: 'upload_failed' });
+        }
+        await opts.db
+          .update(assignments)
+          .set({ deliveryEvidenceUrl: uri })
+          .where(
+            and(
+              eq(assignments.id, assignmentId),
+              eq(assignments.empresaId, auth.activeMembership.empresa.id),
+            ),
+          );
+        setResultAttributes(span, {
+          'booster.foto_entrega.resultado': 'guardada',
+          'booster.foto_entrega.bytes': validado.size,
+        });
+        fotosEntregaCounter.add(1, { resultado: 'guardada' });
+        return c.json({ ok: true });
+      },
+    );
+  });
+
+  app.get('/:id/evidencia-entrega/foto', async (c) => {
+    const auth = requireCarrierAuth(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const row = await cargarResultado(c.req.param('id'));
+    if (!row) {
+      return c.json({ error: 'assignment_not_found', code: 'assignment_not_found' }, 404);
+    }
+    if (!puedeLeerResultado(row, auth)) {
+      return c.json({ error: 'forbidden', code: 'forbidden' }, 403);
+    }
+    const foto =
+      opts.deliveryEvidenceBucket && row.deliveryEvidenceUrl
+        ? await leerFotoEntrega({
+            bucket: opts.deliveryEvidenceBucket,
+            uri: row.deliveryEvidenceUrl,
+          })
+        : null;
+    if (!foto) {
+      return c.json({ error: 'foto_not_found', code: 'foto_not_found' }, 404);
+    }
+    return c.body(new Uint8Array(foto.buffer), 200, {
+      'Content-Type': foto.mime,
+      'Cache-Control': 'private, no-store',
+    });
   });
 
   // ---------------------------------------------------------------------
@@ -881,9 +1247,17 @@ export function createAssignmentsRoutes(opts: {
         empresaId: assignments.empresaId,
         pickedUpAt: assignments.pickedUpAt,
         deliveredAt: assignments.deliveredAt,
+        deliveryPositionStatus: assignments.deliveryPositionStatus,
+        deliveryDistanceM: assignments.deliveryDistanceM,
+        deliveryReceiverName: assignments.deliveryReceiverName,
+        deliveryEvidenceUrl: assignments.deliveryEvidenceUrl,
         tripId: trips.id,
         trackingCode: trips.trackingCode,
+        cargoWeightKg: trips.cargoWeightKg,
         generadorEmpresaId: trips.generadorCargaEmpresaId,
+        origenAlta: trips.origenAlta,
+        clienteExternoNombre: trips.clienteExternoNombre,
+        clienteExternoCorreo: trips.clienteExternoCorreo,
         metricsTripId: tripMetrics.tripId,
         distanceKmEstimated: tripMetrics.distanceKmEstimated,
         distanceKmActual: tripMetrics.distanceKmActual,
@@ -990,12 +1364,134 @@ export function createAssignmentsRoutes(opts: {
         status: row.assignmentStatus,
         picked_up_at: toIso(row.pickedUpAt),
         delivered_at: toIso(row.deliveredAt),
+        evidencia_entrega: evidenciaEntregaPublica(row),
       },
       trip: { id: row.tripId, tracking_code: row.trackingCode },
-      metrics: row.metricsTripId ? serializeTripMetrics(row) : null,
+      metrics: row.metricsTripId
+        ? serializeTripMetrics(row, { pesoDeclaradoKg: row.cargoWeightKg })
+        : null,
       cobertura,
       certificate: certificado,
+      viaje_propio: await viajePropioDe(row),
     });
+  });
+
+  /**
+   * Viaje propio (`.specs/frente2-cierre` §3.3): a quién es y la huella del mes
+   * para ese cliente, por presentación. Null en un servicio del marketplace.
+   */
+  async function viajePropioDe(row: {
+    origenAlta: string;
+    empresaId: string;
+    generadorEmpresaId: string | null;
+    clienteExternoNombre: string | null;
+    clienteExternoCorreo: string | null;
+  }) {
+    if (row.origenAlta !== 'propio_transportista') {
+      return null;
+    }
+    let clienteNombre = row.clienteExternoNombre;
+    if (!clienteNombre && row.generadorEmpresaId) {
+      const [gen] = await opts.db
+        .select({ legalName: empresasTable.legalName })
+        .from(empresasTable)
+        .where(eq(empresasTable.id, row.generadorEmpresaId))
+        .limit(1);
+      clienteNombre = gen?.legalName ?? null;
+    }
+    const totalMes = await resumenCertificados({
+      db: opts.db,
+      transportistaEmpresaId: row.empresaId,
+      mesDe: new Date(),
+      ...(row.generadorEmpresaId
+        ? { empresaId: row.generadorEmpresaId }
+        : { clienteExternoNombre: row.clienteExternoNombre ?? undefined }),
+    });
+    return {
+      cliente_nombre: clienteNombre,
+      cliente_correo: row.generadorEmpresaId ? null : row.clienteExternoCorreo,
+      total_mes_cliente: {
+        certificados: totalMes.certificados,
+        por_presentacion: totalMes.por_presentacion,
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------------
+  // POST /assignments/:id/certificate/enviar-cliente — el gestor de la
+  // transportista envía por correo el certificado de un viaje propio a su
+  // cliente externo (`.specs/frente2-cierre` D2). El correo lleva un enlace
+  // firmado al PDF (7 días, el máximo de GCS) y el de verificación pública:
+  // el proveedor no admite adjuntos.
+  // ---------------------------------------------------------------------
+  app.post('/:id/certificate/enviar-cliente', async (c) => {
+    const auth = requireCarrierAuth(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    if (!opts.certConfig?.certificatesBucket || !opts.emailSender) {
+      return c.json({ error: 'envio_no_disponible', code: 'envio_no_disponible' }, 503);
+    }
+    const row = await cargarResultado(c.req.param('id'));
+    if (!row) {
+      return c.json({ error: 'assignment_not_found', code: 'assignment_not_found' }, 404);
+    }
+    const ctxEnvio = ctxDeUserContext(auth.userContext);
+    if (row.empresaId !== auth.activeMembership.empresa.id || !ctxEnvio || !esGestor(ctxEnvio)) {
+      return c.json({ error: 'forbidden', code: 'forbidden' }, 403);
+    }
+    if (row.origenAlta !== 'propio_transportista' || row.generadorEmpresaId) {
+      return c.json({ error: 'no_es_cliente_externo', code: 'no_es_cliente_externo' }, 409);
+    }
+    if (!row.clienteExternoCorreo) {
+      return c.json({ error: 'sin_correo_cliente', code: 'sin_correo_cliente' }, 409);
+    }
+    if (!row.certificateIssuedAt || !row.certificatePdfUrl) {
+      return c.json({ error: 'certificate_not_issued', code: 'certificate_not_issued' }, 404);
+    }
+    const bucket = opts.certConfig.certificatesBucket;
+    const sender = opts.emailSender;
+    const correo = row.clienteExternoCorreo;
+    const verifyBase = opts.certConfig.verifyBaseUrl ?? 'https://api.boosterchile.com';
+    const resultado = await withBusinessSpan(
+      { name: 'certificado.enviar_cliente', attributes: { 'booster.trip_id': row.tripId } },
+      async (span) => {
+        const enlacePdf = await generarSignedUrlPdf({
+          bucket,
+          empresaId: row.empresaId,
+          trackingCode: row.trackingCode,
+          version: versionDePdf(row.certificatePdfUrl ?? ''),
+          ttlSeconds: ENLACE_CLIENTE_SEGUNDOS,
+        });
+        const verifyUrl = `${verifyBase}/certificates/${row.trackingCode}/verify`;
+        const nombre = row.clienteExternoNombre ?? 'cliente';
+        const envio = await sender.send({
+          to: correo,
+          subject: `Certificado de huella de carbono del viaje ${row.trackingCode}`,
+          text: [
+            `Hola, ${nombre}:`,
+            '',
+            `Te enviamos el certificado de huella de carbono del viaje ${row.trackingCode}.`,
+            '',
+            `Descárgalo aquí (el enlace vence en 7 días): ${enlacePdf}`,
+            `Verifica su firma aquí: ${verifyUrl}`,
+            '',
+            'Booster',
+          ].join('\n'),
+        });
+        setResultAttributes(span, { 'booster.certificado.enviado': envio.enviado });
+        return envio;
+      },
+    );
+    certificadoEnviadoClienteCounter.add(1, { enviado: String(resultado.enviado) });
+    if (!resultado.enviado) {
+      opts.logger.error(
+        { tripId: row.tripId, motivo: resultado.motivo },
+        'certificado no enviado al cliente externo',
+      );
+      return c.json({ error: 'envio_fallido', code: 'envio_fallido' }, 502);
+    }
+    return c.json({ enviado: true, correo });
   });
 
   app.get('/:id/certificate/download', async (c) => {
@@ -1013,9 +1509,15 @@ export function createAssignmentsRoutes(opts: {
     if (!puedeLeerResultado(row, auth)) {
       return c.json({ error: 'forbidden', code: 'forbidden' }, 403);
     }
-    // Sin generador no hay certificado (emitirCertificadoViaje lo salta con
-    // `no_shipper`) y tampoco ruta de objeto donde buscarlo.
-    if (!row.certificateIssuedAt || !row.certificatePdfUrl || !row.generadorEmpresaId) {
+    // Sin titular no hay certificado (emitirCertificadoViaje lo salta con
+    // `no_shipper`) ni ruta de objeto donde buscarlo. La titular es el
+    // generador o, en un viaje propio con cliente externo, la transportista
+    // (`.specs/frente2-cierre` D2).
+    const titularId = titularCertificado(
+      { generadorCargaEmpresaId: row.generadorEmpresaId, origenAlta: row.origenAlta },
+      row.empresaId,
+    );
+    if (!row.certificateIssuedAt || !row.certificatePdfUrl || !titularId) {
       return c.json(
         {
           error: 'certificate_not_issued',
@@ -1025,11 +1527,10 @@ export function createAssignmentsRoutes(opts: {
         404,
       );
     }
-    // Misma ruta de objeto que la descarga del generador: el PDF vive bajo
-    // la empresa generadora, no bajo la transportista.
+    // Misma ruta de objeto que la emisión: el PDF vive bajo la titular.
     const downloadUrl = await generarSignedUrlPdf({
       bucket: opts.certConfig.certificatesBucket,
-      empresaId: row.generadorEmpresaId,
+      empresaId: titularId,
       trackingCode: row.trackingCode,
       // La versión vigente: la URI guardada es la de su PDF (reemision-certificado).
       version: versionDePdf(row.certificatePdfUrl),

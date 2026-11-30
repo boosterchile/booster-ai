@@ -1,6 +1,7 @@
-import { Card, CardBody, CardHeader } from '@booster-ai/ui-components';
+import { Badge, Card, CardBody, CardHeader } from '@booster-ai/ui-components';
+import { Link } from '@tanstack/react-router';
 import { Leaf } from 'lucide-react';
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Layout } from '../components/Layout.js';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
 import type { MeResponse } from '../hooks/use-me.js';
@@ -13,8 +14,6 @@ interface EmpresaHuella {
   id: string;
   legal_name: string;
   carbon_measurement_enabled: boolean;
-  umbral_robo_golpe_l: number | null;
-  umbral_robo_hormiga_l: number | null;
 }
 
 /**
@@ -54,9 +53,9 @@ function EmpresaPage({ me }: { me: MeOnboarded }) {
     try {
       const res = await api.get<EmpresaHuella>('/me/empresa');
       setHuella({
-        ...res,
-        umbral_robo_golpe_l: res.umbral_robo_golpe_l ?? null,
-        umbral_robo_hormiga_l: res.umbral_robo_hormiga_l ?? null,
+        id: res.id,
+        legal_name: res.legal_name,
+        carbon_measurement_enabled: res.carbon_measurement_enabled,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -118,28 +117,15 @@ function EmpresaPage({ me }: { me: MeOnboarded }) {
           </div>
         </div>
 
+        {empresa ? <ServiciosContratados empresa={empresa} /> : null}
+
         {!canManage && (
           <p className="mt-8 rounded-md border border-neutral-200 bg-white p-4 text-neutral-700 text-sm">
             Solo el dueño o un administrador puede cambiar esta opción.
           </p>
         )}
 
-        {canManage && empresa?.is_transportista && !loading && huella ? (
-          <UmbralesCombustible
-            golpeL={huella.umbral_robo_golpe_l}
-            hormigaL={huella.umbral_robo_hormiga_l}
-            onGuardado={(golpe, hormiga) =>
-              setHuella((prev) =>
-                prev
-                  ? { ...prev, umbral_robo_golpe_l: golpe, umbral_robo_hormiga_l: hormiga }
-                  : prev,
-              )
-            }
-          />
-        ) : null}
-        {canManage && empresa?.is_transportista && (loading || !huella) ? (
-          <p className="mt-8 text-neutral-500 text-sm">Cargando umbrales…</p>
-        ) : null}
+        {canManage && empresa?.is_transportista ? <DesviacionesCombustible /> : null}
 
         {canManage && (
           <Card className="mt-8">
@@ -197,141 +183,105 @@ function EmpresaPage({ me }: { me: MeOnboarded }) {
   );
 }
 
-function UmbralesCombustible({
-  golpeL,
-  hormigaL,
-  onGuardado,
-}: {
-  golpeL: number | null;
-  hormigaL: number | null;
-  onGuardado: (golpe: number | null, hormiga: number | null) => void;
-}) {
-  const [golpe, setGolpe] = useState(golpeL == null ? '' : String(golpeL));
-  const [hormiga, setHormiga] = useState(hormigaL == null ? '' : String(hormigaL));
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
-
-  useEffect(() => {
-    setGolpe(golpeL == null ? '' : String(golpeL));
-    setHormiga(hormigaL == null ? '' : String(hormigaL));
-  }, [golpeL, hormigaL]);
-
-  async function guardar(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (saving) {
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    setSuccess(null);
-    const golpeNum = golpe === '' ? null : Number(golpe);
-    const hormigaNum = hormiga === '' ? null : Number(hormiga);
-    try {
-      const res = await api.patch<{
-        umbral_robo_golpe_l: number | null;
-        umbral_robo_hormiga_l: number | null;
-      }>('/me/empresa/umbrales-combustible', {
-        umbral_robo_golpe_l: golpeNum,
-        umbral_robo_hormiga_l: hormigaNum,
-      });
-      onGuardado(res.umbral_robo_golpe_l, res.umbral_robo_hormiga_l);
-      setSuccess('Listo. Guardamos los umbrales para toda la flota.');
-    } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? 'No se pudieron guardar los umbrales. Prueba de nuevo.'
-          : err instanceof Error
-            ? err.message
-            : String(err);
-      setError(msg);
-    } finally {
-      setSaving(false);
-    }
-  }
-
+/**
+ * Cómo detecta Booster las desviaciones de combustible
+ * (`.specs/desviacion-combustible-confiable`, plan 3b). Reemplaza al formulario
+ * de umbrales de golpe y hormiga: esa regla ya no avisa, así que no hay nada
+ * que configurar. Lo que sí mejora la detección es registrar las cargas.
+ */
+function DesviacionesCombustible() {
   return (
-    <Card className="mt-8">
-      <CardHeader>Avisos de combustible</CardHeader>
-      <CardBody>
-        <form onSubmit={(event) => void guardar(event)}>
-          <fieldset className="flex flex-col gap-4" disabled={saving}>
-            <legend className="font-medium text-neutral-900 text-sm">Umbrales de la empresa</legend>
-            <div>
-              <label htmlFor="umbral-golpe" className="font-medium text-neutral-900 text-sm">
-                Umbral de golpe único
-              </label>
-              <p id="umbral-golpe-help" className="mt-1 text-neutral-600 text-sm">
-                Si el combustible baja de una, con el vehículo quieto, marcamos «desviación de
-                combustible». Menos de 5 L no se ofrece: el sensor hace ruido. Si no eliges nada,
-                usamos 8 L (o el 2 % del estanque, si lo conocemos).
-              </p>
-              <select
-                id="umbral-golpe"
-                name="umbral_robo_golpe_l"
-                className="mt-2 block rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
-                value={golpe}
-                aria-describedby="umbral-golpe-help"
-                onChange={(event) => setGolpe(event.target.value)}
-              >
-                <option value="">Predeterminado (8 L)</option>
-                {rango(5, 20).map((litros) => (
-                  <option key={litros} value={String(litros)}>
-                    {litros} L
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="umbral-hormiga" className="font-medium text-neutral-900 text-sm">
-                Umbral de desviación gradual
-              </label>
-              <p id="umbral-hormiga-help" className="mt-1 text-neutral-600 text-sm">
-                Varias bajas chicas, separadas, suman este umbral y marcamos «desviación gradual».
-                Es otro aviso, distinto del golpe. Si no eliges nada, usamos 10 L.
-              </p>
-              <select
-                id="umbral-hormiga"
-                name="umbral_robo_hormiga_l"
-                className="mt-2 block rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
-                value={hormiga}
-                aria-describedby="umbral-hormiga-help"
-                onChange={(event) => setHormiga(event.target.value)}
-              >
-                <option value="">Predeterminado (10 L)</option>
-                {rango(8, 30).map((litros) => (
-                  <option key={litros} value={String(litros)}>
-                    {litros} L
-                  </option>
-                ))}
-              </select>
-            </div>
-            <button
-              type="submit"
-              className="inline-flex w-fit rounded-md bg-neutral-900 px-3 py-2 text-sm text-white disabled:opacity-40"
-              disabled={saving}
-            >
-              Guardar umbrales
-            </button>
-          </fieldset>
-          {error ? (
-            <p role="alert" className="mt-4 text-danger-700 text-sm">
-              {error}
-            </p>
-          ) : null}
-          {success ? (
-            <output className="mt-4 block text-sm text-success-700">{success}</output>
-          ) : null}
-        </form>
-      </CardBody>
-    </Card>
+    <section aria-labelledby="desviaciones-combustible" className="mt-8">
+      <Card>
+        <CardHeader>
+          <span id="desviaciones-combustible">Desviaciones de combustible</span>
+        </CardHeader>
+        <CardBody>
+          <p className="text-neutral-700 text-sm">
+            Booster Fleet muestra una desviación solo cuando el balance lo confirma: el estanque
+            bajó más de lo que quemó el motor. Las bajas que el motor explica, o que son ruido del
+            sensor, no aparecen. No hay umbrales que configurar.
+          </p>
+          <p className="mt-3 text-neutral-700 text-sm">
+            Registra las cargas de combustible de cada camión, con sus litros y su fecha. Con eso
+            Booster compara lo cargado con lo que quemó el motor en el mes, y así se ven las
+            pérdidas chicas que el sensor de nivel no alcanza a ver.
+          </p>
+          <Link
+            to="/app/vehiculos"
+            className="mt-3 inline-block font-medium text-primary-700 text-sm underline"
+          >
+            Ir a los vehículos
+          </Link>
+        </CardBody>
+      </Card>
+    </section>
   );
 }
 
-function rango(desde: number, hasta: number): number[] {
-  const valores: number[] = [];
-  for (let litros = desde; litros <= hasta; litros++) {
-    valores.push(litros);
+type EmpresaActiva = NonNullable<NonNullable<MeOnboarded['active_membership']>['empresa']>;
+
+/**
+ * Qué servicios de Booster tiene la empresa (`.specs/frente5-dos-servicios`
+ * §3). Lo no contratado aparece aquí como invitación; el menú no lo muestra.
+ */
+function ServiciosContratados({ empresa }: { empresa: EmpresaActiva }) {
+  const servicios: { nombre: string; descripcion: string; contratado: boolean }[] = [];
+  if (empresa.is_transportista) {
+    servicios.push({
+      nombre: 'Booster Fleet',
+      descripcion: 'Gestión de flota: combustible, documentos, mantenciones y viajes propios.',
+      contratado: true,
+    });
   }
-  return valores;
+  const tieneSpot = empresa.is_generador_carga || empresa.recibe_ofertas_carga !== false;
+  servicios.push({
+    nombre: 'Booster Spot',
+    descripcion: empresa.is_transportista
+      ? 'Ofertas de carga para tu flota: un retorno con carga transporta más y evita kilómetros vacíos.'
+      : 'Publica tus cargas y recibe transportistas con la huella de cada viaje.',
+    contratado: tieneSpot,
+  });
+
+  return (
+    <section aria-labelledby="servicios-contratados" className="mt-8">
+      <Card>
+        <CardHeader>
+          <span id="servicios-contratados">Servicios contratados</span>
+        </CardHeader>
+        <CardBody>
+          <ul className="flex flex-col divide-y divide-neutral-100">
+            {servicios.map((s) => (
+              <li
+                key={s.nombre}
+                data-testid={`servicio-${s.nombre === 'Booster Fleet' ? 'fleet' : 'spot'}`}
+                data-contratado={s.contratado}
+                className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between"
+              >
+                <div className="max-w-xl">
+                  <p className="font-medium text-neutral-900 text-sm">{s.nombre}</p>
+                  <p className="mt-1 text-neutral-600 text-sm">{s.descripcion}</p>
+                  {!s.contratado && (
+                    <p className="mt-1 text-neutral-700 text-sm">
+                      Tu empresa no lo tiene contratado.{' '}
+                      <a
+                        href="mailto:ventas@boosterchile.com"
+                        className="font-medium text-primary-700 underline"
+                      >
+                        Escríbenos para sumarlo
+                      </a>
+                      .
+                    </p>
+                  )}
+                </div>
+                <Badge variant={s.contratado ? 'success' : 'neutral'}>
+                  {s.contratado ? 'Contratado' : 'No contratado'}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        </CardBody>
+      </Card>
+    </section>
+  );
 }

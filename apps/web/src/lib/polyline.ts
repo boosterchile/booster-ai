@@ -118,3 +118,31 @@ export function boundsOf(points: LatLng[]): {
   }
   return { north, south, east, west };
 }
+
+/**
+ * La ruta desde donde está el camión (`.specs/mapa-unico-viaje` §3): corta en
+ * el vértice más cercano a `posicion` y la antepone. Sin posición o sin puntos
+ * devuelve la ruta tal cual. No recalcula la ruta: recorta la ya calculada.
+ *
+ * La cercanía se mide en grados con la longitud corregida por la latitud; a
+ * escala de una ruta basta para elegir el vértice y evita trigonometría por
+ * punto.
+ */
+export function rutaDesdePosicion(points: LatLng[], posicion: LatLng | null): LatLng[] {
+  if (!posicion || points.length === 0) {
+    return points;
+  }
+  const escalaLng = Math.cos((posicion.lat * Math.PI) / 180);
+  let indice = 0;
+  let menor = Number.POSITIVE_INFINITY;
+  points.forEach((p, i) => {
+    const dLat = p.lat - posicion.lat;
+    const dLng = (p.lng - posicion.lng) * escalaLng;
+    const d = dLat * dLat + dLng * dLng;
+    if (d < menor) {
+      menor = d;
+      indice = i;
+    }
+  });
+  return [posicion, ...points.slice(indice)];
+}

@@ -88,4 +88,10 @@ export * from './domain/personal-booster.js';
 // ADR-093 — invitación correo + UI creación (Booster / Stakeholder).
 export * from './domain/invitar-correo-cuenta.js';
 export * from './domain/viaje-propio.js';
+export * from './domain/anticipo-huella.js';
 export * from './domain/booster-fleet.js';
+// «Pedir a Booster» (.specs/frente2-cierre §3.4).
+export * from './domain/solicitud-booster.js';
+export * from './domain/carga-combustible.js';
+export * from './domain/mensajes-cortos.js';
+export * from './domain/analisis-combustible.js';

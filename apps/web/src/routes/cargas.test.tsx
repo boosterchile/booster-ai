@@ -335,6 +335,95 @@ describe('CargasDetalleRoute', () => {
     await waitFor(() => expect(screen.getAllByText(/BST-999/).length).toBeGreaterThan(0));
   });
 
+  // viaje-por-fases §3.4: el bloque superior cambia con la fase.
+  it.each([
+    ['asignado', 'proximo', 'Tu carga tiene transportista. La retiran en Coquimbo.'],
+    ['en_proceso', 'en_camino', 'Tu carga va en camino a La Serena.'],
+    ['entregado', 'entregado', 'Tu carga llegó a La Serena el 24 nov a las 16:48.'],
+  ])('carga %s → bloque de fase «%s»', async (status, fase, titulo) => {
+    vi.spyOn(api, 'get').mockResolvedValueOnce({
+      trip_request: {
+        id: 'trip-1',
+        tracking_code: 'BST-999',
+        status,
+        origin_address_raw: 'Miraflores 475, Coquimbo',
+        origin_region_code: 'IV',
+        destination_address_raw: 'Av. Balmaceda 1111, La Serena',
+        destination_region_code: 'IV',
+        cargo_type: 'carga_seca',
+        cargo_weight_kg: 5000,
+        cargo_volume_m3: null,
+        pickup_window_start: null,
+        pickup_window_end: null,
+        created_at: '2026-05-10T10:00:00Z',
+      },
+      events: [],
+      assignment: {
+        id: 'a-1',
+        status: 'asignado',
+        agreed_price_clp: 100000,
+        accepted_at: '2026-11-24T17:00:00.000Z',
+        picked_up_at: '2026-11-24T18:12:00.000Z',
+        delivered_at: status === 'entregado' ? '2026-11-24T19:48:00.000Z' : null,
+        evidencia_entrega:
+          status === 'entregado'
+            ? {
+                estado: 'lejos',
+                distancia_m: 12400,
+                con_evidencia_posicion: false,
+                receptor_nombre: null,
+              }
+            : null,
+        cancelled_at: null,
+        empresa_id: 'e-1',
+        empresa_legal_name: 'Transportes del Norte',
+        vehicle_id: null,
+        vehicle_plate: null,
+        vehicle_type: null,
+        driver_user_id: null,
+        driver_name: null,
+        public_tracking_token: null,
+        ubicacion_actual: null,
+      },
+      metrics: null,
+    });
+    providedContext = { kind: 'onboarded', me: makeMe(true) };
+    wrap(<CargasDetalleRoute />);
+    const bloque = await screen.findByTestId('bloque-fase');
+    expect(bloque).toHaveAttribute('data-fase', fase);
+    expect(bloque).toHaveTextContent(titulo);
+    if (status === 'entregado') {
+      expect(bloque).toHaveTextContent('Entrega sin evidencia de posición.');
+    }
+  });
+
+  it('una carga sin asignar no tiene bloque de fase', async () => {
+    vi.spyOn(api, 'get').mockResolvedValueOnce({
+      trip_request: {
+        id: 'trip-1',
+        tracking_code: 'BST-999',
+        status: 'esperando_match',
+        origin_address_raw: 'A',
+        origin_region_code: 'XIII',
+        destination_address_raw: 'B',
+        destination_region_code: 'V',
+        cargo_type: 'carga_seca',
+        cargo_weight_kg: 5000,
+        cargo_volume_m3: null,
+        pickup_window_start: null,
+        pickup_window_end: null,
+        created_at: '2026-05-10T10:00:00Z',
+      },
+      events: [],
+      assignment: null,
+      metrics: null,
+    });
+    providedContext = { kind: 'onboarded', me: makeMe(true) };
+    wrap(<CargasDetalleRoute />);
+    await waitFor(() => expect(screen.getAllByText(/BST-999/).length).toBeGreaterThan(0));
+    expect(screen.queryByTestId('bloque-fase')).not.toBeInTheDocument();
+  });
+
   // editar-anular-cargas §9: «Contacto y notas» en el detalle.
   it.each([
     [true, true],

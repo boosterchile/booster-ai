@@ -1,6 +1,8 @@
+import { PressableArea } from '@booster-ai/ui-components';
 import { ChevronDown, ChevronUp, Leaf, Loader2 } from 'lucide-react';
 import { useState } from 'react';
 import { useAssignmentEcoRoute } from '../../hooks/use-assignment-eco-route.js';
+import type { LatLng } from '../../lib/polyline.js';
 import { EcoRouteMapPreview } from '../offers/EcoRouteMapPreview.js';
 
 /**
@@ -28,9 +30,14 @@ import { EcoRouteMapPreview } from '../offers/EcoRouteMapPreview.js';
 
 export interface AssignmentEcoRouteCardProps {
   assignmentId: string;
+  /** mapa-unico-viaje: posición real del camión; la ruta se dibuja desde ahí. */
+  posicion?: LatLng | null;
 }
 
-export function AssignmentEcoRouteCard({ assignmentId }: AssignmentEcoRouteCardProps) {
+export function AssignmentEcoRouteCard({
+  assignmentId,
+  posicion = null,
+}: AssignmentEcoRouteCardProps) {
   const [expanded, setExpanded] = useState(false);
   const query = useAssignmentEcoRoute(assignmentId, { enabled: expanded });
 
@@ -40,8 +47,7 @@ export function AssignmentEcoRouteCard({ assignmentId }: AssignmentEcoRouteCardP
       className="border-success-700/15 border-b bg-success-50/30 px-4 py-3"
       data-testid="assignment-eco-route-card"
     >
-      <button
-        type="button"
+      <PressableArea
         onClick={() => setExpanded((v) => !v)}
         className="flex w-full items-center justify-between gap-2 text-left"
         aria-expanded={expanded}
@@ -56,18 +62,24 @@ export function AssignmentEcoRouteCard({ assignmentId }: AssignmentEcoRouteCardP
         ) : (
           <ChevronDown className="h-4 w-4 text-success-700" aria-hidden />
         )}
-      </button>
+      </PressableArea>
 
       {expanded && (
         <div className="mt-3" data-testid="assignment-eco-route-body">
-          <EcoRouteBody query={query} />
+          <EcoRouteBody query={query} posicion={posicion} />
         </div>
       )}
     </section>
   );
 }
 
-function EcoRouteBody({ query }: { query: ReturnType<typeof useAssignmentEcoRoute> }) {
+function EcoRouteBody({
+  query,
+  posicion,
+}: {
+  query: ReturnType<typeof useAssignmentEcoRoute>;
+  posicion: LatLng | null;
+}) {
   if (query.isLoading) {
     return (
       <div className="flex items-center gap-2 text-success-700 text-xs">
@@ -93,7 +105,7 @@ function EcoRouteBody({ query }: { query: ReturnType<typeof useAssignmentEcoRout
   }
   return (
     <div className="space-y-2">
-      <EcoRouteMapPreview polylineEncoded={d.polyline_encoded} height={220} />
+      <EcoRouteMapPreview polylineEncoded={d.polyline_encoded} height={220} posicion={posicion} />
       <p className="text-[11px] text-neutral-600">
         Esta es la ruta sobre la que calculamos el preview de huella de carbono que viste antes de
         aceptar. Si te desvías, el cálculo final se hace con los datos reales de tu vehículo al

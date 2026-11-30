@@ -29,6 +29,7 @@ import { createUserContextMiddleware } from './middleware/user-context.js';
 import { crearGuardiaVisibilidadTransportista } from './middleware/visibilidad-transportista.js';
 import { createAdminBackfillDistanciaRoutes } from './routes/admin-backfill-distancia.js';
 import { createAdminCobraHoyRoutes } from './routes/admin-cobra-hoy.js';
+import { createAdminCombustibleRoutes } from './routes/admin-combustible.js';
 import { createAdminConfiguracionComercialRoutes } from './routes/admin-configuracion-comercial.js';
 import { createAdminDispositivosPlataformaRoutes } from './routes/admin-dispositivos-plataforma.js';
 import { createAdminDispositivosRoutes } from './routes/admin-dispositivos.js';
@@ -42,6 +43,7 @@ import { createAdminObservabilityRoutes } from './routes/admin-observability.js'
 import { createAdminObservatorioRoutes } from './routes/admin-observatorio.js';
 import { createAdminPersonalBoosterRoutes } from './routes/admin-personal-booster.js';
 import { createAdminSignupRequestsRoutes } from './routes/admin-signup-requests.js';
+import { createAdminSolicitudesBoosterRoutes } from './routes/admin-solicitudes-booster.js';
 import { createAdminStakeholderOrgsRoutes } from './routes/admin-stakeholder-orgs.js';
 import { createAssignmentsRoutes } from './routes/assignments.js';
 import { createAuthActivarRoutes } from './routes/auth-activar.js';
@@ -93,6 +95,7 @@ import { createTripRequestsRoutes } from './routes/trip-requests.js';
 import { createVehiculosRoutes } from './routes/vehiculos.js';
 import { createViajesPropiosRoutes } from './routes/viajes-propios.js';
 import { createMePushSubscriptionRoutes, createWebpushPublicRoutes } from './routes/webpush.js';
+import { bucketEvidenciaEfectivo } from './services/almacen-evidencia-entrega.js';
 import {
   cargarCandidatosBackfill,
   contarCandidatosBackfill,
@@ -590,6 +593,11 @@ export function createServer(opts: CreateServerOptions): Hono {
         logger,
         certConfig,
         documentClosePolicy,
+        // `.specs/foto-entrega`: el generador ve la foto de la entrega.
+        deliveryEvidenceBucket: bucketEvidenciaEfectivo(
+          config.NODE_ENV,
+          config.DELIVERY_EVIDENCE_BUCKET,
+        ),
         ...(opts.notify ? { notify: opts.notify } : {}),
         // Enlace de seguimiento vigente al destinatario cuando cambia su contacto.
         ...(opts.notifyTrackingLink ? { notifyTrackingLink: opts.notifyTrackingLink } : {}),
@@ -752,6 +760,7 @@ export function createServer(opts: CreateServerOptions): Hono {
                 observatorio: {
                   datasetId: observatorio.datasetId,
                   cargador: observatorio.cargador,
+                  conPresentacion: config.OBSERVATORIO_PRESENTACION_ACTIVADA,
                 },
               }
             : {}),
@@ -783,6 +792,13 @@ export function createServer(opts: CreateServerOptions): Hono {
       db: opts.db,
       logger,
       certConfig,
+      // `.specs/foto-entrega`: foto de la entrega del conductor.
+      deliveryEvidenceBucket: bucketEvidenciaEfectivo(
+        config.NODE_ENV,
+        config.DELIVERY_EVIDENCE_BUCKET,
+      ),
+      // `.specs/frente2-cierre` D2: «Enviar al cliente» del certificado de un viaje propio.
+      emailSender,
       // Cierre flexible documental (ADR-070, F4-4a) en el POD del carrier.
       documentClosePolicy,
       // ADR-038: Routes API via ADC. GOOGLE_CLOUD_PROJECT va como
@@ -881,6 +897,44 @@ export function createServer(opts: CreateServerOptions): Hono {
     app.route(
       '/admin/plataforma/indicadores',
       createAdminIndicadoresRoutes({ db: opts.db, logger }),
+    );
+
+    // Platform-admin: solicitudes «Pedir a Booster» abiertas y resolverlas
+    // (`.specs/frente2-cierre` §3.4). Mismo chain que la flota.
+    app.use('/admin/plataforma/solicitudes', firebaseAuthMiddleware);
+    app.use('/admin/plataforma/solicitudes/*', firebaseAuthMiddleware);
+    app.use(
+      '/admin/plataforma/solicitudes',
+      userContextMiddleware,
+      impersonationWriteGuardMiddleware,
+    );
+    app.use(
+      '/admin/plataforma/solicitudes/*',
+      userContextMiddleware,
+      impersonationWriteGuardMiddleware,
+    );
+    app.route(
+      '/admin/plataforma/solicitudes',
+      createAdminSolicitudesBoosterRoutes({ db: opts.db, logger }),
+    );
+
+    // Platform-admin: revisión del análisis de combustible por camión
+    // (`.specs/desviacion-combustible-confiable`, plan 3a). Mismo chain.
+    app.use('/admin/plataforma/combustible', firebaseAuthMiddleware);
+    app.use('/admin/plataforma/combustible/*', firebaseAuthMiddleware);
+    app.use(
+      '/admin/plataforma/combustible',
+      userContextMiddleware,
+      impersonationWriteGuardMiddleware,
+    );
+    app.use(
+      '/admin/plataforma/combustible/*',
+      userContextMiddleware,
+      impersonationWriteGuardMiddleware,
+    );
+    app.route(
+      '/admin/plataforma/combustible',
+      createAdminCombustibleRoutes({ db: opts.db, logger }),
     );
 
     // Admin platform-wide: gestión de adelantos Cobra Hoy (ADR-029 v1 /
@@ -1163,7 +1217,14 @@ export function createServer(opts: CreateServerOptions): Hono {
     app.use('/viajes-propios', guardiaVisibilidadTransportista);
     app.use('/viajes-propios', firebaseAuthMiddleware);
     app.use('/viajes-propios', userContextMiddleware, impersonationWriteGuardMiddleware);
-    app.route('/viajes-propios', createViajesPropiosRoutes({ db: opts.db, logger }));
+    app.route(
+      '/viajes-propios',
+      createViajesPropiosRoutes({
+        db: opts.db,
+        logger,
+        routesProjectId: config.GOOGLE_CLOUD_PROJECT,
+      }),
+    );
 
     // Rutas con varias paradas (ADR-088): API del transportista, detrás de
     // RUTAS_API_ACTIVADA. Mismos middlewares que /assignments, incluida la

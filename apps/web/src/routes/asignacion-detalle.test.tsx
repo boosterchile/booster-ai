@@ -200,6 +200,47 @@ describe('AsignacionDetalleRoute', () => {
     expect(screen.getByTestId('transport-docs-panel')).toHaveAttribute('data-can-write', 'false');
   });
 
+  // viaje-por-fases §3.4: el bloque superior cambia con la fase.
+  it.each([
+    ['asignado', 'proximo', 'Conductor Ejemplo retira en Origen ejemplo 100.'],
+    ['en_proceso', 'en_camino', 'Conductor Ejemplo va a Destino ejemplo 200.'],
+    ['entregado', 'entregado', 'Entregado en Destino ejemplo 200.'],
+  ])('viaje %s → bloque de fase «%s»', async (status, fase, titulo) => {
+    const base = assignmentActivo('user-conductor');
+    vi.spyOn(api, 'get').mockResolvedValueOnce({
+      trip_request: { ...base.trip_request, status },
+      assignment: {
+        ...base.assignment,
+        status: status === 'entregado' ? 'entregado' : 'asignado',
+        picked_up_at: '2026-11-24T18:12:00.000Z',
+        delivered_at: status === 'entregado' ? '2026-11-24T19:48:00.000Z' : null,
+        evidencia_entrega:
+          status === 'entregado'
+            ? {
+                estado: 'lejos',
+                distancia_m: 12400,
+                con_evidencia_posicion: false,
+                receptor_nombre: 'Marta Rojas',
+              }
+            : null,
+      },
+    });
+    providedContext = { kind: 'onboarded', me: makeMe(true) };
+    renderRoute();
+    const bloque = await screen.findByTestId('bloque-fase');
+    expect(bloque).toHaveAttribute('data-fase', fase);
+    expect(bloque).toHaveTextContent(titulo);
+    if (status === 'entregado') {
+      expect(bloque).toHaveTextContent('Recibió Marta Rojas. Entrega sin evidencia de posición.');
+    }
+    // mapa-unico-viaje §3: la ruta sugerida solo con el viaje asignado; el
+    // recorrido real solo después. Nunca los dos mapas en la misma pantalla.
+    const sugerida = screen.queryAllByTestId('assignment-eco-route-card');
+    const real = screen.queryAllByTestId('traza-carga-card');
+    expect(sugerida).toHaveLength(status === 'asignado' ? 1 : 0);
+    expect(real).toHaveLength(status === 'asignado' ? 0 : 1);
+  });
+
   it('transportista + status entregado → BehaviorScoreCard + chat readOnly', async () => {
     vi.spyOn(api, 'get').mockResolvedValueOnce({
       trip_request: {

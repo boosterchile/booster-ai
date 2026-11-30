@@ -1122,12 +1122,12 @@ export const documentosVehiculo = pgTable(
      * en follow-up.
      */
     archivoUrl: text('archivo_url'),
-    fechaEmision: timestamp('fecha_emision', { mode: 'date' }),
+    fechaEmision: date('fecha_emision', { mode: 'string' }),
     /**
      * Para documentos sin vencimiento (e.g. padrón) queda NULL. La query
      * del dashboard ignora estos (estado siempre 'vigente').
      */
-    fechaVencimiento: timestamp('fecha_vencimiento', { mode: 'date' }),
+    fechaVencimiento: date('fecha_vencimiento', { mode: 'string' }),
     estado: documentoEstadoEnum('estado').notNull().default('vigente'),
     notas: text('notas'),
     createdAt: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
@@ -1153,8 +1153,8 @@ export const documentosConductor = pgTable(
       .references(() => conductores.id, { onDelete: 'restrict' }),
     tipo: documentoConductorTipoEnum('tipo').notNull(),
     archivoUrl: text('archivo_url'),
-    fechaEmision: timestamp('fecha_emision', { mode: 'date' }),
-    fechaVencimiento: timestamp('fecha_vencimiento', { mode: 'date' }),
+    fechaEmision: date('fecha_emision', { mode: 'string' }),
+    fechaVencimiento: date('fecha_vencimiento', { mode: 'string' }),
     estado: documentoEstadoEnum('estado').notNull().default('vigente'),
     notas: text('notas'),
     createdAt: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
@@ -1502,6 +1502,8 @@ export const trips = pgTable(
     clienteExternoNombre: text('cliente_externo_nombre'),
     clienteExternoRut: text('cliente_externo_rut'),
     clienteExternoContacto: text('cliente_externo_contacto'),
+    /** Correo del cliente externo (`.specs/frente2-cierre` D2): ahí se le envía el certificado. */
+    clienteExternoCorreo: varchar('cliente_externo_correo', { length: 254 }),
     status: tripStatusEnum('estado').notNull().default('esperando_match'),
     createdAt: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('actualizado_en', { withTimezone: true }).notNull().defaultNow(),
@@ -1623,6 +1625,19 @@ export const assignments = pgTable(
     agreedPriceClp: integer('precio_acordado_clp').notNull(),
     pickupEvidenceUrl: text('evidencia_recogida_url'),
     deliveryEvidenceUrl: text('evidencia_entrega_url'),
+    /**
+     * Evidencia de posición al confirmar la entrega (migración 0095,
+     * `.specs/viaje-por-fases`): `en_destino` | `lejos` | `sin_posicion` |
+     * `sin_destino`. Solo `en_destino` es evidencia. NULL = sin dato (entrega
+     * anterior a la regla o viaje sin entregar).
+     */
+    deliveryPositionStatus: varchar('entrega_posicion_estado', { length: 20 }),
+    deliveryDistanceM: integer('entrega_distancia_m'),
+    deliveryLatitude: numeric('entrega_latitud', { precision: 10, scale: 7 }),
+    deliveryLongitude: numeric('entrega_longitud', { precision: 10, scale: 7 }),
+    deliveryPositionSource: varchar('entrega_posicion_fuente', { length: 20 }),
+    /** Quién recibió la carga, anotado por el conductor al confirmar (opcional). */
+    deliveryReceiverName: varchar('entrega_receptor_nombre', { length: 120 }),
     cancelledByActor: cancellationActorEnum('cancelado_por_actor'),
     cancellationReason: text('razon_cancelacion'),
     acceptedAt: timestamp('aceptado_en', { withTimezone: true }).notNull().defaultNow(),
@@ -3617,3 +3632,138 @@ export const invitacionesCorreoCuenta = pgTable(
   }),
 );
 export type InvitacionCorreoCuentaRow = typeof invitacionesCorreoCuenta.$inferSelect;
+
+/**
+ * Mensajes cortos hacia quien conduce (`.specs/mensajes-cortos-conductor`,
+ * migración 0096). Guarda el código del catálogo de shared-schemas, nunca
+ * texto libre. `enviadoPor` es null para quien recibe (enlace público).
+ */
+export const mensajesCortosViaje = pgTable(
+  'mensajes_cortos_viaje',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    asignacionId: uuid('asignacion_id')
+      .notNull()
+      .references(() => assignments.id, { onDelete: 'restrict' }),
+    remitente: varchar('remitente', { length: 20 }).notNull(),
+    codigo: varchar('codigo', { length: 40 }).notNull(),
+    hora: varchar('hora', { length: 5 }),
+    enviadoPor: uuid('enviado_por').references(() => users.id, { onDelete: 'restrict' }),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+    leidoEn: timestamp('leido_en', { withTimezone: true }),
+  },
+  (table) => ({
+    asignacionFechaIdx: index('idx_mensajes_cortos_asignacion_fecha').on(
+      table.asignacionId,
+      table.creadoEn.desc(),
+    ),
+    remitenteCheck: check(
+      'chk_mensajes_cortos_remitente',
+      sql`${table.remitente} IN ('generador', 'destinatario')`,
+    ),
+  }),
+);
+
+/**
+ * «Pedir a Booster» (migración 0091, `.specs/frente2-cierre` §3.4): una
+ * empresa pide al personal de Booster una configuración que ya no edita ella
+ * (hoy, la fuente CAN de combustible del vehículo). Una abierta por vehículo y
+ * tipo; el personal la marca resuelta desde su panel, con quién y cuándo.
+ */
+export const solicitudesBooster = pgTable(
+  'solicitudes_booster',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    empresaId: uuid('empresa_id')
+      .notNull()
+      .references(() => empresas.id, { onDelete: 'restrict' }),
+    vehiculoId: uuid('vehiculo_id').references(() => vehicles.id, { onDelete: 'restrict' }),
+    tipo: text('tipo').notNull(),
+    estado: text('estado').notNull().default('abierta'),
+    creadaPor: uuid('creada_por').references(() => users.id, { onDelete: 'restrict' }),
+    creadaEn: timestamp('creada_en', { withTimezone: true }).notNull().defaultNow(),
+    resueltaEn: timestamp('resuelta_en', { withTimezone: true }),
+    resueltaPor: uuid('resuelta_por').references(() => users.id, { onDelete: 'restrict' }),
+  },
+  (table) => ({
+    vehiculoTipoAbiertaUq: uniqueIndex('uq_solicitudes_booster_vehiculo_tipo_abierta')
+      .on(table.vehiculoId, table.tipo)
+      .where(sql`estado = 'abierta'`),
+    empresaIdx: index('idx_solicitudes_booster_empresa').on(table.empresaId),
+    tipoCheck: check(
+      'chk_solicitudes_booster_tipo',
+      sql`${table.tipo} IN ('configurar_fuente_combustible')`,
+    ),
+    estadoCheck: check(
+      'chk_solicitudes_booster_estado',
+      sql`${table.estado} IN ('abierta', 'resuelta')`,
+    ),
+  }),
+);
+export type SolicitudBoosterRow = typeof solicitudesBooster.$inferSelect;
+
+/**
+ * Cargas de combustible registradas (`.specs/registro-cargas-combustible`,
+ * D4 del PO). `cargada_en` llega truncada al minuto desde el api: el índice
+ * único detecta la misma carga registrada dos veces. Anular no borra.
+ */
+export const cargasCombustible = pgTable(
+  'cargas_combustible',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    empresaId: uuid('empresa_id')
+      .notNull()
+      .references(() => empresas.id, { onDelete: 'restrict' }),
+    vehiculoId: uuid('vehiculo_id')
+      .notNull()
+      .references(() => vehicles.id, { onDelete: 'restrict' }),
+    cargadaEn: timestamp('cargada_en', { withTimezone: true }).notNull(),
+    litros: numeric('litros', { precision: 7, scale: 1, mode: 'number' }).notNull(),
+    lugar: varchar('lugar', { length: 200 }),
+    registradaPor: uuid('registrada_por').references(() => users.id, { onDelete: 'restrict' }),
+    registradaEn: timestamp('registrada_en', { withTimezone: true }).notNull().defaultNow(),
+    anuladaEn: timestamp('anulada_en', { withTimezone: true }),
+    anuladaPor: uuid('anulada_por').references(() => users.id, { onDelete: 'restrict' }),
+  },
+  (table) => ({
+    vigenteUq: uniqueIndex('uq_cargas_combustible_vigente')
+      .on(table.vehiculoId, table.cargadaEn, table.litros)
+      .where(sql`anulada_en IS NULL`),
+    vehiculoFechaIdx: index('idx_cargas_combustible_vehiculo_fecha').on(
+      table.vehiculoId,
+      table.cargadaEn.desc(),
+    ),
+    litrosCheck: check(
+      'chk_cargas_combustible_litros',
+      sql`${table.litros} > 0 AND ${table.litros} <= 2000`,
+    ),
+  }),
+);
+export type CargaCombustibleRow = typeof cargasCombustible.$inferSelect;
+
+/**
+ * Análisis de combustible guardado por vehículo (entrega 3a de
+ * `.specs/desviacion-combustible-confiable`). Derivado: lo recalcula
+ * `/admin/jobs/analizar-combustible`. `resultado` se valida con
+ * `analisisCombustibleSchema` al escribir y al leer.
+ */
+export const analisisCombustible = pgTable(
+  'analisis_combustible',
+  {
+    vehiculoId: uuid('vehiculo_id')
+      .primaryKey()
+      .references(() => vehicles.id, { onDelete: 'cascade' }),
+    empresaId: uuid('empresa_id')
+      .notNull()
+      .references(() => empresas.id, { onDelete: 'cascade' }),
+    versionMetodo: integer('version_metodo').notNull(),
+    calculadoEn: timestamp('calculado_en', { withTimezone: true }).notNull(),
+    desde: timestamp('desde', { withTimezone: true }).notNull(),
+    hasta: timestamp('hasta', { withTimezone: true }).notNull(),
+    resultado: jsonb('resultado').notNull(),
+  },
+  (table) => ({
+    empresaIdx: index('idx_analisis_combustible_empresa').on(table.empresaId),
+  }),
+);
+export type AnalisisCombustibleRow = typeof analisisCombustible.$inferSelect;

@@ -116,7 +116,7 @@ describe('listarTrayectosTeltonika', () => {
     expect(lista.ctaSensor).toBe(true);
   });
 
-  it('marca robo con ignición on usando la hora del dispositivo, no el orden de subida', async () => {
+  it('una caída de golpe ya no llega como aviso al cliente (D1: solo lo confirmado por balance)', async () => {
     const t0 = Date.parse('2026-09-02T12:00:00.000Z');
     const db = makeDb(
       [{ id: VEHICULO, plate: 'ABCD12', empresaId: EMPRESA }],
@@ -164,116 +164,10 @@ describe('listarTrayectosTeltonika', () => {
       page: 1,
       pageSize: 20,
     });
-    expect(lista.trayectos[0]?.posibleRoboCombustible).toBe(true);
-    expect(lista.trayectos[0]?.eventLat).toBeCloseTo(-33.46, 5);
-    expect(lista.trayectos[0]?.eventLon).toBeCloseTo(-70.66, 5);
-  });
-
-  it('expone el inicio de la ventana y null si esa ventana no tiene fix', async () => {
-    const t0 = Date.parse('2026-09-02T12:00:00.000Z');
-    const conGeo = makeDb(
-      [{ id: VEHICULO, plate: 'ABCD12', empresaId: EMPRESA }],
-      [
-        {
-          vehicleId: VEHICULO,
-          timestampDevice: new Date(t0 + 12 * 60_000),
-          latitude: '-33.48',
-          longitude: '-70.70',
-          speedKmh: 0,
-          ioData: { '239': 0, '240': 0, '84': 590 },
-        },
-        {
-          vehicleId: VEHICULO,
-          timestampDevice: new Date(t0 + 10 * 60_000),
-          latitude: '-33.40',
-          longitude: '-70.60',
-          speedKmh: 0,
-          ioData: { '239': 0, '240': 0, '84': 800 },
-        },
-        {
-          vehicleId: VEHICULO,
-          timestampDevice: new Date(t0 + 60_000),
-          latitude: '-33.47',
-          longitude: '-70.66',
-          speedKmh: 40,
-          ioData: { '239': 1, '240': 1, '84': 790 },
-        },
-        {
-          vehicleId: VEHICULO,
-          timestampDevice: new Date(t0),
-          latitude: '-33.45',
-          longitude: '-70.66',
-          speedKmh: 40,
-          ioData: { '239': 1, '240': 1, '84': 800 },
-        },
-      ],
-    );
-    const listaGeo = await listarTrayectosTeltonika({
-      db: conGeo.db,
-      logger,
-      empresaId: EMPRESA,
-      desde,
-      hasta,
-      page: 1,
-      pageSize: 20,
-    });
-    expect(listaGeo.trayectos[0]).toMatchObject({
-      posibleRoboCombustible: true,
-      eventLat: -33.4,
-      eventLon: -70.6,
-    });
-
-    const sinGeo = makeDb(
-      [{ id: VEHICULO, plate: 'ABCD12', empresaId: EMPRESA }],
-      [
-        {
-          vehicleId: VEHICULO,
-          timestampDevice: new Date(t0 + 12 * 60_000),
-          latitude: null,
-          longitude: null,
-          speedKmh: 0,
-          ioData: { '239': 0, '240': 0, '84': 590 },
-        },
-        {
-          vehicleId: VEHICULO,
-          timestampDevice: new Date(t0 + 10 * 60_000),
-          latitude: '0',
-          longitude: '0',
-          speedKmh: 0,
-          ioData: { '239': 0, '240': 0, '84': 800 },
-        },
-        {
-          vehicleId: VEHICULO,
-          timestampDevice: new Date(t0 + 60_000),
-          latitude: '-33.47',
-          longitude: '-70.66',
-          speedKmh: 40,
-          ioData: { '239': 1, '240': 1, '84': 790 },
-        },
-        {
-          vehicleId: VEHICULO,
-          timestampDevice: new Date(t0),
-          latitude: '-33.45',
-          longitude: '-70.66',
-          speedKmh: 40,
-          ioData: { '239': 1, '240': 1, '84': 800 },
-        },
-      ],
-    );
-    const listaSin = await listarTrayectosTeltonika({
-      db: sinGeo.db,
-      logger,
-      empresaId: EMPRESA,
-      desde,
-      hasta,
-      page: 1,
-      pageSize: 20,
-    });
-    expect(listaSin.trayectos[0]).toMatchObject({
-      posibleRoboCombustible: true,
-      eventLat: null,
-      eventLon: null,
-    });
+    expect(lista.trayectos[0]?.posibleRoboCombustible).toBe(false);
+    expect(lista.trayectos[0]?.posibleRoboHormiga).toBe(false);
+    expect(lista.trayectos[0]?.eventLat).toBeNull();
+    expect(lista.trayectos[0]?.eventoLitros).toBeNull();
   });
 
   it('avisa si io_data no es un objeto y no inventa litros', async () => {
@@ -322,73 +216,6 @@ describe('listarTrayectosTeltonika', () => {
     expect(lista.trayectos[0]?.litrosIniciales).toBeNull();
     expect(lista.trayectos[0]?.posibleRoboCombustible).toBe(false);
     expect(lista.trayectos[0]?.posibleRoboHormiga).toBe(false);
-  });
-
-  it('aplica el U_empresa persistido: 5 L marca y el default de 8 L no', async () => {
-    const t0 = Date.parse('2026-09-02T12:00:00.000Z');
-    const puntos = [
-      {
-        vehicleId: VEHICULO,
-        timestampDevice: new Date(t0 + 12 * 60_000),
-        latitude: '-33.42',
-        longitude: '-70.62',
-        speedKmh: 0,
-        ioData: { '239': 0, '240': 0, '84': 450 },
-      },
-      {
-        vehicleId: VEHICULO,
-        timestampDevice: new Date(t0 + 10 * 60_000),
-        latitude: '-33.42',
-        longitude: '-70.62',
-        speedKmh: 0,
-        ioData: { '239': 0, '240': 0, '84': 500 },
-      },
-      {
-        vehicleId: VEHICULO,
-        timestampDevice: new Date(t0 + 60_000),
-        latitude: '-33.47',
-        longitude: '-70.66',
-        speedKmh: 40,
-        ioData: { '239': 1, '240': 1, '84': 500 },
-      },
-      {
-        vehicleId: VEHICULO,
-        timestampDevice: new Date(t0),
-        latitude: '-33.45',
-        longitude: '-70.66',
-        speedKmh: 40,
-        ioData: { '239': 1, '240': 1, '84': 500 },
-      },
-    ];
-    const vehiculo = [{ id: VEHICULO, plate: 'ABCD12', empresaId: EMPRESA }];
-    const conDefault = makeDb(vehiculo, puntos);
-    const sinMarca = await listarTrayectosTeltonika({
-      db: conDefault.db,
-      logger,
-      empresaId: EMPRESA,
-      desde,
-      hasta,
-      page: 1,
-      pageSize: 20,
-    });
-    expect(sinMarca.trayectos[0]?.posibleRoboCombustible).toBe(false);
-
-    const conCinco = makeDb(vehiculo, puntos, [{ umbralRoboGolpeL: 5, umbralRoboHormigaL: null }]);
-    const marcado = await listarTrayectosTeltonika({
-      db: conCinco.db,
-      logger,
-      empresaId: EMPRESA,
-      desde,
-      hasta,
-      page: 1,
-      pageSize: 20,
-    });
-    expect(marcado.trayectos[0]).toMatchObject({
-      posibleRoboCombustible: true,
-      posibleRoboHormiga: false,
-      eventLat: -33.42,
-      eventLon: -70.62,
-    });
   });
 
   it('separa los trayectos con dato de combustible de los sin dato y resume cada vehículo', async () => {
@@ -772,7 +599,7 @@ describe('listarTrayectosTeltonika', () => {
       patente: 'JLKT54',
       litrosIniciales: 100,
       litrosFinales: 80,
-      litrosConsumidos: 20,
+      litrosConsumidos: null,
       fuenteCombustible: 'nivel_litros',
     });
   });
@@ -821,7 +648,7 @@ describe('listarTrayectosTeltonika', () => {
       patente: 'JLKT54',
       litrosIniciales: 160,
       litrosFinales: 120,
-      litrosConsumidos: 40,
+      litrosConsumidos: null,
       nivelPctInicial: 80,
       nivelPctFinal: 60,
       fuenteCombustible: 'nivel_litros',

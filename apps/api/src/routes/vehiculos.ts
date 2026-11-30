@@ -10,10 +10,12 @@ import {
   bodyTypeSchema,
   capacidadEstanqueLInputSchema,
   chileanPlateSchema,
+  crearCargaCombustibleBodySchema,
   derivarUnidadDesdeTipoLegacy,
   fuenteCombustibleCanSchema,
   interpretCanLvcan,
   interpretDallasTemperature,
+  pedirABoosterBodySchema,
   teltonikaImeiSchema,
   unitCategorySchema,
   unitTypeSchema,
@@ -23,7 +25,9 @@ import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { z } from 'zod';
+import { tieneAccesoPlataforma } from '../auth/acceso-plataforma.js';
 import { ctxDeUserContext, puedeGestionarFlota, veSoloSuViaje } from '../auth/capacidades.js';
+import { config as appConfig } from '../config.js';
 import type { Db } from '../db/client.js';
 import {
   asignacionConConductor,
@@ -32,6 +36,7 @@ import {
 } from '../db/configuracion-de-asignacion.js';
 import { pgErrorCode } from '../db/pg-error.js';
 import {
+  type CargaCombustibleRow,
   assignments,
   pendingDevices,
   posicionesMovilConductor,
@@ -41,10 +46,17 @@ import {
 import { zValidator } from '../lib/validation.js';
 import { getBusinessCounter } from '../observability/business-metrics.js';
 import { setResultAttributes, withBusinessSpan } from '../observability/business-span.js';
+import {
+  anularCargaCombustible,
+  listarCargasCombustible,
+  registrarCargaCombustible,
+} from '../services/cargas-combustible.js';
 import { obtenerTemperaturaAmbiente } from '../services/clima-ambiente-cache.js';
 import { obtenerTrazaVehiculo } from '../services/obtener-traza-vehiculo.js';
+import { pedirABooster } from '../services/solicitudes-booster.js';
 import { queryUltimaPosicionGpsValida } from '../services/ultima-posicion-gps.js';
 import { ultimasPosicionesDeVehiculos } from '../services/ultimas-posiciones-vehiculos.js';
+import type { UserContext } from '../services/user-context.js';
 import { obtenerClimaActual } from '../services/weather-api.js';
 
 /**
@@ -379,6 +391,28 @@ class PendingDeviceReconciliationConflictError extends Error {
 // .specs/_followups/vehiculos-router-otel-spans.md para el resto del router.
 const dispositivoAsociacionesCounter = getBusinessCounter('dispositivo_asociaciones_total');
 const trazaConsultasCounter = getBusinessCounter('vehiculo_traza_consultas_total');
+const solicitudBoosterCreadaCounter = getBusinessCounter('solicitud_booster_creada_total');
+const vehiculoIdSchema = z.string().uuid();
+const cargaCombustibleRegistradaCounter = getBusinessCounter('carga_combustible_registrada_total');
+const cargaCombustibleAnuladaCounter = getBusinessCounter('carga_combustible_anulada_total');
+const LIMITE_CARGAS_COMBUSTIBLE = 100;
+
+/** El índice único compara al minuto: la misma carga con otros segundos es la misma. */
+function truncarAlMinuto(fecha: Date): Date {
+  return new Date(Math.floor(fecha.getTime() / 60_000) * 60_000);
+}
+
+function cargaCombustibleJson(carga: CargaCombustibleRow) {
+  return {
+    id: carga.id,
+    vehiculo_id: carga.vehiculoId,
+    cargada_en: carga.cargadaEn.toISOString(),
+    litros: Number(carga.litros),
+    lugar: carga.lugar,
+    registrada_en: carga.registradaEn.toISOString(),
+    anulada_en: carga.anuladaEn ? carga.anuladaEn.toISOString() : null,
+  };
+}
 
 /** Rango máx defensivo de la ventana de traza (protege query + browser). */
 const MAX_RANGO_TRAZA_MS = 31 * 24 * 60 * 60 * 1000;
@@ -459,14 +493,9 @@ export function createVehiculosRoutes(opts: {
   // nombre previo `requireDeleteRole`, renombrado acá al generalizarse).
   function estanqueSoloDuenoAdmin(
     role: string,
-    body: {
-      capacidad_estanque_l?: number | null | undefined;
-      fuente_combustible_can?: string | undefined;
-    },
+    body: { capacidad_estanque_l?: number | null | undefined },
   ): boolean {
-    const toca =
-      body.capacidad_estanque_l !== undefined || body.fuente_combustible_can !== undefined;
-    return toca && role !== 'dueno' && role !== 'admin';
+    return body.capacidad_estanque_l !== undefined && role !== 'dueno' && role !== 'admin';
   }
 
   const respuestaEstanqueProhibido = (c: Context) =>
@@ -474,8 +503,37 @@ export function createVehiculosRoutes(opts: {
       {
         error: 'forbidden',
         code: 'admin_required',
-        message:
-          'Solo el dueño o un administrador puede editar la capacidad del estanque y la fuente CAN.',
+        message: 'Solo el dueño o un administrador puede editar la capacidad del estanque.',
+      },
+      403,
+    );
+
+  /**
+   * `.specs/frente2-cierre` §3.4 (D3 del PO): la fuente CAN de combustible la
+   * configura el personal de Booster, no la empresa. Vale la cuenta con acceso
+   * al panel (la misma regla de `requirePlatformAdmin`) o la sesión impersonada
+   * por ella: el `impersonation-write-guard` ya comprobó que quien impersona
+   * sigue con acceso al panel y que la empresa admite escrituras.
+   */
+  function fuenteSoloPersonalBooster(
+    userContext: UserContext,
+    body: { fuente_combustible_can?: string | undefined },
+  ): boolean {
+    if (body.fuente_combustible_can === undefined) {
+      return false;
+    }
+    const esPersonalBooster =
+      userContext.impersonatedBy != null ||
+      tieneAccesoPlataforma(userContext.user, appConfig.BOOSTER_PLATFORM_ADMIN_EMAILS);
+    return !esPersonalBooster;
+  }
+
+  const respuestaFuenteProhibida = (c: Context) =>
+    c.json(
+      {
+        error: 'forbidden',
+        code: 'fuente_can_solo_booster',
+        message: 'La fuente CAN de combustible la configura Booster. Pídela con «Pedir a Booster».',
       },
       403,
     );
@@ -642,6 +700,9 @@ export function createVehiculosRoutes(opts: {
     }
     const body = c.req.valid('json');
     const empresaId = auth.activeMembership.empresa.id;
+    if (fuenteSoloPersonalBooster(auth.userContext, body)) {
+      return respuestaFuenteProhibida(c);
+    }
     if (estanqueSoloDuenoAdmin(auth.activeMembership.membership.role, body)) {
       return respuestaEstanqueProhibido(c);
     }
@@ -749,6 +810,212 @@ export function createVehiculosRoutes(opts: {
   });
 
   // ---------------------------------------------------------------------
+  // POST /:id/pedir-booster — «Pedir a Booster» (.specs/frente2-cierre §3.4,
+  // D3 del PO). Un gestor de la empresa dueña pide al personal de Booster una
+  // configuración (hoy, la fuente CAN de combustible). Idempotente: si ya hay
+  // una abierta para el vehículo y el tipo, la devuelve (200); si no, la crea
+  // (201). Un vehículo de otra empresa responde 404, como el detalle.
+  // ---------------------------------------------------------------------
+  app.post('/:id/pedir-booster', zValidator('json', pedirABoosterBodySchema), async (c) => {
+    const auth = requireWriteRole(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const noExiste = () => c.json({ error: 'vehicle_not_found', code: 'vehicle_not_found' }, 404);
+    const id = vehiculoIdSchema.safeParse(c.req.param('id'));
+    if (!id.success) {
+      return noExiste();
+    }
+    const vehiculoId = id.data;
+    const { tipo } = c.req.valid('json');
+    const empresaId = auth.activeMembership.empresa.id;
+
+    return withBusinessSpan(
+      {
+        name: 'solicitud_booster.pedir',
+        attributes: { 'booster.vehicle_id': vehiculoId, 'booster.solicitud.tipo': tipo },
+      },
+      async (span) => {
+        const [vehiculo] = await opts.db
+          .select({ id: vehicles.id })
+          .from(vehicles)
+          .where(and(eq(vehicles.id, vehiculoId), eq(vehicles.empresaId, empresaId)))
+          .limit(1);
+        if (!vehiculo) {
+          return noExiste();
+        }
+        const { solicitud, creada } = await pedirABooster({
+          db: opts.db,
+          empresaId,
+          vehiculoId,
+          tipo,
+          creadaPor: auth.userContext.user.id,
+        });
+        setResultAttributes(span, { 'booster.solicitud.creada': creada });
+        if (creada) {
+          solicitudBoosterCreadaCounter.add(1, { tipo });
+          opts.logger.info(
+            { solicitudId: solicitud.id, vehiculoId, empresaId, tipo },
+            'solicitud a Booster creada',
+          );
+        }
+        return c.json(
+          {
+            solicitud: {
+              id: solicitud.id,
+              tipo: solicitud.tipo,
+              estado: solicitud.estado,
+              vehiculo_id: solicitud.vehiculoId,
+              creada_en: solicitud.creadaEn.toISOString(),
+            },
+          },
+          creada ? 201 : 200,
+        );
+      },
+    );
+  });
+
+  // ---------------------------------------------------------------------
+  // Cargas de combustible (.specs/registro-cargas-combustible, D4 del PO).
+  // Litros cargados con su fecha y hora; Booster los compara contra el
+  // consumo del motor (IO 83). Gestiona quien gestiona la flota de la empresa
+  // dueña; un vehículo o carga de otra empresa responde 404.
+  // ---------------------------------------------------------------------
+  const vehiculoNoEncontrado = (c: Context) =>
+    c.json({ error: 'vehicle_not_found', code: 'vehicle_not_found' }, 404);
+
+  async function vehiculoDeLaEmpresa(vehiculoId: string, empresaId: string): Promise<boolean> {
+    const [vehiculo] = await opts.db
+      .select({ id: vehicles.id })
+      .from(vehicles)
+      .where(and(eq(vehicles.id, vehiculoId), eq(vehicles.empresaId, empresaId)))
+      .limit(1);
+    return vehiculo != null;
+  }
+
+  app.get('/:id/cargas-combustible', async (c) => {
+    const auth = requireWriteRole(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const id = vehiculoIdSchema.safeParse(c.req.param('id'));
+    if (!id.success) {
+      return vehiculoNoEncontrado(c);
+    }
+    const vehiculoId = id.data;
+    const empresaId = auth.activeMembership.empresa.id;
+    return withBusinessSpan(
+      { name: 'carga_combustible.listar', attributes: { 'booster.vehicle_id': vehiculoId } },
+      async (span) => {
+        if (!(await vehiculoDeLaEmpresa(vehiculoId, empresaId))) {
+          return vehiculoNoEncontrado(c);
+        }
+        const cargas = await listarCargasCombustible({
+          db: opts.db,
+          empresaId,
+          vehiculoId,
+          limite: LIMITE_CARGAS_COMBUSTIBLE,
+        });
+        setResultAttributes(span, { 'booster.cargas_combustible.cantidad': cargas.length });
+        return c.json({ cargas: cargas.map(cargaCombustibleJson) });
+      },
+    );
+  });
+
+  app.post(
+    '/:id/cargas-combustible',
+    zValidator('json', crearCargaCombustibleBodySchema),
+    async (c) => {
+      const auth = requireWriteRole(c);
+      if (!auth.ok) {
+        return auth.response;
+      }
+      const id = vehiculoIdSchema.safeParse(c.req.param('id'));
+      if (!id.success) {
+        return vehiculoNoEncontrado(c);
+      }
+      const vehiculoId = id.data;
+      const body = c.req.valid('json');
+      const empresaId = auth.activeMembership.empresa.id;
+      return withBusinessSpan(
+        { name: 'carga_combustible.registrar', attributes: { 'booster.vehicle_id': vehiculoId } },
+        async (span) => {
+          if (!(await vehiculoDeLaEmpresa(vehiculoId, empresaId))) {
+            return vehiculoNoEncontrado(c);
+          }
+          const resultado = await registrarCargaCombustible({
+            db: opts.db,
+            empresaId,
+            vehiculoId,
+            cargadaEn: truncarAlMinuto(new Date(body.cargada_en)),
+            litros: body.litros,
+            lugar: body.lugar,
+            registradaPor: auth.userContext.user.id,
+          });
+          setResultAttributes(span, { 'booster.carga_combustible.registrada': resultado.ok });
+          if (!resultado.ok) {
+            return c.json(
+              {
+                error: 'conflict',
+                code: resultado.code,
+                message: 'Esa carga ya está registrada.',
+              },
+              409,
+            );
+          }
+          cargaCombustibleRegistradaCounter.add(1);
+          opts.logger.info(
+            { cargaId: resultado.carga.id, vehiculoId, empresaId, litros: body.litros },
+            'carga de combustible registrada',
+          );
+          return c.json({ carga: cargaCombustibleJson(resultado.carga) }, 201);
+        },
+      );
+    },
+  );
+
+  app.delete('/:id/cargas-combustible/:cargaId', async (c) => {
+    const auth = requireWriteRole(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const id = vehiculoIdSchema.safeParse(c.req.param('id'));
+    const cargaIdParse = vehiculoIdSchema.safeParse(c.req.param('cargaId'));
+    const cargaNoEncontrada = () =>
+      c.json({ error: 'carga_not_found', code: 'carga_not_found' }, 404);
+    if (!id.success) {
+      return vehiculoNoEncontrado(c);
+    }
+    if (!cargaIdParse.success) {
+      return cargaNoEncontrada();
+    }
+    const vehiculoId = id.data;
+    const cargaId = cargaIdParse.data;
+    const empresaId = auth.activeMembership.empresa.id;
+    return withBusinessSpan(
+      {
+        name: 'carga_combustible.anular',
+        attributes: { 'booster.vehicle_id': vehiculoId, 'booster.carga_combustible.id': cargaId },
+      },
+      async () => {
+        const carga = await anularCargaCombustible({
+          db: opts.db,
+          empresaId,
+          vehiculoId,
+          cargaId,
+          anuladaPor: auth.userContext.user.id,
+        });
+        if (!carga) {
+          return cargaNoEncontrada();
+        }
+        cargaCombustibleAnuladaCounter.add(1);
+        opts.logger.info({ cargaId, vehiculoId, empresaId }, 'carga de combustible anulada');
+        return c.json({ carga: cargaCombustibleJson(carga) });
+      },
+    );
+  });
+
+  // ---------------------------------------------------------------------
   // GET /:id — detalle.
   // ---------------------------------------------------------------------
   app.get('/:id', async (c) => {
@@ -781,6 +1048,9 @@ export function createVehiculosRoutes(opts: {
     const id = c.req.param('id');
     const body = c.req.valid('json');
     const empresaId = auth.activeMembership.empresa.id;
+    if (fuenteSoloPersonalBooster(auth.userContext, body)) {
+      return respuestaFuenteProhibida(c);
+    }
     if (estanqueSoloDuenoAdmin(auth.activeMembership.membership.role, body)) {
       return respuestaEstanqueProhibido(c);
     }

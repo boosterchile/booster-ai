@@ -1,8 +1,8 @@
-import { formatoEmisiones } from '../../lib/formato-emisiones.js';
+import type { PresentacionHuella } from '../../lib/presentacion-huella.js';
 import { comunaDesdeDireccion } from '../inicio-transportista/modelo.js';
 import type { AgendaItem } from './agenda.js';
 import type { AvisoItem } from './avisos.js';
-import { dentroDeDias, mismoMes, partesCuando } from './cuando.js';
+import { dentroDeDias, mesEnCurso, mismoMes, partesCuando } from './cuando.js';
 import { INICIO_GASTO_GENERADOR_ACTIVO, INICIO_MONTOS_VISUALIZADOR } from './flags.js';
 import type { PinMapa } from './map-preview-card.js';
 import { pipelineDe } from './pipeline.js';
@@ -29,6 +29,8 @@ export interface ViajeInicio {
 export interface CertificadoInicio {
   trackingCode: string;
   kg: number | null;
+  /** ADR-091, calculada por el API. */
+  presentacion: PresentacionHuella;
   emitidoEn: string | null;
   origen: string;
   destino: string;
@@ -41,8 +43,9 @@ export interface CargasVista {
   destacada: { codigo: string; detalle: string } | null;
 }
 
+/** La huella del mes separada por presentación: ningún total mezcla clases. */
 export interface HuellaVista {
-  texto: string;
+  porPresentacion: Record<PresentacionHuella, number>;
   detalle: string;
 }
 
@@ -54,6 +57,8 @@ export interface GeneradorHoy {
   mapa: { pins: PinMapa[]; resumen: string | null };
   gastoActivo: boolean;
   verMontos: boolean;
+  /** Mes en curso en Santiago, para los rótulos «Gasto …» y «Huella …». */
+  mes: string;
 }
 
 const AGENDA_TOPE = 5;
@@ -162,6 +167,7 @@ export function buildGeneradorHoy(
       mapa: { pins: [], resumen: null },
       gastoActivo,
       verMontos,
+      mes: mesEnCurso(ahora),
     };
   }
   if (viajes.estado === 'error') {
@@ -173,6 +179,7 @@ export function buildGeneradorHoy(
       mapa: { pins: [], resumen: null },
       gastoActivo,
       verMontos,
+      mes: mesEnCurso(ahora),
     };
   }
   if (viajes.estado !== 'listo') {
@@ -184,6 +191,7 @@ export function buildGeneradorHoy(
       mapa: { pins: [], resumen: null },
       gastoActivo,
       verMontos,
+      mes: mesEnCurso(ahora),
     };
   }
   const filas = viajes.valor;
@@ -227,6 +235,7 @@ export function buildGeneradorHoy(
     },
     gastoActivo,
     verMontos,
+    mes: mesEnCurso(ahora),
   };
 }
 
@@ -243,15 +252,19 @@ function huellaDe(certificados: Panel<CertificadoInicio[]>, ahora: Date): Panel<
   const delMes = certificados.valor.filter(
     (cert) => cert.emitidoEn != null && mismoMes(cert.emitidoEn, ahora),
   );
-  const kg = delMes.reduce((suma, cert) => suma + (cert.kg ?? 0), 0);
+  const porPresentacion: Record<PresentacionHuella, number> = {
+    primario: 0,
+    medido_teltonika: 0,
+    estimado: 0,
+  };
+  for (const cert of delMes) {
+    porPresentacion[cert.presentacion] += cert.kg ?? 0;
+  }
   if (delMes.length === 0) {
-    return {
-      estado: 'listo',
-      valor: { texto: formatoEmisiones(0), detalle: 'Sin certificados este mes' },
-    };
+    return { estado: 'listo', valor: { porPresentacion, detalle: 'Sin certificados este mes' } };
   }
   const detalle = delMes.length === 1 ? '1 certificado' : `${delMes.length} certificados`;
-  return { estado: 'listo', valor: { texto: formatoEmisiones(kg), detalle } };
+  return { estado: 'listo', valor: { porPresentacion, detalle } };
 }
 
 function avisosDe(certificados: Panel<CertificadoInicio[]>, ahora: Date): AvisoItem[] {

@@ -24,7 +24,7 @@ import {
   hallazgosDocumentales,
   medianaLectura,
 } from '../components/booster-fleet/reglas.js';
-import { SemanaVehiculo } from '../components/booster-fleet/semana-vehiculo.js';
+import { type EventoSemana, SemanaVehiculo } from '../components/booster-fleet/semana-vehiculo.js';
 import {
   type MeOnboarded,
   puedeVerBoosterFleet,
@@ -217,6 +217,7 @@ function Contenido({
               ...t,
               desviacion: t.posible_robo_combustible || t.posible_robo_hormiga === true,
             }))}
+            eventos={eventosConfirmados(vehiculo)}
           />
         )}
       </div>
@@ -224,35 +225,70 @@ function Contenido({
       <div className="mt-6 grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_23rem]">
         <div className="space-y-6">
           <TablaTrayectos trayectos={trayectos} cargando={q.isLoading} />
+          <BalanceDelMes vehiculo={vehiculo} />
           <section aria-labelledby="semana-combustible" className={PANEL}>
             <h2
               id="semana-combustible"
               className="flex items-center gap-2 px-4 py-3 font-semibold text-neutral-900"
             >
-              <Fuel className="h-4 w-4" aria-hidden /> Combustible de la semana
+              <Fuel className="h-4 w-4" aria-hidden />{' '}
+              {vehiculo.consumo_nivel ? 'Combustible entre cargas' : 'Combustible de la semana'}
             </h2>
-            <dl>
-              <Dato
-                nombre="Litros"
-                valor={vehiculo.litros != null ? `${formatoNumero(vehiculo.litros)} L` : '—'}
-              />
-              <Dato
-                nombre="Kilómetros con lectura"
-                valor={vehiculo.km != null ? `${formatoNumero(vehiculo.km)} km` : '—'}
-              />
-              <Dato
-                nombre="Consumo"
-                valor={
-                  vehiculo.litros_por_100_km != null
-                    ? `${formatoNumero(vehiculo.litros_por_100_km)} L/100 km`
-                    : 'Sin lectura confiable'
-                }
-              />
-              <Dato
-                nombre="Mediana de la flota"
-                valor={mediana != null ? `${formatoNumero(mediana)} L/100 km` : 'Sin comparación'}
-              />
-            </dl>
+            {vehiculo.consumo_nivel ? (
+              <>
+                <p className="border-neutral-200 border-t px-4 py-3 text-neutral-700 text-sm">
+                  Con sensor de nivel, el consumo se mide entre cargas: son las bajadas del estanque
+                  en marcha de los últimos {vehiculo.consumo_nivel.dias} días.
+                </p>
+                <dl>
+                  <Dato
+                    nombre="Litros"
+                    valor={`${formatoNumero(vehiculo.consumo_nivel.litros)} L`}
+                  />
+                  <Dato
+                    nombre="Kilómetros con lectura"
+                    valor={`${formatoNumero(vehiculo.consumo_nivel.km)} km`}
+                  />
+                  <Dato
+                    nombre="Consumo"
+                    valor={
+                      vehiculo.consumo_nivel.litros_por_100_km != null
+                        ? `${formatoNumero(vehiculo.consumo_nivel.litros_por_100_km)} L/100 km`
+                        : 'Sin lectura confiable'
+                    }
+                  />
+                  <Dato
+                    nombre="Mediana de la flota"
+                    valor={
+                      mediana != null ? `${formatoNumero(mediana)} L/100 km` : 'Sin comparación'
+                    }
+                  />
+                </dl>
+              </>
+            ) : (
+              <dl>
+                <Dato
+                  nombre="Litros"
+                  valor={vehiculo.litros != null ? `${formatoNumero(vehiculo.litros)} L` : '—'}
+                />
+                <Dato
+                  nombre="Kilómetros con lectura"
+                  valor={vehiculo.km != null ? `${formatoNumero(vehiculo.km)} km` : '—'}
+                />
+                <Dato
+                  nombre="Consumo"
+                  valor={
+                    vehiculo.litros_por_100_km != null
+                      ? `${formatoNumero(vehiculo.litros_por_100_km)} L/100 km`
+                      : 'Sin lectura confiable'
+                  }
+                />
+                <Dato
+                  nombre="Mediana de la flota"
+                  valor={mediana != null ? `${formatoNumero(mediana)} L/100 km` : 'Sin comparación'}
+                />
+              </dl>
+            )}
             <p className="border-neutral-200 border-t px-4 py-3 text-neutral-600 text-xs leading-relaxed">
               Booster muestra qué pasó, cuándo y dónde; no a quién apuntar. Una desviación puede ser
               una falla del sensor, y un consumo alto puede venir de la vía: congestión, desvíos,
@@ -328,6 +364,86 @@ function Dato({ nombre, valor }: { nombre: string; valor: string }) {
   );
 }
 
+/** Con signo: lo que subió o bajó el estanque entre el inicio y el fin del período. */
+function conSigno(litros: number): string {
+  const signo = litros > 0 ? '+' : litros < 0 ? '−' : '';
+  return `${signo}${formatoNumero(Math.abs(litros))} L`;
+}
+
+/**
+ * Litros cargados contra litros que quemó el motor en el mes
+ * (`.specs/desviacion-combustible-confiable`, plan 3b). Es la cuenta que ve
+ * las pérdidas chicas que el sensor de nivel no alcanza a ver. Sin cargas
+ * registradas, invita a registrarlas; sin contador del motor no se muestra.
+ */
+function BalanceDelMes({ vehiculo }: { vehiculo: VehiculoFlota }) {
+  const balance = vehiculo.balance_mes;
+  if (!balance && !vehiculo.registrar_cargas) {
+    return null;
+  }
+  const dia = (iso: string) => (formatoFechaHora(iso) ?? '').split(', ')[0] ?? '';
+  return (
+    <section aria-labelledby="balance-mes" className={PANEL}>
+      <h2
+        id="balance-mes"
+        className="flex items-center gap-2 px-4 py-3 font-semibold text-neutral-900"
+      >
+        <Fuel className="h-4 w-4" aria-hidden /> Balance del mes
+      </h2>
+      {balance ? (
+        <>
+          <dl>
+            <Dato nombre="Período" valor={`${dia(balance.desde)} a ${dia(balance.hasta)}`} />
+            <Dato nombre="Cargado" valor={`${formatoNumero(balance.cargado_l)} L`} />
+            <Dato nombre="Quemado por el motor" valor={`${formatoNumero(balance.motor_l)} L`} />
+            <Dato nombre="Cambio en el estanque" valor={conSigno(balance.cambio_estanque_l)} />
+            <Dato nombre="Diferencia" valor={`${formatoNumero(balance.faltante_l)} L`} />
+          </dl>
+          <p
+            className={
+              balance.supera
+                ? 'border-neutral-200 border-t px-4 py-3 font-medium text-danger-700 text-sm'
+                : 'border-neutral-200 border-t px-4 py-3 text-neutral-700 text-sm'
+            }
+          >
+            {balance.supera
+              ? `Faltan ${formatoNumero(balance.faltante_l)} L, más que el margen de ± ${formatoNumero(balance.tolerancia_l)} L: se cargó más de lo que el motor quemó y de lo que quedó en el estanque.`
+              : `Cuadra: la diferencia cabe en el margen de ± ${formatoNumero(balance.tolerancia_l)} L.`}
+          </p>
+        </>
+      ) : (
+        <div className="border-neutral-200 border-t px-4 py-3 text-sm">
+          <p className="text-neutral-700">
+            Registra las cargas de combustible de este camión para comparar lo cargado con lo que
+            quemó el motor. Así se ven las pérdidas chicas que el sensor de nivel no alcanza a ver.
+          </p>
+          <Link
+            to="/app/vehiculos/$id"
+            params={{ id: vehiculo.vehiculo_id }}
+            className="mt-2 inline-block font-medium text-primary-700 underline"
+          >
+            Registrar cargas
+          </Link>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * La desviación confirmada en la línea de tiempo (D1 de
+ * `.specs/desviacion-combustible-confiable`). Solo la baja en una detención
+ * tiene un instante; la pérdida acumulada es de un período y no se marca.
+ */
+function eventosConfirmados(vehiculo: VehiculoFlota): EventoSemana[] {
+  const d = vehiculo.desviacion;
+  if (!d || d.tipo !== 'golpe') {
+    return [];
+  }
+  const cuando = d.hasta ?? d.desde;
+  return cuando ? [{ id: `desviacion-${cuando}`, cuando, litros: d.litros }] : [];
+}
+
 /** La desviación con sus cuatro datos, siempre en el mismo orden. Lo que falta se dice. */
 function BloqueDesviacion({ vehiculo }: { vehiculo: VehiculoFlota }) {
   const desviacion = vehiculo.desviacion;
@@ -353,26 +469,49 @@ function BloqueDesviacion({ vehiculo }: { vehiculo: VehiculoFlota }) {
         </h2>
         <Link
           to="/app/trayectos"
-          search={{ vehiculo: vehiculo.vehiculo_id, detalle: desviacion.trayecto_id }}
+          search={{ vehiculo: vehiculo.vehiculo_id }}
           className="inline-flex rounded-md bg-danger-600 px-3 py-1.5 font-medium text-sm text-white hover:bg-danger-700"
         >
-          Analizar trayecto
+          Ver trayectos
         </Link>
       </div>
       <dl className="mt-3 flex flex-wrap gap-x-8 gap-y-3">
-        <Hecho nombre="Fecha" valor={fecha || fechaHasta || 'Fecha sin dato'} />
-        <Hecho nombre="Hora" valor={hora ?? 'Hora sin dato'} />
-        <Hecho nombre="Lugar" valor={coordenadas ?? 'Lugar sin dato'} />
+        {desviacion.tipo === 'hormiga' ? (
+          // Una pérdida acumulada es de un período: no tiene hora ni lugar.
+          <Hecho
+            nombre="Período"
+            valor={
+              fecha && fechaHasta && fecha !== fechaHasta
+                ? `${fecha} a ${fechaHasta}`
+                : fecha || fechaHasta || 'Período sin dato'
+            }
+          />
+        ) : (
+          <>
+            <Hecho nombre="Fecha" valor={fecha || fechaHasta || 'Fecha sin dato'} />
+            <Hecho nombre="Hora" valor={hora ?? 'Hora sin dato'} />
+            <Hecho nombre="Lugar" valor={coordenadas ?? 'Lugar sin dato'} />
+          </>
+        )}
         <Hecho
-          nombre="Variación"
+          nombre="Faltan"
           valor={
-            desviacion.litros != null ? `−${formatoNumero(desviacion.litros)} L` : 'Litros sin dato'
+            desviacion.litros != null
+              ? `${formatoNumero(desviacion.litros)} L${
+                  desviacion.litros_tolerancia != null
+                    ? ` (± ${formatoNumero(desviacion.litros_tolerancia)} L)`
+                    : ''
+                }`
+              : 'Litros sin dato'
           }
         />
       </dl>
       <p className="mt-3 text-neutral-700 text-sm">
-        Puede ser una falla del sensor: analiza el trayecto antes de sacar conclusiones.
-        {desviacion.total > 1 ? ` Hubo ${desviacion.total} desviaciones en la semana.` : ''}
+        {desviacion.tipo === 'hormiga'
+          ? 'En el período el estanque perdió más combustible del que quemó el motor.'
+          : 'El estanque bajó más de lo que quemó el motor en esas horas.'}{' '}
+        Revísalo con el conductor antes de sacar conclusiones.
+        {desviacion.total > 1 ? ` Hubo ${desviacion.total} desviaciones en 30 días.` : ''}
       </p>
       {desviacion.lat != null && desviacion.lon != null ? (
         <div className="mt-4">

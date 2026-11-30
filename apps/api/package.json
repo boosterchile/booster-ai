@@ -21,6 +21,7 @@
     "seed:conductor-e2e": "tsx scripts/seed-conductor-e2e.ts",
     "seed:flujos-e2e": "tsx scripts/seed-flujos-e2e.ts",
     "seed:staging-e2e": "tsx scripts/seed-staging-e2e.ts",
+    "seed:dos-servicios-e2e": "tsx scripts/seed-dos-servicios-e2e.ts",
     "seed:una-verdad-e2e": "tsx scripts/seed-una-verdad-e2e.ts"
   },
   "dependencies": {
@@ -31,6 +32,7 @@
     "@booster-ai/driver-scoring": "workspace:*",
     "@booster-ai/eco-routing": "workspace:*",
     "@booster-ai/factoring-engine": "workspace:*",
+    "@booster-ai/fuel-deviation": "workspace:*",
     "@booster-ai/logger": "workspace:*",
     "@booster-ai/matching-algorithm": "workspace:*",
     "@booster-ai/notification-fan-out": "workspace:*",

@@ -78,7 +78,11 @@ describe('integration: resolverPosicionesSegmento (enrutamiento por dispositivo)
     if (!user || !empresa) {
       throw new Error('fixture: user/empresa no creados');
     }
-    const imei = `86${suffix.replace(/\D/g, '').padEnd(13, '7').slice(0, 13)}`;
+    // 13 dígitos al azar. Antes salían de los dígitos del sufijo hexadecimal,
+    // rellenados con 7: un sufijo con pocos dígitos dejaba casi todo el IMEI
+    // fijo y dos fixtures chocaban en `vehiculos_teltonika_imei_key` (CI del
+    // 2026-11-30, IMEI 860547777777777).
+    const imei = `86${String(Math.floor(Math.random() * 1e13)).padStart(13, '0')}`;
     const mkVehicle = async (plateTag: string, dev: { imei?: string; espejo?: string }) => {
       const [v] = await db
         .insert(schema.vehicles)

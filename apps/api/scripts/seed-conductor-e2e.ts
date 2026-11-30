@@ -453,6 +453,10 @@ async function main(): Promise<void> {
         originLongitude: '-70.6506000',
         destinationAddressRaw: 'Ruta 5 Norte km 12, Colina',
         destinationRegionCode: 'RM',
+        // viaje-por-fases: el destino geocodificado es el ancla de la evidencia
+        // de posición de la entrega. A unos 26 km del origen.
+        destinationLatitude: '-33.2010000',
+        destinationLongitude: '-70.6750000',
         cargoType: 'carga_seca',
         cargoWeightKg: 4_000,
         pickupDateRaw: 'hoy',

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isoCalendarDateSchema } from '../primitives/dates.js';
+import { tipoSolicitudBoosterSchema } from './solicitud-booster.js';
 
 /**
  * Booster Fleet: configuración del servicio de gestión de flota para el
@@ -97,26 +98,59 @@ const mantencionSchema = z.object({
 });
 
 /**
- * La desviación de combustible más reciente de un vehículo en la ventana.
- * Solo viene en los vehículos con señal `posible_robo`. `desde`, `hasta` y
- * `litros` son la ventana de la baja; `lat` y `lon`, dónde empezó. Cualquiera
- * puede venir en null si la telemetría no lo trae. `total` cuenta los
- * trayectos de la ventana con aviso.
+ * La desviación de combustible confirmada más reciente de un vehículo
+ * (`.specs/desviacion-combustible-confiable`, D1: el cliente solo ve lo que el
+ * balance confirma). Solo viene en los vehículos con señal `posible_robo`.
+ * `desde` y `hasta` son la ventana: la detención en una baja (`golpe`) o el
+ * período en una pérdida acumulada (`hormiga`); `litros` lo que falta y
+ * `litros_tolerancia` su margen; `lat` y `lon`, dónde, si es una detención.
+ * `total` cuenta las confirmadas del análisis (30 días). `trayecto_id` ya no
+ * se usa: la desviación sale del análisis, no de un trayecto.
  */
 export const desviacionCombustibleSchema = z.object({
-  trayecto_id: z.string(),
+  trayecto_id: z.string().nullable(),
   inicio: z.string(),
   fin: z.string(),
   tipo: z.enum(['golpe', 'hormiga']),
   desde: z.string().nullable(),
   hasta: z.string().nullable(),
   litros: z.number().nullable(),
+  litros_tolerancia: z.number().nullable().optional(),
   lat: z.number().nullable(),
   lon: z.number().nullable(),
   total: z.number().int().min(1),
 });
 
+/**
+ * Balance del mes en curso de un camión: litros cargados (registrados por la
+ * empresa) contra litros que quemó el motor, más el cambio en el estanque
+ * (`.specs/desviacion-combustible-confiable`, plan 3b). `faltante_l` positivo
+ * es combustible que salió del estanque sin quemarse; `supera` dice si pasa el
+ * margen `tolerancia_l`.
+ */
+export const balanceMesCombustibleSchema = z.object({
+  desde: z.string(),
+  hasta: z.string(),
+  cargado_l: z.number(),
+  motor_l: z.number(),
+  cambio_estanque_l: z.number(),
+  faltante_l: z.number(),
+  tolerancia_l: z.number(),
+  supera: z.boolean(),
+});
+export type BalanceMesCombustible = z.infer<typeof balanceMesCombustibleSchema>;
+
+/**
+ * Solicitudes «Pedir a Booster» abiertas de la empresa (`.specs/frente2-cierre`
+ * §3.4): la fila del camión se muestra «Pedido a Booster» también al recargar.
+ */
+export const solicitudBoosterAbiertaPanelSchema = z.object({
+  vehiculo_id: z.string(),
+  tipo: tipoSolicitudBoosterSchema,
+});
+
 export const panelBoosterFleetSchema = z.object({
+  solicitudes_booster_abiertas: z.array(solicitudBoosterAbiertaPanelSchema).default([]),
   configuracion: z.object({
     slug: z.literal(CONFIGURACION_BOOSTER_FLEET.slug),
     nombre: z.literal(CONFIGURACION_BOOSTER_FLEET.nombre),
@@ -155,6 +189,23 @@ export const panelBoosterFleetSchema = z.object({
         litros_por_100_km: z.number().nullable(),
         alertas: z.array(z.enum(['golpe', 'hormiga', 'falta_capacidad'])),
         desviacion: desviacionCombustibleSchema.optional(),
+        /**
+         * Camiones con sensor de nivel (89 u 84): el consumo sale del análisis
+         * entre cargas de los últimos `dias`, no de la suma de trayectos. En
+         * ellos `litros` y `km` de la ventana vienen en null.
+         */
+        consumo_nivel: z
+          .object({
+            km: z.number(),
+            litros: z.number(),
+            litros_por_100_km: z.number().nullable(),
+            dias: z.number().int(),
+          })
+          .optional(),
+        /** Solo si hay cargas registradas en el mes y contador del motor. */
+        balance_mes: balanceMesCombustibleSchema.optional(),
+        /** El camión puede cuadrar el mes y no tiene cargas registradas en él. */
+        registrar_cargas: z.literal(true).optional(),
       }),
     ),
   }),
@@ -259,6 +310,45 @@ export interface MantencionEntrada {
   notas: string | null;
 }
 
+/**
+ * Una desviación confirmada por el análisis guardado de un camión: la baja en
+ * una detención (`golpe`) o la pérdida acumulada del período (`hormiga`).
+ */
+export interface DesviacionConfirmadaEntrada {
+  vehiculoId: string;
+  tipo: 'golpe' | 'hormiga';
+  desde: string | null;
+  hasta: string | null;
+  litros: number | null;
+  toleranciaL: number | null;
+  lat: number | null;
+  lon: number | null;
+}
+
+/** El balance del mes de un camión, del análisis de combustible guardado. */
+export interface BalanceMesEntrada {
+  vehiculoId: string;
+  desde: string;
+  hasta: string;
+  cargadoL: number;
+  motorL: number;
+  cambioEstanqueL: number;
+  faltanteL: number;
+  toleranciaL: number;
+  supera: boolean;
+}
+
+/** El consumo por nivel de un camión con fuente `89` u `84`, del análisis guardado. */
+export interface ConsumoNivelEntrada {
+  vehiculoId: string;
+  km: number;
+  litros: number;
+  litrosPor100Km: number | null;
+}
+
+/** Días que mira el análisis de combustible del que sale el consumo por nivel. */
+export const DIAS_CONSUMO_NIVEL = 30;
+
 export interface EntradaPanelBoosterFleet {
   hoy: string;
   desde: string;
@@ -267,6 +357,14 @@ export interface EntradaPanelBoosterFleet {
   mantencionesTruncadas: boolean;
   vehiculos: readonly VehiculoBoosterFleet[];
   trayectos: readonly TrayectoBoosterFleet[];
+  /** Las desviaciones confirmadas del análisis de combustible guardado. */
+  desviacionesConfirmadas?: readonly DesviacionConfirmadaEntrada[] | undefined;
+  /** Balance del mes de los camiones con cargas registradas y contador del motor. */
+  balancesMes?: readonly BalanceMesEntrada[] | undefined;
+  /** Consumo por nivel de los camiones con sensor de nivel (plan 3c). */
+  consumosNivel?: readonly ConsumoNivelEntrada[] | undefined;
+  /** Camiones que pueden cuadrar el mes y no tienen cargas registradas en él. */
+  vehiculosSinCargasMes?: readonly string[] | undefined;
   /** Con `truncado`, desde cuándo son los puntos que se leyeron. */
   coberturaDesde?: string | null | undefined;
   /** Cuándo se hizo la lectura de combustible. */
@@ -381,7 +479,9 @@ interface AcumuladoCombustible {
   faltaCapacidad: boolean;
   hayFuente: boolean;
   notaNoConfiable: boolean;
-  desviaciones: TrayectoBoosterFleet[];
+  desviaciones: DesviacionConfirmadaEntrada[];
+  /** Con sensor de nivel: el consumo es el del análisis, no el de los trayectos. */
+  porNivel: ConsumoNivelEntrada | null;
 }
 
 function vacioAcumulado(): AcumuladoCombustible {
@@ -397,36 +497,46 @@ function vacioAcumulado(): AcumuladoCombustible {
     hayFuente: false,
     notaNoConfiable: false,
     desviaciones: [],
+    porNivel: null,
   };
 }
 
-/** Cuándo ocurrió: el fin de la baja si se conoce; si no, el fin del trayecto. */
-function instanteDesviacion(trayecto: TrayectoBoosterFleet): string {
-  return trayecto.eventoHasta ?? trayecto.fin;
+/** Cuándo ocurrió: el fin de la ventana si se conoce; si no, su inicio. */
+function instanteDesviacion(desviacion: DesviacionConfirmadaEntrada): string {
+  return desviacion.hasta ?? desviacion.desde ?? '';
 }
 
 function desviacionDe(
-  desviaciones: readonly TrayectoBoosterFleet[],
+  desviaciones: readonly DesviacionConfirmadaEntrada[],
 ): DesviacionCombustible | undefined {
-  let reciente: TrayectoBoosterFleet | undefined;
-  for (const trayecto of desviaciones) {
-    if (!reciente || instanteDesviacion(trayecto) > instanteDesviacion(reciente)) {
-      reciente = trayecto;
+  // La baja en una detención tiene fecha, hora y lugar: manda sobre la pérdida
+  // acumulada, cuyo período termina siempre al calcular el análisis.
+  let reciente: DesviacionConfirmadaEntrada | undefined;
+  for (const desviacion of desviaciones) {
+    const mejorTipo = reciente && desviacion.tipo === 'golpe' && reciente.tipo === 'hormiga';
+    const mismoTipoMasReciente =
+      reciente &&
+      desviacion.tipo === reciente.tipo &&
+      instanteDesviacion(desviacion) > instanteDesviacion(reciente);
+    if (!reciente || mejorTipo || mismoTipoMasReciente) {
+      reciente = desviacion;
     }
   }
   if (!reciente) {
     return undefined;
   }
+  const inicio = reciente.desde ?? reciente.hasta ?? '';
   return {
-    trayecto_id: reciente.id,
-    inicio: reciente.inicio,
-    fin: reciente.fin,
-    tipo: reciente.posibleRoboCombustible ? 'golpe' : 'hormiga',
-    desde: reciente.eventoDesde,
-    hasta: reciente.eventoHasta,
-    litros: reciente.eventoLitros,
-    lat: reciente.eventLat,
-    lon: reciente.eventLon,
+    trayecto_id: null,
+    inicio,
+    fin: reciente.hasta ?? inicio,
+    tipo: reciente.tipo,
+    desde: reciente.desde,
+    hasta: reciente.hasta,
+    litros: reciente.litros,
+    litros_tolerancia: reciente.toleranciaL,
+    lat: reciente.lat,
+    lon: reciente.lon,
     total: desviaciones.length,
   };
 }
@@ -447,11 +557,6 @@ function acumular(trayecto: TrayectoBoosterFleet, acumulado: AcumuladoCombustibl
     acumulado.kmConfiables += trayecto.kmCubiertos;
     acumulado.litrosConfiables += trayecto.litrosConsumidos;
   }
-  if (trayecto.posibleRoboCombustible || trayecto.posibleRoboHormiga) {
-    acumulado.desviaciones.push(trayecto);
-  }
-  acumulado.golpe = acumulado.golpe || trayecto.posibleRoboCombustible;
-  acumulado.hormiga = acumulado.hormiga || trayecto.posibleRoboHormiga;
   acumulado.faltaCapacidad = acumulado.faltaCapacidad || trayecto.ctaCapacidadEstanque;
   acumulado.hayFuente = acumulado.hayFuente || trayecto.fuenteCombustible != null;
   const notaMala = trayecto.notaCombustible?.includes('dato no confiable') === true;
@@ -523,7 +628,33 @@ function armarCombustible(entrada: EntradaPanelBoosterFleet): PanelBoosterFleet[
     }
     acumular(trayecto, acumulado);
   }
+  // D1: la desviación sale solo del análisis confirmado, no de los trayectos.
+  for (const desviacion of entrada.desviacionesConfirmadas ?? []) {
+    const acumulado = porVehiculo.get(desviacion.vehiculoId);
+    if (!acumulado) {
+      continue;
+    }
+    acumulado.desviaciones.push(desviacion);
+    acumulado.golpe = acumulado.golpe || desviacion.tipo === 'golpe';
+    acumulado.hormiga = acumulado.hormiga || desviacion.tipo === 'hormiga';
+  }
+  // Con sensor de nivel el consumo sale del análisis entre cargas (30 días).
+  // Sirve para comparar el L/100 km, pero no entra a los totales de la ventana.
+  for (const consumo of entrada.consumosNivel ?? []) {
+    const acumulado = porVehiculo.get(consumo.vehiculoId);
+    if (!acumulado) {
+      continue;
+    }
+    acumulado.porNivel = consumo;
+    acumulado.hayLitros = false;
+    acumulado.litrosMedidos = 0;
+    acumulado.kmConfiables = consumo.km;
+    acumulado.litrosConfiables = consumo.litros;
+  }
   for (const acumulado of porVehiculo.values()) {
+    if (acumulado.porNivel) {
+      continue;
+    }
     if (acumulado.hayLitros) {
       litrosFlota += acumulado.litrosMedidos;
       hayLitrosFlota = true;
@@ -546,6 +677,11 @@ function armarCombustible(entrada: EntradaPanelBoosterFleet): PanelBoosterFleet[
     }
     return [{ id: vehiculo.id, ratio }];
   });
+
+  const balancePorVehiculo = new Map(
+    (entrada.balancesMes ?? []).map((balance) => [balance.vehiculoId, balance]),
+  );
+  const sinCargasMes = new Set(entrada.vehiculosSinCargasMes ?? []);
 
   const vehiculos = flota
     .map((vehiculo) => {
@@ -570,15 +706,45 @@ function armarCombustible(entrada: EntradaPanelBoosterFleet): PanelBoosterFleet[
         alertas.push('falta_capacidad');
       }
       const desviacion = desviacionDe(acumulado.desviaciones);
+      const balance = balancePorVehiculo.get(vehiculo.id);
       return {
         vehiculo_id: vehiculo.id,
         patente: vehiculo.patente,
         senal: senalDe(vehiculo, acumulado, consumoAlto),
         litros: acumulado.hayLitros ? redondear1(acumulado.litrosMedidos) : null,
-        km: acumulado.kmConfiables > 0 ? redondear1(acumulado.kmConfiables) : null,
+        km:
+          !acumulado.porNivel && acumulado.kmConfiables > 0
+            ? redondear1(acumulado.kmConfiables)
+            : null,
         litros_por_100_km: ratio,
         alertas,
         ...(desviacion ? { desviacion } : {}),
+        ...(acumulado.porNivel
+          ? {
+              consumo_nivel: {
+                km: redondear1(acumulado.porNivel.km),
+                litros: redondear1(acumulado.porNivel.litros),
+                litros_por_100_km: ratio,
+                dias: DIAS_CONSUMO_NIVEL,
+              },
+            }
+          : {}),
+        ...(balance
+          ? {
+              balance_mes: {
+                desde: balance.desde,
+                hasta: balance.hasta,
+                cargado_l: balance.cargadoL,
+                motor_l: balance.motorL,
+                cambio_estanque_l: balance.cambioEstanqueL,
+                faltante_l: balance.faltanteL,
+                tolerancia_l: balance.toleranciaL,
+                supera: balance.supera,
+              },
+            }
+          : sinCargasMes.has(vehiculo.id)
+            ? { registrar_cargas: true as const }
+            : {}),
       };
     })
     .sort(
@@ -918,6 +1084,8 @@ function armarMantenciones(entrada: EntradaPanelBoosterFleet): PanelBoosterFleet
 
 export function componerPanelBoosterFleet(entrada: EntradaPanelBoosterFleet): PanelBoosterFleet {
   return {
+    // Las llena la ruta del API (`.specs/frente2-cierre` §3.4); el panel no las calcula.
+    solicitudes_booster_abiertas: [],
     configuracion: {
       slug: CONFIGURACION_BOOSTER_FLEET.slug,
       nombre: CONFIGURACION_BOOSTER_FLEET.nombre,
