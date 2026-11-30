@@ -150,6 +150,64 @@ function aAgenda(viaje: ViajeInicio, ahora: Date, verMontos: boolean): AgendaIte
   };
 }
 
+/** Un recorrido ya entregado que se puede publicar otra vez. */
+export interface CargaRepetible {
+  /** La carga más reciente de ese recorrido: es la que se copia. */
+  id: string;
+  titulo: string;
+  detalle: string;
+}
+
+const REPETIBLES_TOPE = 3;
+
+function claveRecorrido(viaje: ViajeInicio): string {
+  const limpio = (t: string) => t.trim().replace(/\s+/g, ' ').toLocaleLowerCase('es');
+  return `${limpio(viaje.origen)}|${limpio(viaje.destino)}`;
+}
+
+/**
+ * Los recorridos entregados que más se repiten, para el bloque «Repetir una
+ * carga» del Inicio (`.specs/frente6-publicar-repetir` §Salidas 5). A igual
+ * número de entregas, primero el más reciente.
+ */
+export function cargasParaRepetir(
+  viajes: Panel<ViajeInicio[]>,
+  tope: number = REPETIBLES_TOPE,
+): CargaRepetible[] {
+  if (viajes.estado !== 'listo') {
+    return [];
+  }
+  const grupos = new Map<string, { ultima: ViajeInicio; veces: number }>();
+  for (const viaje of viajes.valor) {
+    if (pipelineDe(viaje.status) !== 'entregada') {
+      continue;
+    }
+    const clave = claveRecorrido(viaje);
+    const grupo = grupos.get(clave);
+    if (!grupo) {
+      grupos.set(clave, { ultima: viaje, veces: 1 });
+      continue;
+    }
+    grupo.veces += 1;
+    if (recencia(viaje) > recencia(grupo.ultima)) {
+      grupo.ultima = viaje;
+    }
+  }
+  return [...grupos.values()]
+    .sort((a, b) => b.veces - a.veces || recencia(b.ultima) - recencia(a.ultima))
+    .slice(0, Math.max(0, tope))
+    .map(({ ultima, veces }) => ({
+      id: ultima.id,
+      titulo: ruta(ultima),
+      detalle: `${ultima.destino.trim()} · ${veces === 1 ? '1 entrega' : `${veces} entregas`}`,
+    }));
+}
+
+function recencia(viaje: ViajeInicio): number {
+  const ts = viaje.pickupInicio ? Date.parse(viaje.pickupInicio) : Number.NaN;
+  return Number.isNaN(ts) ? 0 : ts;
+}
+
 export function buildGeneradorHoy(
   viajes: Panel<ViajeInicio[]>,
   certificados: Panel<CertificadoInicio[]>,

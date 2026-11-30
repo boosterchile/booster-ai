@@ -30,7 +30,7 @@ Que cada corrida de «E2E Staging» ejecute pruebas reales contra staging: siemp
 - [x] Sin credenciales, las pruebas de sesión se saltan y las públicas corren: la corrida ya no queda en «todo saltado».
 - [x] El smoke de rate limit pasa contra staging y se niega contra un host que no es de staging.
 - [x] Lint y typecheck de la web en verde.
-- [ ] **Lo comprueba el PO o el nightly:** con el usuario de prueba sembrado, las pruebas de sesión corren.
+- [x] **Comprobado el 2026-11-30 (corrida 46493036175):** con los usuarios de prueba sembrados, las pruebas de sesión corren.
 
 ## Usuarios de prueba en staging
 
@@ -59,7 +59,7 @@ El login por RUT admite 5 intentos cada 15 minutos por RUT y cuenta también los
 - [x] Cada guarda aborta la siembra antes de conectarse a la base: sin destino, con el proyecto de prod, con el emulador, con una clave publicada y con una trivial.
 - [x] Sin credenciales, la suite corre contra staging en los cuatro navegadores: pasan las públicas y se saltan las de sesión.
 - [x] **Lo corrió el PO el 2026-11-30:** `scripts/db/seed-staging-e2e.sh` sembró staging y configuró GitHub.
-- [ ] **Lo comprueba la siguiente corrida de «E2E Staging»:** las pruebas con sesión de los dos roles pasan.
+- [x] **Corrida 46493036175 del 2026-11-30, en verde:** 31 pasadas y 21 saltadas. El reporte no lista prueba por prueba; que las 7 de sesión pasaron en Chromium se deduce de la cuenta (13 por navegador: 7 de sesión y 6 públicas).
 
 ### Sin verificar
 
