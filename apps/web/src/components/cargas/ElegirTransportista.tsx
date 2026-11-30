@@ -2,8 +2,8 @@ import { Button, FootprintSeal } from '@booster-ai/ui-components';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeftRight, Hourglass, Truck } from 'lucide-react';
 import { useState } from 'react';
-import { plazoEnPalabras } from '../../hooks/use-offers.js';
 import { ApiError, api } from '../../lib/api-client.js';
+import { plazoEnPalabras } from '../../lib/postulacion.js';
 
 /**
  * «Elegir transportista» (maqueta `GeneradorElegir`; ADR-095 §2 y decisión 4;

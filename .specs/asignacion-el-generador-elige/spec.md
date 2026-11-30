@@ -117,7 +117,15 @@ Los frentes 0 y 1 no cambian el modelo de asignación: corrigen dos cosas que AD
 - Al generador no se le muestra el puntaje del matching: ve el orden y los datos de la decisión 4.
 - El retorno con carga solo se conoce cuando el matching corre con la fórmula v2; si no, sale «sin dato».
 
-**Falta en el frente 3**: las pantallas (publicar, elegir, ofertas del transportista), la prueba E2E del criterio 12 y los avisos de §4.5.
+**Pantallas, hecho**:
+
+- Publicar: el bloque «Cómo se asigna», con el plazo y los invitados, solo cuando el api ofrece más de una forma. Nace marcada la automática aunque se sugiera «Elijo yo».
+- La carga del generador: el panel «Elegir transportista» con los postulantes en orden y la confirmación antes de asignar. El estado se lee «Esperando tu elección».
+- Ofertas del transportista: «Postular» en vez de «Aceptar oferta», la sección «Tus postulaciones» con «Retirar postulación», y el aviso de las que el generador no eligió.
+
+**Prueba E2E** (criterio 12): `apps/web/e2e-conductor/elijo-yo.spec.ts`, con `seed:elijo-yo-e2e`. La carga se siembra ya publicada porque la forma está apagada en el api del E2E; publicar con la forma lo cubren las pruebas del api y del formulario.
+
+**Falta en el frente 3**: los avisos de §4.5 (al generador cuando alguien postula o vence el plazo; al transportista cuando lo eligen o no). Hoy cada parte lo ve al abrir su pantalla, que se refresca cada 30 segundos. Y encender la forma en el api del E2E para que la prueba también publique: es una variable en `.github/workflows/e2e-pr.yml`, archivo de quality gates que necesita el permiso del PO.
 
 ## 6. Criterios de éxito
 

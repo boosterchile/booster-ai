@@ -9,8 +9,8 @@ import {
   useEcoPreview,
   useRejectOfferMutation,
 } from '../../hooks/use-offers.js';
-import { esPostulacion, plazoEnPalabras } from '../../hooks/use-offers.js';
 import { ApiError } from '../../lib/api-client.js';
+import { esPostulacion, plazoEnPalabras } from '../../lib/postulacion.js';
 import { CifraHuella } from '../huella/CifraHuella.js';
 import { EcoRouteMapPreview } from './EcoRouteMapPreview.js';
 

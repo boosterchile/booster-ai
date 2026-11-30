@@ -10,9 +10,9 @@ import { ViajeAbiertoCard } from '../components/offers/ViajeAbiertoCard.js';
 import { VoiceAcceptOfferControl } from '../components/offers/VoiceAcceptOfferControl.js';
 import { useViajesAbiertos } from '../hooks/use-marketplace.js';
 import type { MeResponse } from '../hooks/use-me.js';
-import { esPostulacion } from '../hooks/use-offers.js';
 import { useOffersMine } from '../hooks/use-offers.js';
 import { flagsDe } from '../lib/capacidades.js';
+import { esPostulacion } from '../lib/postulacion.js';
 
 type MeOnboarded = Extract<MeResponse, { needs_onboarding: false }>;
 
@@ -51,11 +51,14 @@ function OfertasPage({ me }: { me: MeOnboarded }) {
   const offersQuery = useOffersMine({ enabled: isCarrier });
   // ADR-095: postulaciones que esperan la elección del generador.
   const postuladasQuery = useOffersMine({ status: 'postulada', enabled: isCarrier });
-  const postuladas = postuladasQuery.data?.offers ?? [];
+  // Se filtra por estado además de pedirlo: la lista nunca mezcla estados.
+  const postuladas = (postuladasQuery.data?.offers ?? []).filter((o) => o.status === 'postulada');
   // Postulaciones que el generador no eligió: el transportista tiene que saberlo.
   const reemplazadasQuery = useOffersMine({ status: 'reemplazada', enabled: isCarrier });
   const noElegidas = (reemplazadasQuery.data?.offers ?? [])
-    .filter((o) => esPostulacion(o.trip_request) && o.responded_at !== null)
+    .filter(
+      (o) => o.status === 'reemplazada' && esPostulacion(o.trip_request) && o.responded_at !== null,
+    )
     .slice(0, 5);
   // BARH-23: cargas en zona sin oferta propia (marketplace abierto).
   const abiertosQuery = useViajesAbiertos({ enabled: isCarrier && flags.aceptarOferta });

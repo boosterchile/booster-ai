@@ -1,12 +1,9 @@
 import { Button } from '@booster-ai/ui-components';
 import { Hourglass, MapPin } from 'lucide-react';
 import { useState } from 'react';
-import {
-  type OfferPayload,
-  plazoEnPalabras,
-  useRetirarPostulacionMutation,
-} from '../../hooks/use-offers.js';
+import { type OfferPayload, useRetirarPostulacionMutation } from '../../hooks/use-offers.js';
 import { ApiError } from '../../lib/api-client.js';
+import { plazoEnPalabras } from '../../lib/postulacion.js';
 
 /**
  * Una postulación del transportista que espera la elección del generador

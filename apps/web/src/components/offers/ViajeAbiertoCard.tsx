@@ -3,8 +3,8 @@ import { useNavigate } from '@tanstack/react-router';
 import { Check, Loader2, MapPin, Package } from 'lucide-react';
 import { useState } from 'react';
 import { type ViajeAbiertoPayload, useReclamarViajeMutation } from '../../hooks/use-marketplace.js';
-import { esPostulacion, plazoEnPalabras } from '../../hooks/use-offers.js';
 import { ApiError } from '../../lib/api-client.js';
+import { esPostulacion, plazoEnPalabras } from '../../lib/postulacion.js';
 
 const CARGO_LABELS: Record<string, string> = {
   carga_seca: 'Carga seca',
