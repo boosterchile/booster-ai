@@ -921,6 +921,80 @@ function sqlDe(
 // GET /trip-requests-v2/:id (detail)
 // =============================================================================
 
+/** Valores ligados de un predicado de drizzle (los `Param` de sus chunks). */
+function valoresDelPredicado(nodo: unknown, vistos = new Set<unknown>()): unknown[] {
+  if (nodo === null || typeof nodo !== 'object' || vistos.has(nodo)) {
+    return [];
+  }
+  vistos.add(nodo);
+  if (Array.isArray(nodo)) {
+    return nodo.flatMap((hijo) => valoresDelPredicado(hijo, vistos));
+  }
+  const registro = nodo as Record<string, unknown>;
+  const propios = nodo.constructor?.name === 'Param' && 'value' in registro ? [registro.value] : [];
+  return [...propios, ...valoresDelPredicado(registro.queryChunks, vistos)];
+}
+
+describe('GET /trip-requests-v2/lugares-usados', () => {
+  it('sin userContext → 401', async () => {
+    const app = await buildAppWith({ db: makeQueryDb({}), userContext: null });
+    const res = await app.request('/trip-requests-v2/lugares-usados');
+    expect(res.status).toBe(401);
+  });
+
+  it('empresa no es generador de carga → 403', async () => {
+    const app = await buildAppWith({
+      db: makeQueryDb({}),
+      userContext: buildUserContext({ isGeneradorCarga: false, isTransportista: true }),
+    });
+    const res = await app.request('/trip-requests-v2/lugares-usados');
+    expect(res.status).toBe(403);
+  });
+
+  it('200 con los lugares de las cargas de la empresa activa, sin tomarse por un id', async () => {
+    const fila = {
+      originAddressRaw: 'Miraflores 475, Coquimbo',
+      originRegionCode: 'IV',
+      originComunaCode: '04102',
+      originLatitude: '-29.9533000',
+      originLongitude: '-71.3436000',
+      destinationAddressRaw: 'Av. Balmaceda 1111, La Serena',
+      destinationRegionCode: 'IV',
+      destinationComunaCode: '04101',
+      destinationLatitude: '-29.9120000',
+      destinationLongitude: '-71.2510000',
+    };
+    const db = makeQueryDb({
+      limitRows: [
+        [
+          { ...fila, createdAt: new Date('2026-11-20T12:00:00Z') },
+          { ...fila, createdAt: new Date('2026-11-10T12:00:00Z') },
+        ],
+      ],
+    });
+    const app = await buildAppWith({ db, userContext: buildUserContext({ empresaId: 'emp-7' }) });
+    const res = await app.request('/trip-requests-v2/lugares-usados');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      lugares: Array<{ address_raw: string; retiros: number; entregas: number }>;
+    };
+    expect(body.lugares).toEqual([
+      expect.objectContaining({ address_raw: 'Miraflores 475, Coquimbo', retiros: 2, entregas: 0 }),
+      expect.objectContaining({
+        address_raw: 'Av. Balmaceda 1111, La Serena',
+        retiros: 0,
+        entregas: 2,
+        latitude: -29.912,
+        longitude: -71.251,
+        ultimo_uso: '2026-11-20T12:00:00.000Z',
+      }),
+    ]);
+    // Una sola lectura, filtrada por la empresa activa.
+    expect(db.whereCalls).toHaveLength(1);
+    expect(valoresDelPredicado(db.whereCalls[0])).toContain('emp-7');
+  });
+});
+
 describe('GET /trip-requests-v2/:id', () => {
   it('sin userContext → 401', async () => {
     const app = await buildAppWith({ db: makeQueryDb({}), userContext: null });
@@ -950,9 +1024,13 @@ describe('GET /trip-requests-v2/:id', () => {
               originAddressRaw: 'origen',
               originRegionCode: 'XIII',
               originComunaCode: null,
+              originLatitude: '-33.4100000',
+              originLongitude: '-70.5700000',
               destinationAddressRaw: 'destino',
               destinationRegionCode: 'VIII',
               destinationComunaCode: null,
+              destinationLatitude: null,
+              destinationLongitude: null,
               cargoType: 'carga_seca',
               cargoWeightKg: 1500,
               cargoVolumeM3: null,
@@ -1004,6 +1082,13 @@ describe('GET /trip-requests-v2/:id', () => {
       metrics: unknown | null;
     };
     expect(body.trip_request.id).toBe('trip-1');
+    // frente6-publicar-repetir: el detalle trae los puntos para repetir la carga.
+    expect(body.trip_request).toMatchObject({
+      origin_latitude: -33.41,
+      origin_longitude: -70.57,
+      destination_latitude: null,
+      destination_longitude: null,
+    });
     // editar-anular-cargas: datos libres y acciones permitidas en el detalle.
     expect(body.trip_request).toMatchObject({
       consignee: { name: 'Bodega', phone_e164: '+56911111111', email: null },

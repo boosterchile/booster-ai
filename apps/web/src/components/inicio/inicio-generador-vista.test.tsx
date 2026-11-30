@@ -120,6 +120,35 @@ describe('InicioGenerador', () => {
     expect(screen.queryByText('Sin cargas publicadas')).not.toBeInTheDocument();
   });
 
+  it('ofrece repetir los recorridos entregados, y al visualizador no', () => {
+    const negocio = buildGeneradorHoy({ estado: 'vacio' }, { estado: 'vacio' }, new Date(), {
+      soloLectura: false,
+    });
+    const repetibles = [
+      { id: 'carga-9', titulo: 'Coquimbo → La Serena', detalle: 'Av. Balmaceda 1111 · 4 entregas' },
+    ];
+    const vista = (soloLectura: boolean) => (
+      <InicioGeneradorVista
+        saludo="Buenas tardes, Paula"
+        linea="Martes 24 de noviembre · Frutas del Elqui · Generador de carga"
+        negocio={negocio}
+        accesos={[]}
+        soloLectura={soloLectura}
+        repetibles={repetibles}
+        onReintentar={() => undefined}
+      />
+    );
+    const { unmount } = render(vista(false));
+    expect(screen.getByTestId('inicio-repetir-carga')).toHaveTextContent('Av. Balmaceda 1111');
+    expect(screen.getByRole('link', { name: 'Repetir Coquimbo → La Serena' })).toHaveAttribute(
+      'href',
+      '/app/cargas/nueva',
+    );
+    unmount();
+    render(vista(true));
+    expect(screen.queryByTestId('inicio-repetir-carga')).not.toBeInTheDocument();
+  });
+
   it('el visualizador ve Ver en vez de publicar', async () => {
     apiGetSpy.mockResolvedValue({ trip_requests: [], certificates: [] });
     renderInicio('visualizador');

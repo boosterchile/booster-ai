@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { INICIO_GASTO_GENERADOR_ACTIVO } from './flags.js';
 import * as flags from './flags.js';
-import { type CertificadoInicio, type ViajeInicio, buildGeneradorHoy } from './generador.js';
+import {
+  type CertificadoInicio,
+  type ViajeInicio,
+  buildGeneradorHoy,
+  cargasParaRepetir,
+} from './generador.js';
 import type { Panel } from './generador.js';
 
 const AHORA = new Date('2026-10-19T15:00:00.000Z');
@@ -159,5 +164,43 @@ describe('buildGeneradorHoy', () => {
       soloLectura: false,
     });
     expect(borde.mes).toBe('noviembre');
+  });
+});
+
+describe('cargasParaRepetir', () => {
+  it('agrupa las entregadas por recorrido, las más repetidas primero, con la carga más reciente', () => {
+    const repetibles = cargasParaRepetir(
+      listo([
+        viaje({ id: 'a1', status: 'entregado', pickupInicio: '2026-10-01T12:00:00.000Z' }),
+        viaje({ id: 'a2', status: 'entregado', pickupInicio: '2026-10-10T12:00:00.000Z' }),
+        viaje({
+          id: 'a3',
+          status: 'entregado',
+          destino: ' centro,  rancagua ',
+          pickupInicio: null,
+        }),
+        viaje({
+          id: 'b1',
+          status: 'entregado',
+          destino: 'Puerto, Valparaíso',
+          pickupInicio: '2026-10-15T12:00:00.000Z',
+        }),
+        viaje({ id: 'c1', status: 'en_proceso', destino: 'Mall, Talca' }),
+        viaje({ id: 'd1', status: 'cancelado', destino: 'Feria, Curicó' }),
+      ]),
+    );
+    expect(repetibles).toEqual([
+      { id: 'a2', titulo: 'Santiago → Rancagua', detalle: 'Centro, Rancagua · 3 entregas' },
+      { id: 'b1', titulo: 'Santiago → Valparaíso', detalle: 'Puerto, Valparaíso · 1 entrega' },
+    ]);
+  });
+
+  it('respeta el tope y no ofrece nada mientras los viajes no están listos', () => {
+    const entregadas = ['Uno, Talca', 'Dos, Curicó', 'Tres, Linares', 'Cuatro, Chillán'].map(
+      (destino, i) => viaje({ id: `v${i}`, status: 'entregado', destino }),
+    );
+    expect(cargasParaRepetir(listo(entregadas))).toHaveLength(3);
+    expect(cargasParaRepetir({ estado: 'cargando' })).toEqual([]);
+    expect(cargasParaRepetir({ estado: 'error' })).toEqual([]);
   });
 });

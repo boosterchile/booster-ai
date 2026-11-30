@@ -59,6 +59,19 @@ test.describe('revisión de teclado ante un control que cambia durante el recorr
     await expectTeclado(page, 'página de prueba');
   });
 
+  test('un grupo de opciones nativo cuenta como una sola parada de Tab', async ({ page }) => {
+    // El navegador deja entrar con Tab a una opción del grupo; las demás se
+    // recorren con las flechas (frente 6: lugares guardados al publicar).
+    await page.setContent(
+      PAGINA(`<fieldset><legend>Retiro</legend>
+        <label><input type="radio" name="retiro" value="a" /> Bodega</label>
+        <label><input type="radio" name="retiro" value="b" /> Planta</label>
+        <label><input type="radio" name="retiro" value="c" /> Otra dirección</label>
+      </fieldset>`),
+    );
+    await expectTeclado(page, 'página de prueba');
+  });
+
   test('un control que sigue en pantalla y no se alcanza sigue siendo un fallo', async ({
     page,
   }) => {

@@ -1,11 +1,12 @@
-import { Clock } from 'lucide-react';
+import { Link } from '@tanstack/react-router';
+import { Clock, Repeat } from 'lucide-react';
 import { TotalHuella } from '../huella/CifraHuella.js';
 import type { NavItem } from '../nav-items.js';
 import { AccesosGrid } from './accesos-grid.js';
 import { AgendaList, AgendaTable } from './agenda.js';
 import { AvisoChips, AvisosCard } from './avisos.js';
 import { INICIO_GASTO_GENERADOR_ACTIVO } from './flags.js';
-import type { GeneradorHoy } from './generador.js';
+import type { CargaRepetible, GeneradorHoy } from './generador.js';
 import { InicioShell } from './inicio-shell.js';
 import { MapPreviewCard } from './map-preview-card.js';
 import { MoneyPair } from './money-pair.js';
@@ -19,8 +20,11 @@ export function InicioGeneradorVista({
   negocio,
   accesos,
   soloLectura,
+  repetibles = [],
   onReintentar,
 }: {
+  /** Recorridos entregados que se pueden publicar otra vez. */
+  repetibles?: CargaRepetible[];
   saludo: string;
   linea: string;
   negocio: GeneradorHoy;
@@ -44,6 +48,7 @@ export function InicioGeneradorVista({
             <GastoHuella negocio={negocio} onReintentar={onReintentar} />
           </div>
           <Retiros negocio={negocio} onReintentar={onReintentar} />
+          {!soloLectura && repetibles.length > 0 ? <RepetirCarga repetibles={repetibles} /> : null}
         </div>
         <div className="mt-4 hidden min-w-0 space-y-4 md:mt-0 md:block">
           <MapPreviewCard
@@ -61,6 +66,37 @@ export function InicioGeneradorVista({
       </div>
       <AccesosGrid items={accesos} />
     </InicioShell>
+  );
+}
+
+/** frente6-publicar-repetir: la misma carga otra vez, cambiando solo la fecha. */
+function RepetirCarga({ repetibles }: { repetibles: CargaRepetible[] }) {
+  return (
+    <NegocioBlock
+      titulo="Repetir una carga"
+      testId="inicio-repetir-carga"
+      enlace={{ to: '/app/cargas', label: 'Todas mis cargas' }}
+    >
+      <ul className="divide-y divide-neutral-100">
+        {repetibles.map((carga) => (
+          <li key={carga.id} className="flex items-center justify-between gap-3 py-2">
+            <div className="min-w-0">
+              <p className="truncate font-medium text-neutral-900 text-sm">{carga.titulo}</p>
+              <p className="truncate text-neutral-600 text-xs">{carga.detalle}</p>
+            </div>
+            <Link
+              to="/app/cargas/nueva"
+              search={{ repetir: carga.id }}
+              aria-label={`Repetir ${carga.titulo}`}
+              className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-md border border-primary-300 px-3 font-semibold text-primary-700 text-sm hover:bg-primary-50"
+            >
+              <Repeat className="h-4 w-4" aria-hidden="true" />
+              Repetir
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </NegocioBlock>
   );
 }
 

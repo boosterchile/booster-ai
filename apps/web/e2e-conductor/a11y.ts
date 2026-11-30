@@ -153,6 +153,10 @@ export async function expectTeclado(page: Page, pantalla: string): Promise<void>
             ['date', 'datetime-local', 'time', 'month', 'week'].includes(el.type)
               ? 6
               : 1,
+          // Un grupo de opciones nativo es una sola parada de Tab; dentro se
+          // recorre con las flechas (patrón estándar del radio group).
+          grupoRadio:
+            el instanceof HTMLInputElement && el.type === 'radio' && el.name ? el.name : null,
           sinFoco: cadena.map(leer),
         };
       });
@@ -274,7 +278,12 @@ export async function expectTeclado(page: Page, pantalla: string): Promise<void>
   // página durante la revisión (un widget de terceros que se monta y se
   // reemplaza, como el mapa de Google con una clave inválida). No es una falla
   // de 2.1.1; queda anotado en el reporte para que no pase inadvertido.
-  const pendientes = controles.filter((c) => !alcanzados.has(c.id));
+  const gruposAlcanzados = new Set(
+    controles.filter((c) => c.grupoRadio !== null && alcanzados.has(c.id)).map((c) => c.grupoRadio),
+  );
+  const pendientes = controles.filter(
+    (c) => !alcanzados.has(c.id) && !(c.grupoRadio !== null && gruposAlcanzados.has(c.grupoRadio)),
+  );
   const desaparecidos = pendientes.filter((c) => !vigentes.has(c.id)).map((c) => c.descripcion);
   if (desaparecidos.length > 0) {
     test.info().annotations.push({
