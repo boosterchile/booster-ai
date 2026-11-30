@@ -1,6 +1,6 @@
 # Asignación en Booster Spot: el generador elige
 
-**Estado**: borrador, **pendiente de aprobación del PO**. No se toca el matching ni la asignación hasta que esta spec quede aceptada y las preguntas de §9 tengan respuesta.
+**Estado**: aceptada. El PO la aprobó en el chat del 2026-11-30 («De acuerdo») con las opciones recomendadas de §9.
 **Decisión que implementa**: [ADR-095](../../docs/adr/095-asignacion-el-generador-elige.md) (vigente, 2026-11-25). Esta spec no decide nada que el ADR no haya decidido: lo baja a datos, rutas, pantallas y criterios comprobables, y deja como preguntas lo que el ADR no cierra.
 **Dominio crítico** (matching y dinero): cada frente se construye con la prueba primero y el rojo exhibido en el PR.
 **Se apoya en**: [ADR-090](../../docs/adr/090-matching-desde-la-carga-vehiculo-al-despachar.md) (elegibilidad y vehículo al despachar, sin cambio), [ADR-094](../../docs/adr/094-comision-dentro-del-precio-del-generador.md) y `.specs/comision-dentro-del-precio/` (la oferta ya nace con lo que recibe el transportista, frente 3, #1145), `.specs/frente6-publicar-repetir/` (el formulario de publicar).
@@ -128,16 +128,16 @@ Los frentes 0 y 1 no cambian el modelo de asignación: corrigen dos cosas que AD
 - La carta de porte (frente 8 de `comision-dentro-del-precio`).
 - Calificaciones entre generador y transportista.
 
-## 9. Preguntas para el PO
+## 9. Decisiones del PO (2026-11-30)
 
-Cada una trae la opción que recomiendo. Con un «de acuerdo» basta para tomar las recomendadas.
+El PO respondió «De acuerdo» a las nueve preguntas, tomando la opción recomendada en cada una.
 
-1. **Activación.** El rediseño sale a todos al liberarse, pero esto cambia la asignación y el dinero. Recomiendo un interruptor por forma, apagado al desplegar, que enciendes tú: primero «Elijo yo», después «Directa», y «Pido ofertas» junto con el modelo de precios nuevo.
-2. **Carga inmediata y programada mientras no exista la modalidad por plazo** (frente 7 de `comision-dentro-del-precio`). Recomiendo usar desde ya el umbral de 24 horas entre la publicación y el retiro, solo para la forma por defecto y el plazo, sin tocar la tasa.
-3. **Carga con el retiro a menos de 2 horas y media.** El plazo de la inmediata no puede pasar de 2 horas antes del retiro, así que no queda tiempo para elegir. Recomiendo ofrecer ahí solo «Automática» y «Directa».
-4. **El precio en el orden de los postulantes** (ADR-095 lo deja abierto). Recomiendo que el orden siga siendo el del matching y que el generador pueda ordenar la lista por precio; el precio no entra a la fórmula.
-5. **El máximo en «Pido ofertas»: ¿el transportista lo ve?** Recomiendo mostrarle el máximo que puede pedir, ya convertido a lo que recibe, para que no oferte a ciegas y sea rechazado.
-6. **«Directa», si el invitado no acepta.** Recomiendo que el generador elija al publicar a qué forma pasa la carga (por defecto, la que corresponde a su tipo), y que la invitación dure lo mismo que el plazo para elegir.
-7. **Causa justificada: quién la da por acreditada.** Recomiendo que el transportista suba el respaldo dentro de 24 horas y que alguien de Booster lo acepte o rechace en el panel; mientras no se resuelve, el desistimiento no cuenta.
-8. **No presentarse: quién lo declara.** Recomiendo que lo marque el generador desde la carga cuando terminó la ventana de retiro sin recogida, y que Booster pueda revertirlo en el panel.
-9. **Comisión máxima 50 %.** La versión publicada en producción hay que leerla antes de bajar el máximo: si una tasa guardada supera 50, la configuración dejaría de validar. La leo en solo lectura como primer paso del frente 0 y te aviso si aparece algo.
+1. **Activación.** Un interruptor por forma, apagado al desplegar, que enciende el PO: primero «Elijo yo», después «Directa», y «Pido ofertas» junto con el modelo de precios nuevo.
+2. **Carga inmediata y programada mientras no exista la modalidad por plazo** (frente 7 de `comision-dentro-del-precio`). Se usa el umbral de 24 horas entre la publicación y el retiro, solo para la forma por defecto y el plazo, sin tocar la tasa.
+3. **Carga con el retiro a menos de 2 horas y media.** Solo se ofrecen «Automática» y «Directa»: el plazo de la inmediata no puede pasar de 2 horas antes del retiro y no queda tiempo para elegir.
+4. **El precio en el orden de los postulantes.** El orden sigue siendo el del matching y el generador puede ordenar la lista por precio; el precio no entra a la fórmula.
+5. **El máximo en «Pido ofertas».** El transportista ve el máximo que puede pedir, ya convertido a lo que recibe.
+6. **«Directa», si el invitado no acepta.** El generador elige al publicar a qué forma pasa la carga (por defecto, la que corresponde a su tipo), y la invitación dura lo mismo que el plazo para elegir.
+7. **Causa justificada.** El transportista sube el respaldo dentro de 24 horas y alguien de Booster lo acepta o rechaza en el panel; mientras no se resuelve, el desistimiento no cuenta.
+8. **No presentarse.** Lo marca el generador desde la carga cuando terminó la ventana de retiro sin recogida, y Booster puede revertirlo en el panel.
+9. **Comisión máxima 50 %.** Antes de bajar el máximo se lee en solo lectura la versión publicada en producción: si una tasa guardada supera 50, la configuración dejaría de validar. Es el primer paso del frente 0 y se le informa al PO si aparece algo.
