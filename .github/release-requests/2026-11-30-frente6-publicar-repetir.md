@@ -15,7 +15,7 @@
   - Prueba E2E `publicar-y-repetir.spec.ts`.
 - **#1079** y **#1150**, ya en `main` y sin desplegar: la siembra de usuarios de prueba y el arreglo del inicio de sesión del E2E de staging. No corren en producción.
 - **#1153**: la spec de ADR-095 («el generador elige»), en borrador. Solo documentación.
-- Documentación del handoff (#1148, #1149 y esta solicitud).
+- Documentación del handoff (#1148, #1149, #1154 y esta solicitud).
 
 ## Qué no cambia
 
