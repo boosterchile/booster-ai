@@ -162,8 +162,25 @@ export function createOfferRoutes(opts: {
           ? { notifyTrackingLinkEmail: opts.notifyTrackingLinkEmail }
           : {}),
       });
+      if (result.postulada) {
+        // ADR-095 §2: en «Elijo yo» no hay asignación hasta que el generador elige.
+        return c.json(
+          {
+            postulada: true,
+            offer: {
+              id: result.offer.id,
+              status: result.offer.status,
+              responded_at: result.offer.respondedAt,
+            },
+            assignment: null,
+            superseded_offer_ids: [],
+          },
+          200,
+        );
+      }
       return c.json(
         {
+          postulada: false,
           offer: {
             id: result.offer.id,
             status: result.offer.status,

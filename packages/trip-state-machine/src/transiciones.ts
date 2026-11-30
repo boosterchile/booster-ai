@@ -129,6 +129,14 @@ export function esAceptableOferta(estado: EstadoViaje): boolean {
   return estado === 'ofertas_enviadas';
 }
 
+/**
+ * ADR-095 §2: un transportista puede postular mientras la carga tiene ofertas
+ * enviadas o ya espera la elección (otros postularon antes).
+ */
+export function aceptaPostulacion(estado: EstadoViaje): boolean {
+  return estado === 'ofertas_enviadas' || estado === 'esperando_eleccion';
+}
+
 /** ADR-095 §2: el generador elige entre los postulantes. */
 export function esElegiblePorGenerador(estado: EstadoViaje): boolean {
   return estado === 'esperando_eleccion';

@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { Logger } from '@booster-ai/logger';
-import { esAceptableOferta, esEstadoViaje } from '@booster-ai/trip-state-machine';
-import { and, eq, ne } from 'drizzle-orm';
+import {
+  aceptaPostulacion,
+  assertTransicion,
+  esAceptableOferta,
+  esEstadoViaje,
+} from '@booster-ai/trip-state-machine';
+import { and, eq, inArray, ne } from 'drizzle-orm';
 import { config } from '../config.js';
 import type { Db } from '../db/client.js';
 import {
@@ -78,11 +83,27 @@ export class TripNotAcceptableError extends Error {
   }
 }
 
-export interface AcceptOfferResult {
+/** La oferta se aceptó y el viaje quedó asignado (forma automática o directa). */
+export interface AsignacionResult {
+  postulada: false;
   offer: OfferRow;
   assignment: AssignmentRow;
   supersededOfferIds: string[];
 }
+
+/**
+ * ADR-095 §2 — en «Elijo yo» aceptar es postular: la oferta queda `postulada`
+ * y no hay asignación hasta que el generador elige.
+ */
+export interface PostulacionResult {
+  postulada: true;
+  offer: OfferRow;
+  tripId: string;
+}
+
+export type AcceptOfferResult = AsignacionResult | PostulacionResult;
+
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
 /**
  * Aceptar oferta — atómico:
@@ -95,6 +116,10 @@ export interface AcceptOfferResult {
  *   4. Las demás offers del mismo viaje pasan a 'reemplazada'.
  *   5. trip.estado = 'asignado'.
  *   6. Insert eventos_viaje: asignacion_creada + oferta_aceptada.
+ *
+ * En una carga con forma `elijo_yo` (ADR-095 §2) los pasos 2 a 6 cambian: la
+ * oferta queda `postulada`, el viaje pasa a `esperando_eleccion` y no se crea
+ * asignación. La crea `elegirPostulante` (eleccion-transportista.ts).
  */
 interface AcceptOfferOptions {
   db: Db;
@@ -127,6 +152,13 @@ export async function acceptOffer(opts: AcceptOfferOptions): Promise<AcceptOffer
     },
     async (span) => {
       const result = await acceptOfferInner(opts);
+      if (result.postulada) {
+        setResultAttributes(span, {
+          'booster.trip_id': result.tripId,
+          'booster.offer.postulada': true,
+        });
+        return result;
+      }
       setResultAttributes(span, {
         'booster.trip_id': result.assignment.tripId,
         'booster.assignment_id': result.assignment.id,
@@ -138,270 +170,360 @@ export async function acceptOffer(opts: AcceptOfferOptions): Promise<AcceptOffer
   );
 }
 
+/**
+ * Crea la asignación de una oferta ya marcada como ganadora, dentro de la
+ * transacción de quien llama y con la fila del viaje tomada: la asignación,
+ * su ruta, las demás ofertas sin efecto, el viaje en `asignado` y el evento
+ * `asignacion_creada`. La comparten aceptar (forma automática) y elegir
+ * (ADR-095 §2): en las cuatro formas el viaje asignado nace igual.
+ */
+export async function asignarOfertaEnTx(
+  tx: Tx,
+  opts: {
+    offer: Pick<
+      OfferRow,
+      'id' | 'tripId' | 'empresaId' | 'suggestedVehicleId' | 'proposedPriceClp'
+    >;
+    /** Quién dispara la asignación. NULL si la cierra el sistema (plazo vencido). */
+    userId: string | null;
+    now: Date;
+    /** Estado en que debe estar el viaje: CAS del paso a `asignado`. */
+    estadoViajeDesde: 'ofertas_enviadas' | 'esperando_eleccion';
+    source: 'web' | 'sistema';
+  },
+): Promise<{ assignment: AssignmentRow; supersededOfferIds: string[] }> {
+  const { offer, userId, now, estadoViajeDesde, source } = opts;
+
+  // Crear assignment. UNIQUE (viaje_id) protege contra race.
+  // Phase 5 PR-L1 — generamos `publicTrackingToken` UUID v4 al insert
+  // para habilitar el tracking público del consignee/shipper sin auth
+  // (futuro WhatsApp template + página /tracking/:token).
+  const [assignment] = await tx
+    .insert(assignments)
+    .values({
+      tripId: offer.tripId,
+      offerId: offer.id,
+      empresaId: offer.empresaId,
+      vehicleId: offer.suggestedVehicleId ?? null,
+      status: 'asignado',
+      agreedPriceClp: offer.proposedPriceClp,
+      acceptedAt: now,
+      publicTrackingToken: randomUUID(),
+    })
+    .returning();
+  if (!assignment) {
+    throw new Error('Insert assignment returned no row');
+  }
+
+  // La ruta de dos paradas del servicio (ADR-088). Misma transacción:
+  // no existe una asignación nueva sin ruta.
+  await crearRutaDeAsignacion(tx, { assignment, userId });
+
+  // Otras offers del mismo trip pasan a reemplazada: las pendientes y, en
+  // «Elijo yo», las postulaciones que el generador no eligió.
+  // rls-allowlist: supersede de ofertas hermanas del mismo trip (offer.tripId ya validado) (rls-viabilidad §2)
+  const supersededRows = await tx
+    .update(offers)
+    .set({ status: 'reemplazada', postulacionViva: false, updatedAt: now })
+    .where(
+      and(
+        eq(offers.tripId, offer.tripId),
+        ne(offers.id, offer.id),
+        inArray(offers.status, ['pendiente', 'postulada']),
+      ),
+    )
+    .returning({ id: offers.id });
+
+  // trip → asignado. CAS por estado: redundante con el FOR UPDATE de quien
+  // llama, pero deja el invariante en el SQL (defensa si alguien quita el
+  // lock — mismo patrón que admin-cobra-hoy).
+  const aAsignado = await tx
+    .update(trips)
+    .set({ status: 'asignado', updatedAt: now })
+    .where(and(eq(trips.id, offer.tripId), eq(trips.status, estadoViajeDesde)))
+    .returning({ id: trips.id });
+  if (!aAsignado[0]) {
+    throw new TripNotAcceptableError(offer.tripId, 'status_changed_concurrently');
+  }
+
+  await tx.insert(tripEvents).values({
+    tripId: offer.tripId,
+    assignmentId: assignment.id,
+    eventType: 'asignacion_creada',
+    payload: {
+      assignment_id: assignment.id,
+      empresa_id: offer.empresaId,
+      vehicle_id: assignment.vehicleId,
+      agreed_price_clp: assignment.agreedPriceClp,
+    },
+    source,
+    recordedByUserId: userId,
+  });
+
+  return { assignment, supersededOfferIds: supersededRows.map((r) => r.id) };
+}
+
 async function acceptOfferInner(opts: AcceptOfferOptions): Promise<AcceptOfferResult> {
-  const { db, logger, offerId, empresaId, userId, notifyTrackingLink, notifyTrackingLinkEmail } =
-    opts;
+  const { db, logger, offerId, empresaId, userId } = opts;
 
-  return await db
-    .transaction(async (tx) => {
-      // 1. Cargar y validar offer.
-      const offerRows = await tx.select().from(offers).where(eq(offers.id, offerId)).limit(1);
-      const offer = offerRows[0];
-      if (!offer) {
-        throw new OfferNotFoundError(offerId);
-      }
-      if (offer.empresaId !== empresaId) {
-        throw new OfferNotOwnedError(offerId, empresaId);
-      }
-      if (offer.status !== 'pendiente') {
-        throw new OfferNotPendingError(offerId, offer.status);
-      }
-      if (offer.expiresAt.getTime() < Date.now()) {
-        throw new OfferExpiredError(offerId);
-      }
+  const result = await db.transaction(async (tx): Promise<AcceptOfferResult> => {
+    // 1. Cargar y validar offer.
+    const offerRows = await tx.select().from(offers).where(eq(offers.id, offerId)).limit(1);
+    const offer = offerRows[0];
+    if (!offer) {
+      throw new OfferNotFoundError(offerId);
+    }
+    if (offer.empresaId !== empresaId) {
+      throw new OfferNotOwnedError(offerId, empresaId);
+    }
+    if (offer.status !== 'pendiente') {
+      throw new OfferNotPendingError(offerId, offer.status);
+    }
+    if (offer.expiresAt.getTime() < Date.now()) {
+      throw new OfferExpiredError(offerId);
+    }
 
-      // 1b. Guard del trip con lock de fila: serializa contra la
-      // cancelación del shipper (que también toma FOR UPDATE sobre el
-      // trip). Solo 'ofertas_enviadas' es aceptable — un trip cancelado,
-      // expirado o ya asignado rechaza el accept con 409 en el route.
-      // rls-allowlist: accept de oferta scoped por offer.tripId ya validado (rls-viabilidad §2)
-      const tripRows = await tx
-        .select({ id: trips.id, status: trips.status })
-        .from(trips)
-        .where(eq(trips.id, offer.tripId))
+    // 1b. Guard del trip con lock de fila: serializa contra la
+    // cancelación del shipper (que también toma FOR UPDATE sobre el
+    // trip). Solo 'ofertas_enviadas' es aceptable — un trip cancelado,
+    // expirado o ya asignado rechaza el accept con 409 en el route.
+    // rls-allowlist: accept de oferta scoped por offer.tripId ya validado (rls-viabilidad §2)
+    const tripRows = await tx
+      .select({ id: trips.id, status: trips.status, formaAsignacion: trips.formaAsignacion })
+      .from(trips)
+      .where(eq(trips.id, offer.tripId))
+      .for('update')
+      .limit(1);
+    const trip = tripRows[0];
+    if (!trip) {
+      throw new TripNotAcceptableError(offer.tripId, 'missing');
+    }
+    // ADR-095 §2: en «Elijo yo» aceptar es postular, y se puede mientras la
+    // carga tenga ofertas enviadas o ya espere la elección. «Pido ofertas»
+    // todavía no tiene flujo (frente 6): no se acepta ni se postula.
+    if (trip.formaAsignacion === 'pido_ofertas') {
+      throw new TripNotAcceptableError(offer.tripId, 'forma_no_disponible');
+    }
+    const postula = trip.formaAsignacion === 'elijo_yo';
+    // Legalidad: tabla del package (ADR-061). En la forma automática equivale
+    // al check histórico status==='ofertas_enviadas'.
+    if (
+      !esEstadoViaje(trip.status) ||
+      !(postula ? aceptaPostulacion(trip.status) : esAceptableOferta(trip.status))
+    ) {
+      throw new TripNotAcceptableError(offer.tripId, trip.status);
+    }
+
+    // 1c. Revalidar la oferta DESPUÉS del lock del viaje (editar-anular-cargas
+    // PR1). La lectura del paso 1 es anterior al lock: entre medio otra tx
+    // pudo invalidarla (edición que vuelve a ofertar, anulación). Se relee
+    // con su propio lock y se vuelve a exigir pendiente y vigente.
+    const ofertaBloqueada = (
+      await tx
+        .select({ status: offers.status, expiresAt: offers.expiresAt })
+        .from(offers)
+        .where(and(eq(offers.id, offerId), eq(offers.empresaId, empresaId)))
         .for('update')
-        .limit(1);
-      const trip = tripRows[0];
-      if (!trip) {
-        throw new TripNotAcceptableError(offer.tripId, 'missing');
-      }
-      // Legalidad: tabla del package (ADR-061). Equivale al check
-      // histórico status==='ofertas_enviadas'.
-      if (!esEstadoViaje(trip.status) || !esAceptableOferta(trip.status)) {
-        throw new TripNotAcceptableError(offer.tripId, trip.status);
-      }
+        .limit(1)
+    )[0];
+    if (!ofertaBloqueada || ofertaBloqueada.status !== 'pendiente') {
+      throw new OfferNotPendingError(offerId, ofertaBloqueada?.status ?? 'missing');
+    }
+    if (ofertaBloqueada.expiresAt.getTime() < Date.now()) {
+      throw new OfferExpiredError(offerId);
+    }
 
-      // 1c. Revalidar la oferta DESPUÉS del lock del viaje (editar-anular-cargas
-      // PR1). La lectura del paso 1 es anterior al lock: entre medio otra tx
-      // pudo invalidarla (edición que vuelve a ofertar, anulación). Se relee
-      // con su propio lock y se vuelve a exigir pendiente y vigente.
-      const ofertaBloqueada = (
-        await tx
-          .select({ status: offers.status, expiresAt: offers.expiresAt })
-          .from(offers)
-          .where(and(eq(offers.id, offerId), eq(offers.empresaId, empresaId)))
-          .for('update')
-          .limit(1)
-      )[0];
-      if (!ofertaBloqueada || ofertaBloqueada.status !== 'pendiente') {
-        throw new OfferNotPendingError(offerId, ofertaBloqueada?.status ?? 'missing');
-      }
-      if (ofertaBloqueada.expiresAt.getTime() < Date.now()) {
-        throw new OfferExpiredError(offerId);
-      }
+    const now = new Date();
 
-      const now = new Date();
-
-      // 2. Marcar offer aceptada, con CAS sobre `pendiente`: el UPDATE solo
-      // aplica si la oferta sigue pendiente, aunque algo se cuele entre la
-      // relectura y este punto.
-      const [acceptedOffer] = await tx
+    if (postula) {
+      const [postulada] = await tx
         .update(offers)
         .set({
-          status: 'aceptada',
+          status: 'postulada',
+          postulacionViva: true,
           respondedAt: now,
           responseChannel: 'web',
           updatedAt: now,
         })
         .where(and(eq(offers.id, offerId), eq(offers.status, 'pendiente')))
         .returning();
-      if (!acceptedOffer) {
+      if (!postulada) {
         throw new OfferNotPendingError(offerId, 'cambiada');
       }
-
-      // 3. Crear assignment. UNIQUE (viaje_id) protege contra race.
-      // Phase 5 PR-L1 — generamos `publicTrackingToken` UUID v4 al insert
-      // para habilitar el tracking público del consignee/shipper sin auth
-      // (futuro WhatsApp template + página /tracking/:token).
-      const [assignment] = await tx
-        .insert(assignments)
-        .values({
-          tripId: offer.tripId,
-          offerId: offer.id,
-          empresaId: offer.empresaId,
-          vehicleId: offer.suggestedVehicleId ?? null,
-          status: 'asignado',
-          agreedPriceClp: offer.proposedPriceClp,
-          acceptedAt: now,
-          publicTrackingToken: randomUUID(),
-        })
-        .returning();
-      if (!assignment) {
-        throw new Error('Insert assignment returned no row');
+      // La primera postulación deja la carga esperando la elección.
+      if (trip.status === 'ofertas_enviadas') {
+        assertTransicion(trip.status, 'esperando_eleccion');
+        // rls-allowlist: CAS de estado del viaje bloqueado arriba, scoped por su id.
+        await tx
+          .update(trips)
+          .set({ status: 'esperando_eleccion', updatedAt: now })
+          .where(and(eq(trips.id, offer.tripId), eq(trips.status, 'ofertas_enviadas')));
       }
+      await tx.insert(tripEvents).values({
+        tripId: offer.tripId,
+        eventType: 'postulacion_recibida',
+        payload: { offer_id: offer.id, empresa_id: empresaId },
+        source: 'web',
+        recordedByUserId: userId,
+      });
+      logger.info({ offerId, tripId: offer.tripId, empresaId, userId }, 'postulación recibida');
+      return { postulada: true, offer: postulada, tripId: offer.tripId };
+    }
 
-      // 3b. La ruta de dos paradas del servicio (ADR-088). Misma transacción:
-      // no existe una asignación nueva sin ruta.
-      await crearRutaDeAsignacion(tx, { assignment, userId });
+    // 2. Marcar offer aceptada, con CAS sobre `pendiente`: el UPDATE solo
+    // aplica si la oferta sigue pendiente, aunque algo se cuele entre la
+    // relectura y este punto.
+    const [acceptedOffer] = await tx
+      .update(offers)
+      .set({
+        status: 'aceptada',
+        respondedAt: now,
+        responseChannel: 'web',
+        updatedAt: now,
+      })
+      .where(and(eq(offers.id, offerId), eq(offers.status, 'pendiente')))
+      .returning();
+    if (!acceptedOffer) {
+      throw new OfferNotPendingError(offerId, 'cambiada');
+    }
 
-      // 4. Otras offers del mismo trip pasan a reemplazada.
-      // rls-allowlist: supersede de ofertas hermanas del mismo trip (offer.tripId ya validado) (rls-viabilidad §2)
-      const supersededRows = await tx
-        .update(offers)
-        .set({ status: 'reemplazada', updatedAt: now })
-        .where(
-          and(
-            eq(offers.tripId, offer.tripId),
-            ne(offers.id, offer.id),
-            eq(offers.status, 'pendiente'),
-          ),
-        )
-        .returning({ id: offers.id });
-
-      // 5. trip → asignado. CAS por estado: redundante con el FOR UPDATE
-      // de arriba, pero deja el invariante en el SQL (defensa si alguien
-      // quita el lock — mismo patrón que admin-cobra-hoy).
-      const aAsignado = await tx
-        .update(trips)
-        .set({ status: 'asignado', updatedAt: now })
-        .where(and(eq(trips.id, offer.tripId), eq(trips.status, 'ofertas_enviadas')))
-        .returning({ id: trips.id });
-      if (!aAsignado[0]) {
-        throw new TripNotAcceptableError(offer.tripId, 'status_changed_concurrently');
-      }
-
-      // 6. Audit events.
-      await tx.insert(tripEvents).values([
-        {
-          tripId: offer.tripId,
-          assignmentId: assignment.id,
-          eventType: 'oferta_aceptada',
-          payload: {
-            offer_id: offer.id,
-            empresa_id: empresaId,
-            superseded_count: supersededRows.length,
-          },
-          source: 'web',
-          recordedByUserId: userId,
-        },
-        {
-          tripId: offer.tripId,
-          assignmentId: assignment.id,
-          eventType: 'asignacion_creada',
-          payload: {
-            assignment_id: assignment.id,
-            empresa_id: empresaId,
-            vehicle_id: assignment.vehicleId,
-            agreed_price_clp: assignment.agreedPriceClp,
-          },
-          source: 'web',
-          recordedByUserId: userId,
-        },
-      ]);
-
-      logger.info(
-        {
-          offerId: offer.id,
-          assignmentId: assignment.id,
-          tripId: offer.tripId,
-          empresaId,
-          userId,
-          supersededCount: supersededRows.length,
-        },
-        'offer accepted',
-      );
-
-      return {
-        offer: acceptedOffer,
-        assignment,
-        supersededOfferIds: supersededRows.map((r) => r.id),
-      };
-    })
-    .then(async (result) => {
-      // Cálculo de métricas de carbono — fire-and-forget post-commit. Si
-      // falla, queda assignment sin métricas (recalculable después por cron
-      // o admin); no bloquea el accept response al carrier.
-      try {
-        const metricas = await calcularMetricasEstimadas({
-          db,
-          logger,
-          tripId: result.assignment.tripId,
-          vehicleId: result.assignment.vehicleId || null,
-          // ADR-038: Routes API via ADC. GOOGLE_CLOUD_PROJECT activa la
-          // llamada (distancia más precisa, traffic-aware). Si está ausente,
-          // fallback a la tabla pre-computada Chile.
-          routesProjectId: config.GOOGLE_CLOUD_PROJECT,
-        });
-        logger.info(
-          {
-            tripId: result.assignment.tripId,
-            assignmentId: result.assignment.id,
-            metodoPrecision: metricas.emisiones.metodoPrecision,
-            emisionesKgco2eWtw: metricas.emisiones.emisionesKgco2eWtw,
-            intensidadGco2ePorTonKm: metricas.emisiones.intensidadGco2ePorTonKm,
-          },
-          'metricas estimadas calculadas tras accept',
-        );
-      } catch (err) {
-        logger.error(
-          { err, tripId: result.assignment.tripId, assignmentId: result.assignment.id },
-          'fallo calcular metricas estimadas tras accept (asignacion creada igual; recalcular despues)',
-        );
-      }
-
-      // Phase 5 PR-L3 — enviar link público de tracking al shipper.
-      // Fire-and-forget: si Twilio falla, el accept de oferta ya está
-      // commiteado y no lo revertimos. Skip silencioso si Meta aún no
-      // aprobó el template (Content SID con placeholder ROTATE_ME).
-      if (notifyTrackingLink) {
-        try {
-          await notifyTrackingLinkAtAssignment(notifyTrackingLink, {
-            assignmentId: result.assignment.id,
-          });
-        } catch (err) {
-          logger.error(
-            { err, assignmentId: result.assignment.id },
-            'fallo despachar tracking link tras accept (sin impacto en assignment)',
-          );
-        }
-      }
-
-      // seguimiento-por-correo — el mismo link por correo. Fire-and-forget e
-      // independiente del WhatsApp: si uno falla, el otro sale igual.
-      if (notifyTrackingLinkEmail) {
-        try {
-          await notifyTrackingLinkEmailAtAssignment(notifyTrackingLinkEmail, {
-            assignmentId: result.assignment.id,
-          });
-        } catch (err) {
-          logger.error(
-            { err, assignmentId: result.assignment.id },
-            'fallo despachar tracking link por correo tras accept (sin impacto en assignment)',
-          );
-        }
-      }
-
-      // Phase 1 PR-H5b — capturar y persistir polyline eco-ruta para que
-      // GET /assignments/:id/eco-route sirva el polyline desde DB sin
-      // re-fetch a Routes API en cada visita del driver. Fire-and-forget:
-      // si Routes API falla acá, el assignment queda con
-      // eco_route_polyline_encoded=null y el endpoint hace fallback live.
-      try {
-        await persistEcoRoutePolyline({
-          db,
-          logger,
-          assignmentId: result.assignment.id,
-          ...(config.GOOGLE_CLOUD_PROJECT ? { routesProjectId: config.GOOGLE_CLOUD_PROJECT } : {}),
-        });
-      } catch (err) {
-        logger.error(
-          { err, assignmentId: result.assignment.id },
-          'fallo persistir eco-route polyline tras accept (sin impacto en assignment)',
-        );
-      }
-
-      return result;
+    // 3 a 5. Asignación, ruta, ofertas hermanas y viaje en `asignado`.
+    const { assignment, supersededOfferIds } = await asignarOfertaEnTx(tx, {
+      offer,
+      userId,
+      now,
+      estadoViajeDesde: 'ofertas_enviadas',
+      source: 'web',
     });
+
+    // 6. Audit: la oferta aceptada (el evento `asignacion_creada` ya quedó).
+    await tx.insert(tripEvents).values({
+      tripId: offer.tripId,
+      assignmentId: assignment.id,
+      eventType: 'oferta_aceptada',
+      payload: {
+        offer_id: offer.id,
+        empresa_id: empresaId,
+        superseded_count: supersededOfferIds.length,
+      },
+      source: 'web',
+      recordedByUserId: userId,
+    });
+
+    logger.info(
+      {
+        offerId: offer.id,
+        assignmentId: assignment.id,
+        tripId: offer.tripId,
+        empresaId,
+        userId,
+        supersededCount: supersededOfferIds.length,
+      },
+      'offer accepted',
+    );
+
+    return { postulada: false, offer: acceptedOffer, assignment, supersededOfferIds };
+  });
+
+  if (!result.postulada) {
+    await efectosTrasAsignar(opts, result.assignment);
+  }
+  return result;
+}
+
+/**
+ * Lo que sigue a una asignación ya confirmada en la base: huella estimada,
+ * enlace de seguimiento y ruta ecoeficiente. Cada paso es independiente y
+ * ninguno revierte la asignación si falla. Lo comparten aceptar y elegir.
+ */
+export async function efectosTrasAsignar(
+  opts: Pick<
+    AcceptOfferOptions,
+    'db' | 'logger' | 'notifyTrackingLink' | 'notifyTrackingLinkEmail'
+  >,
+  assignment: AssignmentRow,
+): Promise<void> {
+  const { db, logger, notifyTrackingLink, notifyTrackingLinkEmail } = opts;
+
+  // Cálculo de métricas de carbono — fire-and-forget post-commit. Si
+  // falla, queda assignment sin métricas (recalculable después por cron
+  // o admin); no bloquea el accept response al carrier.
+  try {
+    const metricas = await calcularMetricasEstimadas({
+      db,
+      logger,
+      tripId: assignment.tripId,
+      vehicleId: assignment.vehicleId || null,
+      // ADR-038: Routes API via ADC. GOOGLE_CLOUD_PROJECT activa la
+      // llamada (distancia más precisa, traffic-aware). Si está ausente,
+      // fallback a la tabla pre-computada Chile.
+      routesProjectId: config.GOOGLE_CLOUD_PROJECT,
+    });
+    logger.info(
+      {
+        tripId: assignment.tripId,
+        assignmentId: assignment.id,
+        metodoPrecision: metricas.emisiones.metodoPrecision,
+        emisionesKgco2eWtw: metricas.emisiones.emisionesKgco2eWtw,
+        intensidadGco2ePorTonKm: metricas.emisiones.intensidadGco2ePorTonKm,
+      },
+      'metricas estimadas calculadas tras accept',
+    );
+  } catch (err) {
+    logger.error(
+      { err, tripId: assignment.tripId, assignmentId: assignment.id },
+      'fallo calcular metricas estimadas tras accept (asignacion creada igual; recalcular despues)',
+    );
+  }
+
+  // Phase 5 PR-L3 — enviar link público de tracking al shipper.
+  // Fire-and-forget: si Twilio falla, el accept de oferta ya está
+  // commiteado y no lo revertimos. Skip silencioso si Meta aún no
+  // aprobó el template (Content SID con placeholder ROTATE_ME).
+  if (notifyTrackingLink) {
+    try {
+      await notifyTrackingLinkAtAssignment(notifyTrackingLink, { assignmentId: assignment.id });
+    } catch (err) {
+      logger.error(
+        { err, assignmentId: assignment.id },
+        'fallo despachar tracking link tras accept (sin impacto en assignment)',
+      );
+    }
+  }
+
+  // seguimiento-por-correo — el mismo link por correo. Fire-and-forget e
+  // independiente del WhatsApp: si uno falla, el otro sale igual.
+  if (notifyTrackingLinkEmail) {
+    try {
+      await notifyTrackingLinkEmailAtAssignment(notifyTrackingLinkEmail, {
+        assignmentId: assignment.id,
+      });
+    } catch (err) {
+      logger.error(
+        { err, assignmentId: assignment.id },
+        'fallo despachar tracking link por correo tras accept (sin impacto en assignment)',
+      );
+    }
+  }
+
+  // Phase 1 PR-H5b — capturar y persistir polyline eco-ruta para que
+  // GET /assignments/:id/eco-route sirva el polyline desde DB sin
+  // re-fetch a Routes API en cada visita del driver. Fire-and-forget:
+  // si Routes API falla acá, el assignment queda con
+  // eco_route_polyline_encoded=null y el endpoint hace fallback live.
+  try {
+    await persistEcoRoutePolyline({
+      db,
+      logger,
+      assignmentId: assignment.id,
+      ...(config.GOOGLE_CLOUD_PROJECT ? { routesProjectId: config.GOOGLE_CLOUD_PROJECT } : {}),
+    });
+  } catch (err) {
+    logger.error(
+      { err, assignmentId: assignment.id },
+      'fallo persistir eco-route polyline tras accept (sin impacto en assignment)',
+    );
+  }
 }
 
 /**

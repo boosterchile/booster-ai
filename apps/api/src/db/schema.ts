@@ -387,6 +387,15 @@ export const tripEventTypeEnum = pgEnum('tipo_evento_viaje', [
   'cambio_respondido',
   /** reemision-certificado (0082): una versión nueva del certificado reemplaza a la vigente. */
   'certificado_reemitido',
+  /**
+   * ADR-095 (migración 0098) — asignación en que el generador elige: un
+   * transportista postuló o retiró su postulación, el generador eligió, o el
+   * plazo para elegir venció.
+   */
+  'postulacion_recibida',
+  'postulacion_retirada',
+  'transportista_elegido',
+  'plazo_eleccion_vencido',
 ]);
 
 export const tripEventSourceEnum = pgEnum('origen_evento_viaje', [
@@ -1623,6 +1632,15 @@ export const offers = pgTable(
     responseChannel: offerResponseChannelEnum('canal_respuesta'),
     rejectionReason: text('razon_rechazo'),
     proposedPriceClp: integer('precio_propuesto_clp').notNull(),
+    /**
+     * ADR-095 §2 (migración 0098) — la oferta es una postulación vigente
+     * (`postulada` o `elegida`). Existe para el índice único: Postgres no deja
+     * usar en un índice un valor de enum creado en la misma tanda de
+     * migraciones, y una base nueva las aplica todas juntas.
+     */
+    postulacionViva: boolean('postulacion_viva').notNull().default(false),
+    /** El matching vio a este transportista yendo hacia el origen (v2). NULL = sin dato. */
+    retornoConCarga: boolean('retorno_con_carga'),
     sentAt: timestamp('enviado_en', { withTimezone: true }).notNull().defaultNow(),
     expiresAt: timestamp('expira_en', { withTimezone: true }).notNull(),
     respondedAt: timestamp('respondido_en', { withTimezone: true }),
@@ -1637,6 +1655,10 @@ export const offers = pgTable(
     tripEmpresaPendienteUnique: uniqueIndex('uq_ofertas_viaje_empresa_pendiente')
       .on(table.tripId, table.empresaId)
       .where(sql`estado = 'pendiente'`),
+    // ADR-095 §2: una sola postulación viva por transportista y viaje.
+    tripEmpresaPostulacionUnique: uniqueIndex('uq_ofertas_viaje_empresa_postulacion_viva')
+      .on(table.tripId, table.empresaId)
+      .where(sql`postulacion_viva`),
     tripIdx: index('idx_ofertas_viaje').on(table.tripId),
     empresaIdx: index('idx_ofertas_empresa').on(table.empresaId),
     statusIdx: index('idx_ofertas_estado').on(table.status),

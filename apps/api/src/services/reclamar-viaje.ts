@@ -1,5 +1,9 @@
 import type { Logger } from '@booster-ai/logger';
-import { esAceptableOferta, esEstadoViaje } from '@booster-ai/trip-state-machine';
+import {
+  aceptaPostulacion,
+  esAceptableOferta,
+  esEstadoViaje,
+} from '@booster-ai/trip-state-machine';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { empresas, offers, trips, zones } from '../db/schema.js';
@@ -82,9 +86,10 @@ export async function reclamarViaje(opts: ReclamarViajeOptions): Promise<Reclama
     async (span) => {
       const result = await reclamarViajeInner(opts);
       setResultAttributes(span, {
-        'booster.assignment_id': result.assignment.id,
+        'booster.assignment_id': result.postulada ? undefined : result.assignment.id,
         'booster.offer_id': result.offer.id,
-        'booster.offer.superseded_count': result.supersededOfferIds.length,
+        'booster.offer.postulada': result.postulada,
+        'booster.offer.superseded_count': result.postulada ? 0 : result.supersededOfferIds.length,
       });
       return result;
     },
@@ -115,6 +120,8 @@ async function reclamarViajeInner(opts: ReclamarViajeOptions): Promise<ReclamarV
       originRegionCode: trips.originRegionCode,
       proposedPriceClp: trips.proposedPriceClp,
       comisionPctAplicada: trips.comisionPctAplicada,
+      formaAsignacion: trips.formaAsignacion,
+      plazoEleccionHasta: trips.plazoEleccionHasta,
     })
     .from(trips)
     .where(eq(trips.id, tripId))
@@ -123,7 +130,13 @@ async function reclamarViajeInner(opts: ReclamarViajeOptions): Promise<ReclamarV
   if (!trip) {
     throw new ViajeNoReclamableError(tripId, 'missing');
   }
-  if (!esEstadoViaje(trip.status) || !esAceptableOferta(trip.status)) {
+  // ADR-095 §2: en «Elijo yo» reclamar es postular sin invitación, y se puede
+  // mientras la carga tenga ofertas enviadas o ya espere la elección.
+  const postula = trip.formaAsignacion === 'elijo_yo';
+  if (
+    !esEstadoViaje(trip.status) ||
+    !(postula ? aceptaPostulacion(trip.status) : esAceptableOferta(trip.status))
+  ) {
     throw new ViajeNoReclamableError(tripId, trip.status);
   }
   if (!trip.originRegionCode) {
@@ -171,11 +184,32 @@ async function reclamarViajeInner(opts: ReclamarViajeOptions): Promise<ReclamarV
   )[0];
 
   let offerId = ofertaPropia?.id;
+  if (!offerId && postula) {
+    // Una postulación viva por empresa y carga: no se postula dos veces.
+    const [viva] = await db
+      .select({ id: offers.id })
+      .from(offers)
+      .where(
+        and(
+          eq(offers.tripId, tripId),
+          eq(offers.empresaId, empresaId),
+          eq(offers.postulacionViva, true),
+        ),
+      )
+      .limit(1);
+    if (viva) {
+      throw new ViajeNoReclamableError(tripId, 'ya_postulada');
+    }
+  }
   if (!offerId) {
     // Precio canónico del viaje — nunca 0 ni precio de ofertas ajenas
     // (Security Review HIGH discussion_r4588729632).
     const proposedPriceClp = precioCanonico;
-    const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+    // En «Elijo yo» la postulación vale hasta que vence el plazo para elegir.
+    const expiresAt =
+      postula && trip.plazoEleccionHasta
+        ? trip.plazoEleccionHasta
+        : new Date(Date.now() + 60 * 60 * 1000);
     const [creada] = await db
       .insert(offers)
       .values({
@@ -223,7 +257,8 @@ async function reclamarViajeInner(opts: ReclamarViajeOptions): Promise<ReclamarV
       empresaId,
       userId,
       offerId: accepted.offer.id,
-      assignmentId: accepted.assignment.id,
+      assignmentId: accepted.postulada ? null : accepted.assignment.id,
+      postulada: accepted.postulada,
       origen: 'reclamo',
     },
     'viaje reclamado sin oferta previa de matching',
