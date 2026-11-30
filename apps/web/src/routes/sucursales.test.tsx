@@ -94,9 +94,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** La lista pide las sucursales y los lugares usados: cada ruta responde lo suyo. */
+function mockLista(respuesta: { sucursales: unknown[] }, lugares: unknown[] = []) {
+  return vi
+    .spyOn(api, 'get')
+    .mockImplementation(async (path: string) => (path === '/sucursales' ? respuesta : { lugares }));
+}
+
 describe('SucursalesListRoute', () => {
   it('empty state → mensaje + CTA Agregar', async () => {
-    vi.spyOn(api, 'get').mockResolvedValueOnce({ sucursales: [] });
+    mockLista({ sucursales: [] });
     providedContext = { kind: 'onboarded', me: makeMe() };
     wrap(<SucursalesListRoute />);
     await waitFor(() => expect(screen.getByText(/Aún no tienes sucursales/)).toBeInTheDocument());
@@ -104,7 +111,7 @@ describe('SucursalesListRoute', () => {
   });
 
   it('sucursal con coords → no muestra badge "Sin coords"', async () => {
-    vi.spyOn(api, 'get').mockResolvedValueOnce({ sucursales: [buildSucursal()] });
+    mockLista({ sucursales: [buildSucursal()] });
     providedContext = { kind: 'onboarded', me: makeMe() };
     wrap(<SucursalesListRoute />);
     await waitFor(() => expect(screen.getByText('Bodega Maipú')).toBeInTheDocument());
@@ -112,7 +119,7 @@ describe('SucursalesListRoute', () => {
   });
 
   it('sucursal sin coords → muestra badge "Sin coords"', async () => {
-    vi.spyOn(api, 'get').mockResolvedValueOnce({
+    mockLista({
       sucursales: [buildSucursal({ latitude: null, longitude: null })],
     });
     providedContext = { kind: 'onboarded', me: makeMe() };
@@ -121,7 +128,7 @@ describe('SucursalesListRoute', () => {
   });
 
   it('rol conductor no ve botón "Nueva sucursal"', async () => {
-    vi.spyOn(api, 'get').mockResolvedValueOnce({ sucursales: [] });
+    mockLista({ sucursales: [] });
     providedContext = { kind: 'onboarded', me: makeMe('conductor') };
     wrap(<SucursalesListRoute />);
     await waitFor(() => expect(screen.getByText(/Aún no tienes sucursales/)).toBeInTheDocument());

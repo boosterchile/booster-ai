@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +9,7 @@ import { api } from '../lib/api-client.js';
 type MeOnboarded = Extract<MeResponse, { needs_onboarding: false }>;
 type Ctx = { kind: 'onboarded'; me: MeOnboarded } | { kind: 'unmanaged' };
 let providedContext: Ctx = { kind: 'unmanaged' };
+let busqueda: { repetir?: string; desde?: string } = {};
 
 vi.mock('../components/ProtectedRoute.js', () => ({
   ProtectedRoute: ({ children }: { children: (ctx: Ctx) => ReactNode }) => (
@@ -20,6 +21,7 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, ...props }: { children: ReactNode }) => <a {...props}>{children}</a>,
   useNavigate: () => vi.fn(),
   useParams: () => ({ id: 'trip-1' }),
+  useSearch: () => busqueda,
 }));
 
 vi.mock('../components/Layout.js', () => ({
@@ -47,6 +49,8 @@ const {
   cambiaAlgoMaterial,
   formDesdeDetalle,
   mensajeErrorEdicion,
+  ventanaEnPalabras,
+  ventanaParaRepetir,
 } = await import('./cargas.js');
 const { ApiError } = await import('../lib/api-client.js');
 
@@ -86,6 +90,7 @@ function wrap(node: ReactNode) {
 beforeEach(() => {
   vi.clearAllMocks();
   providedContext = { kind: 'unmanaged' };
+  busqueda = {};
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -158,7 +163,7 @@ describe('CargasNuevoRoute', () => {
     const user = userEvent.setup();
     providedContext = { kind: 'onboarded', me: makeMe(true) };
     wrap(<CargasNuevoRoute />);
-    await user.click(screen.getByRole('button', { name: 'Crear carga' }));
+    await user.click(screen.getByRole('button', { name: 'Publicar carga' }));
     expect(await screen.findAllByText('Selecciona una fecha y hora')).toHaveLength(2);
     expect(screen.getAllByText('Ingresa una dirección (mínimo 5 caracteres)')).toHaveLength(2);
     expect(screen.getAllByText('Selecciona una región')).toHaveLength(2);
@@ -177,7 +182,7 @@ describe('CargasNuevoRoute', () => {
     }
     await user.selectOptions(region, 'XIII');
     await user.selectOptions(comuna, '13101');
-    await user.click(screen.getByRole('button', { name: 'Crear carga' }));
+    await user.click(screen.getByRole('button', { name: 'Publicar carga' }));
     expect(screen.getAllByText('Ingresa una dirección (mínimo 5 caracteres)')).toHaveLength(1);
     expect(region).toHaveValue('XIII');
     expect(comuna).toHaveValue('13101');
@@ -190,7 +195,7 @@ describe('CargasNuevoRoute', () => {
     });
     providedContext = { kind: 'onboarded', me: makeMe(true) };
     wrap(<CargasNuevoRoute />);
-    await user.click(screen.getByRole('button', { name: 'Crear carga' }));
+    await user.click(screen.getByRole('button', { name: 'Publicar carga' }));
     expect(await screen.findAllByText('Selecciona una región')).toHaveLength(2);
     // useScrollToFirstError enfoca el primer error (Desde) 50 ms después del
     // submit. Si el tipeo arranca antes, ese foco se roba a mitad de la
@@ -220,12 +225,235 @@ describe('CargasNuevoRoute', () => {
     fireEvent.change(screen.getByLabelText(/Hasta/), {
       target: { value: local(new Date(Date.now() + 6 * 60 * 60 * 1000)) },
     });
-    await user.click(screen.getByRole('button', { name: 'Crear carga' }));
+    await user.click(screen.getByRole('button', { name: 'Publicar carga' }));
     await waitFor(() => expect(post).toHaveBeenCalled());
   });
 });
 
 // seguimiento-por-correo: correo opcional del destinatario en el formulario.
+describe('CargasNuevoRoute — lugares guardados y repetir (frente 6)', () => {
+  const SUCURSAL = {
+    id: '22222222-2222-4222-8222-222222222222',
+    nombre: 'Bodega Coquimbo',
+    address_street: 'Miraflores 475',
+    address_city: 'Coquimbo',
+    address_region: 'IV',
+    latitude: -29.9533,
+    longitude: -71.3436,
+    is_active: true,
+  };
+  const DESTINO_USADO = {
+    address_raw: 'Av. Balmaceda 1111, La Serena',
+    region_code: 'IV',
+    comuna_code: '04101',
+    latitude: -29.912,
+    longitude: -71.251,
+    retiros: 0,
+    entregas: 6,
+    ultimo_uso: '2026-11-20T12:00:00.000Z',
+  };
+  const local = (fecha: Date) => {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${fecha.getFullYear()}-${pad(fecha.getMonth() + 1)}-${pad(fecha.getDate())}T${pad(fecha.getHours())}:${pad(fecha.getMinutes())}`;
+  };
+
+  const retiro = () => within(screen.getByTestId('lugares-origin_address_raw'));
+  const entrega = () => within(screen.getByTestId('lugares-destination_address_raw'));
+  const bodegaDeRetiro = async () => {
+    await screen.findByTestId('lugares-origin_address_raw');
+    return retiro().getByRole('radio', { name: /Bodega Coquimbo/ });
+  };
+
+  function mockGet(detalle?: Record<string, unknown>) {
+    return vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === '/sucursales') {
+        return { sucursales: [SUCURSAL] };
+      }
+      if (path === '/trip-requests-v2/lugares-usados') {
+        return { lugares: [DESTINO_USADO] };
+      }
+      if (detalle && path.startsWith('/trip-requests-v2/')) {
+        return { trip_request: detalle, events: [], assignment: null, metrics: null };
+      }
+      throw new Error(`GET inesperado: ${path}`);
+    });
+  }
+
+  it('publica desde la sucursal a un destino ya usado sin que aparezca un campo de dirección', async () => {
+    const user = userEvent.setup();
+    mockGet();
+    const post = vi.spyOn(api, 'post').mockResolvedValue({
+      trip_request: { id: '11111111-1111-4111-8111-111111111111' },
+    });
+    providedContext = { kind: 'onboarded', me: makeMe(true) };
+    wrap(<CargasNuevoRoute />);
+
+    await user.click(await bodegaDeRetiro());
+    await user.click(screen.getByRole('radio', { name: /Av\. Balmaceda 1111, La Serena/ }));
+    expect(screen.queryByLabelText(/Dirección de recogida/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Dirección de entrega/)).not.toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Av\. Balmaceda 1111/ })).toHaveAccessibleName(
+      /6 entregas/,
+    );
+
+    await user.type(screen.getByLabelText(/Peso/), '10000');
+    const desde = new Date(Date.now() + 24 * 3_600_000);
+    fireEvent.change(screen.getByLabelText(/Desde/), { target: { value: local(desde) } });
+    fireEvent.change(screen.getByLabelText(/Hasta/), {
+      target: { value: local(new Date(desde.getTime() + 2 * 3_600_000)) },
+    });
+    expect(screen.getByTestId('antes-de-publicar')).toHaveTextContent('Coquimbo → La Serena');
+    await user.click(screen.getByRole('button', { name: 'Publicar carga' }));
+
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0]?.[1]).toMatchObject({
+      origin: {
+        address_raw: 'Miraflores 475, Coquimbo',
+        region_code: 'IV',
+        comuna_code: '04102',
+        latitude: -29.9533,
+        longitude: -71.3436,
+      },
+      destination: {
+        address_raw: 'Av. Balmaceda 1111, La Serena',
+        region_code: 'IV',
+        comuna_code: '04101',
+        latitude: -29.912,
+        longitude: -71.251,
+      },
+    });
+  });
+
+  it('sin elegir lugar avisa en el grupo, y «Otra dirección» abre el campo de siempre', async () => {
+    const user = userEvent.setup();
+    mockGet();
+    providedContext = { kind: 'onboarded', me: makeMe(true) };
+    wrap(<CargasNuevoRoute />);
+    await bodegaDeRetiro();
+    await user.click(screen.getByRole('button', { name: 'Publicar carga' }));
+    expect(await screen.findByText('Elige dónde se retira la carga')).toBeInTheDocument();
+    expect(screen.getByText('Elige dónde se entrega la carga')).toBeInTheDocument();
+
+    const otras = screen.getAllByRole('radio', { name: /Otra dirección/ });
+    await user.click(otras[0] as HTMLElement);
+    expect(screen.getByLabelText(/Dirección de recogida/)).toHaveValue('');
+    expect(screen.queryByLabelText(/Dirección de entrega/)).not.toBeInTheDocument();
+  });
+
+  it('?desde= deja la sucursal elegida como retiro', async () => {
+    mockGet();
+    busqueda = { desde: SUCURSAL.id };
+    providedContext = { kind: 'onboarded', me: makeMe(true) };
+    wrap(<CargasNuevoRoute />);
+    expect(await bodegaDeRetiro()).toBeChecked();
+    expect(entrega().getByRole('radio', { name: /Bodega Coquimbo/ })).not.toBeChecked();
+  });
+
+  it('?repetir= copia la carga, propone mañana a la misma hora y publica una nueva', async () => {
+    const user = userEvent.setup();
+    const original = {
+      id: '33333333-3333-4333-8333-333333333333',
+      tracking_code: 'BOO-QSJHEI',
+      status: 'entregado',
+      origin_address_raw: 'Miraflores 475, Coquimbo',
+      origin_region_code: 'IV',
+      origin_comuna_code: '04102',
+      origin_latitude: -29.9533,
+      origin_longitude: -71.3436,
+      destination_address_raw: 'Av. Balmaceda 1111, La Serena',
+      destination_region_code: 'IV',
+      destination_comuna_code: '04101',
+      destination_latitude: -29.912,
+      destination_longitude: -71.251,
+      cargo_type: 'carga_seca',
+      cargo_weight_kg: 10000,
+      cargo_volume_m3: null,
+      cargo_description: 'Fruta en cajas',
+      pickup_window_start: '2026-11-24T18:00:00.000Z',
+      pickup_window_end: '2026-11-24T20:00:00.000Z',
+      proposed_price_clp: 60000,
+      modalidad_carga: 'spot',
+      consignee: { name: 'Marta Rojas', phone_e164: '+56911111111', email: null },
+      notes: 'Andén 2',
+      reference: 'PO-77',
+      created_at: '2026-11-23T12:00:00.000Z',
+      updated_at: '2026-11-24T21:00:00.000Z',
+      certificate_issued_at: null,
+    };
+    mockGet(original);
+    const post = vi.spyOn(api, 'post').mockResolvedValue({
+      trip_request: { id: '11111111-1111-4111-8111-111111111111' },
+    });
+    busqueda = { repetir: original.id };
+    providedContext = { kind: 'onboarded', me: makeMe(true) };
+    wrap(<CargasNuevoRoute />);
+
+    expect(await screen.findByRole('heading', { name: 'Repetir BOO-QSJHEI' })).toBeInTheDocument();
+    expect(screen.getByTestId('aviso-repetir')).toBeInTheDocument();
+    expect(await bodegaDeRetiro()).toBeChecked();
+    expect(screen.getByRole('radio', { name: /Av\. Balmaceda 1111/ })).toBeChecked();
+    expect(screen.getByLabelText(/Peso/)).toHaveValue(10000);
+    expect(screen.getByLabelText('Referencia')).toHaveValue('');
+
+    // Solo cambia la fecha: pasado mañana, a las mismas horas.
+    const inicio = new Date(original.pickup_window_start);
+    const nuevoInicio = new Date(Date.now() + 2 * 24 * 3_600_000);
+    nuevoInicio.setHours(inicio.getHours(), inicio.getMinutes(), 0, 0);
+    const nuevoFin = new Date(nuevoInicio.getTime() + 2 * 3_600_000);
+    fireEvent.change(screen.getByLabelText(/Desde/), { target: { value: local(nuevoInicio) } });
+    fireEvent.change(screen.getByLabelText(/Hasta/), { target: { value: local(nuevoFin) } });
+    await user.click(screen.getByRole('button', { name: 'Publicar carga' }));
+
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0]?.[0]).toBe('/trip-requests-v2');
+    const cuerpo = post.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(cuerpo).toMatchObject({
+      origin: { address_raw: 'Miraflores 475, Coquimbo', latitude: -29.9533 },
+      destination: { address_raw: 'Av. Balmaceda 1111, La Serena', longitude: -71.251 },
+      cargo: { cargo_type: 'carga_seca', weight_kg: 10000, description: 'Fruta en cajas' },
+      proposed_price_clp: 60000,
+      consignee: { name: 'Marta Rojas', phone_e164: '+56911111111' },
+      notes: 'Andén 2',
+      pickup_window: { start_at: nuevoInicio.toISOString(), end_at: nuevoFin.toISOString() },
+    });
+    expect(cuerpo).not.toHaveProperty('reference');
+  });
+});
+
+describe('ventanaEnPalabras', () => {
+  it('el mismo día se dice una vez, con las horas en 24 h', () => {
+    expect(ventanaEnPalabras('2026-12-01T15:00', '2026-12-01T17:00')).toBe(
+      'martes, 1 de diciembre, entre 15:00 y 17:00',
+    );
+  });
+
+  it('una ventana que cruza de día nombra los dos, y sin fechas no dice nada', () => {
+    expect(ventanaEnPalabras('2026-12-01T22:00', '2026-12-02T06:00')).toBe(
+      'Desde martes, 1 de diciembre a las 22:00 hasta miércoles, 2 de diciembre a las 06:00',
+    );
+    expect(ventanaEnPalabras('', '2026-12-02T06:00')).toBeNull();
+  });
+});
+
+describe('ventanaParaRepetir', () => {
+  it('propone mañana a las mismas horas y con la misma duración', () => {
+    const ahora = new Date(2026, 10, 30, 16, 20);
+    const inicio = new Date(2026, 10, 24, 15, 0);
+    const fin = new Date(2026, 10, 24, 17, 30);
+    expect(ventanaParaRepetir(inicio.toISOString(), fin.toISOString(), ahora)).toEqual({
+      desde: '2026-12-01T15:00',
+      hasta: '2026-12-01T17:30',
+    });
+  });
+
+  it('sin ventana original propone mañana de 09:00 a 11:00', () => {
+    expect(ventanaParaRepetir(null, null, new Date(2026, 10, 30, 23, 50))).toEqual({
+      desde: '2026-12-01T09:00',
+      hasta: '2026-12-01T11:00',
+    });
+  });
+});
+
 describe('CargasNuevoRoute — correo del destinatario', () => {
   /**
    * Clic + pegar en vez de `user.type`: el formulario se re-renderiza entero en
@@ -275,7 +503,7 @@ describe('CargasNuevoRoute — correo del destinatario', () => {
     await escribir(user, screen.getByLabelText(/Correo del destinatario/), 'Recepcion@Cliente.CL');
     await escribir(user, screen.getByLabelText(/Notas para el transportista/), 'Andén 4');
     await escribir(user, screen.getByLabelText(/^Referencia/), 'PO-1');
-    await user.click(screen.getByRole('button', { name: 'Crear carga' }));
+    await user.click(screen.getByRole('button', { name: 'Publicar carga' }));
     await waitFor(() => expect(post).toHaveBeenCalled());
     const [, body] = post.mock.calls[0] as [
       string,
@@ -295,7 +523,7 @@ describe('CargasNuevoRoute — correo del destinatario', () => {
     wrap(<CargasNuevoRoute />);
     await llenarCargaValida(user);
     await escribir(user, screen.getByLabelText(/Correo del destinatario/), 'no-es-correo');
-    await user.click(screen.getByRole('button', { name: 'Crear carga' }));
+    await user.click(screen.getByRole('button', { name: 'Publicar carga' }));
     expect(
       await screen.findByText('Ingresa un correo válido, como nombre@empresa.cl'),
     ).toBeInTheDocument();

@@ -30,8 +30,20 @@ test.describe('marketplace: publicar → aceptar → tracking público', () => {
 
     // 3.3.1 / 3.3.3: enviar sin los datos obligatorios marca cada campo y
     // describe el error.
-    await page.getByRole('button', { name: 'Crear carga' }).click();
+    await page.getByRole('button', { name: 'Publicar carga' }).click();
     await revisarPantalla(page, '/app/cargas/nueva (errores)', { errores: true });
+
+    // Con cargas de un intento anterior aparecen los lugares guardados
+    // (frente 6): este flujo escribe direcciones nuevas.
+    await page.waitForLoadState('networkidle');
+    for (const extremo of ['Retiro', 'Entrega']) {
+      const otra = page
+        .getByRole('group', { name: extremo })
+        .getByRole('radio', { name: /Otra dirección/ });
+      if ((await otra.count()) > 0) {
+        await otra.check();
+      }
+    }
 
     const regiones = page.getByRole('combobox', { name: 'Región' });
     const comunas = page.getByRole('combobox', { name: 'Comuna' });
@@ -47,7 +59,7 @@ test.describe('marketplace: publicar → aceptar → tracking público', () => {
     await page.getByLabel('Desde').fill(datetimeLocal(desde));
     await page.getByLabel('Hasta').fill(datetimeLocal(hasta));
     await page.getByLabel('Precio sugerido (CLP)').fill('450000');
-    await page.getByRole('button', { name: 'Crear carga' }).click();
+    await page.getByRole('button', { name: 'Publicar carga' }).click();
 
     await page.waitForURL(/\/app\/cargas\/[0-9a-f-]{36}$/, { timeout: 20_000 });
     cargaUrl = new URL(page.url()).pathname;
