@@ -24,7 +24,7 @@ Que cada entrada del menú abra **una** pantalla con vistas internas, como en la
 ## Entradas
 
 - `me` (rol, banderas de `flagsDe`, `productoDe`) y la bandera `rutas_api_activada`.
-- Los mismos endpoints de hoy. Esta spec no agrega ni cambia API, esquema ni permisos.
+- Los mismos endpoints de hoy, con una ampliación de solo lectura aceptada por el PO el 2026-11-30: `GET /assignments` admite `?estado=entregados` (los 50 más recientes) y cada viaje trae `trip.origen_alta`, `delivered_at` y `huella` con su presentación. Sin `estado` responde lo mismo que antes más esos campos. La vista Entregados y el origen del viaje no se podían construir solo en la web: el listado entregaba únicamente viajes en curso. No cambia esquema ni permisos.
 
 ## Salidas
 
@@ -58,7 +58,7 @@ La ficha es el detalle sobre eje de tiempo de `booster-fleet-vehiculo.tsx`, con 
 |---|---|---|
 | `hoy` (por defecto) | Viajes de hoy, propios y de Booster Spot, en una sola lista con origen, camión y conductor, estado y «Qué pasa ahora» | `servicios.tsx` |
 | `proximos` | Los que vienen | `servicios.tsx` |
-| `entregados` | Entregados, con su huella y sello | `servicios.tsx` |
+| `entregados` | Entregados, con su huella y sello | `GET /assignments?estado=entregados` |
 | `pagos` | Liquidaciones | `liquidaciones.tsx` |
 
 - La vista `pagos` existe solo con `verFinanzas` y con Booster Spot contratado, igual que hoy la pestaña.
@@ -111,7 +111,7 @@ El aviso de seguridad que hoy enlaza a `/app/flota` (`dispatch-safety-notificati
 Cada una es un PR que se puede liberar solo, en este orden:
 
 1. **Empresa** (Zonas y Equipo como tarjetas, redirecciones). La más chica; no toca la regresión visual. **Hecha** (2026-11-30): la entrada Empresa del menú la ve todo operador, porque Equipo, que todos veían, ahora vive ahí; el enlace a Dispositivos desde Empresa (D2) llega con la entrega de Flota, cuando Dispositivos salga del menú.
-2. **Viajes** (`/app/viajes` con sus vistas, Pagos dentro, Rutas como acción).
+2. **Viajes** (`/app/viajes` con sus vistas, Pagos dentro, Rutas como acción). **Hecha** (2026-11-30), con la ampliación del API de «Entradas». «Hoy» es lo que pide atención ahora (retiro de hoy o atrasado, lo ya retirado y lo cancelado hace poco); «Próximos», lo que se retira después de hoy en hora de Santiago. Servicios, Rutas, Cobra hoy y Liquidaciones siguen en `navSectionsForMe` como accesos del Inicio; el menú los deja dentro de Viajes.
 3. **Flota** (vistas, Vehículos y Conductores como listas, Dispositivos fuera del menú; regenera las referencias visuales).
 4. **Ficha única de camión** (fusiona las dos fichas y retira `/app/trayectos`). La más grande: `vehiculos.tsx` tiene 1.447 líneas.
 
@@ -129,4 +129,4 @@ Cada una es un PR que se puede liberar solo, en este orden:
 - El frente 7 («Flota como herramienta diaria»): subir un documento en tres pasos y que toda la fila abra la ficha. Esta spec deja los lugares; el frente 7 llena los flujos.
 - Las pantallas del generador (Mis cargas, Sucursales, Huella y certificados): frente 6.
 - El dato de retornos vacíos y kilómetros vacíos evitados: necesita definición aparte.
-- API, esquema, permisos y Terraform.
+- Esquema, permisos y Terraform. Del API, solo la ampliación de lectura de «Entradas».
