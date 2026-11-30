@@ -71,7 +71,7 @@ La ficha es el detalle sobre eje de tiempo de `booster-fleet-vehiculo.tsx`, con 
 Una página con tarjetas: Servicios (ya en prod), Huella, Zonas donde recibes ofertas, Datos de la empresa, Equipo y Avisos de combustible.
 
 - **Zonas** (aprobado por el PO el 2026-11-25): la tarjeta lista las zonas activas y «Cambiar zonas» abre el editor de hoy en un diálogo. Solo con Booster Spot contratado y para quien administra.
-- **Equipo**: la tarjeta lista a las personas con su rol y estado; «Agregar persona» y «Reenviar código» abren los diálogos de hoy (D1).
+- **Equipo** (D1): una sección de la página lista a las personas con su rol y estado; «Agregar persona» abre el formulario de hoy en la misma sección, que no era un diálogo y no pasa a serlo.
 - Quien no administra ve las tarjetas en solo lectura, como hoy ve Equipo.
 
 ### 5. Direcciones antiguas
@@ -110,7 +110,7 @@ El aviso de seguridad que hoy enlaza a `/app/flota` (`dispatch-safety-notificati
 
 Cada una es un PR que se puede liberar solo, en este orden:
 
-1. **Empresa** (Zonas y Equipo como tarjetas, redirecciones). La más chica; no toca la regresión visual.
+1. **Empresa** (Zonas y Equipo como tarjetas, redirecciones). La más chica; no toca la regresión visual. **Hecha** (2026-11-30): la entrada Empresa del menú la ve todo operador, porque Equipo, que todos veían, ahora vive ahí; el enlace a Dispositivos desde Empresa (D2) llega con la entrega de Flota, cuando Dispositivos salga del menú.
 2. **Viajes** (`/app/viajes` con sus vistas, Pagos dentro, Rutas como acción).
 3. **Flota** (vistas, Vehículos y Conductores como listas, Dispositivos fuera del menú; regenera las referencias visuales).
 4. **Ficha única de camión** (fusiona las dos fichas y retira `/app/trayectos`). La más grande: `vehiculos.tsx` tiene 1.447 líneas.
