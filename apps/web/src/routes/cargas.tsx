@@ -61,6 +61,12 @@ import {
 import { useEmpresaScope } from '../lib/empresa-activa.js';
 import { env } from '../lib/env.js';
 import {
+  ESTADOS_CARGA_ACTIVOS,
+  STATUS_COLORS,
+  STATUS_LABELS,
+  type TripStatus,
+} from '../lib/estados-carga.js';
+import {
   CARGO_TYPE_LABELS,
   type CargoType,
   type RegionCode,
@@ -85,17 +91,6 @@ type MeOnboarded = Extract<MeResponse, { needs_onboarding: false }>;
 // =============================================================================
 // Tipos compartidos con el backend
 // =============================================================================
-
-type TripStatus =
-  | 'borrador'
-  | 'esperando_match'
-  | 'emparejando'
-  | 'ofertas_enviadas'
-  | 'asignado'
-  | 'en_proceso'
-  | 'entregado'
-  | 'cancelado'
-  | 'expirado';
 
 interface TripSummary {
   id: string;
@@ -234,30 +229,6 @@ interface TripDetailResponse {
 // Labels y colors
 // =============================================================================
 
-const STATUS_LABELS: Record<TripStatus, string> = {
-  borrador: 'Borrador',
-  esperando_match: 'Buscando transportista',
-  emparejando: 'Emparejando',
-  ofertas_enviadas: 'Ofertas enviadas',
-  asignado: 'Asignado',
-  en_proceso: 'En proceso',
-  entregado: 'Entregado',
-  cancelado: 'Cancelado',
-  expirado: 'Sin match',
-};
-
-const STATUS_COLORS: Record<TripStatus, string> = {
-  borrador: 'bg-neutral-100 text-neutral-600',
-  esperando_match: 'bg-amber-50 text-amber-700',
-  emparejando: 'bg-amber-50 text-amber-700',
-  ofertas_enviadas: 'bg-primary-50 text-primary-700',
-  asignado: 'bg-primary-50 text-primary-700',
-  en_proceso: 'bg-primary-50 text-primary-700',
-  entregado: 'bg-success-50 text-success-700',
-  cancelado: 'bg-neutral-100 text-neutral-600',
-  expirado: 'bg-neutral-100 text-neutral-600',
-};
-
 function porcentaje(valor: string): string {
   const n = Number(valor);
   if (!Number.isFinite(n)) {
@@ -366,16 +337,8 @@ function CargasListPage({ me }: { me: MeOnboarded }) {
           // historial (terminado, cancelado, sin match). Sin esto, el listado
           // mezcla cargas vivas con basura vieja y se vuelve ruidoso a las
           // pocas semanas de uso.
-          const ACTIVE_STATUSES = new Set<TripStatus>([
-            'borrador',
-            'esperando_match',
-            'emparejando',
-            'ofertas_enviadas',
-            'asignado',
-            'en_proceso',
-          ]);
-          const activas = tripsQ.data.filter((t) => ACTIVE_STATUSES.has(t.status));
-          const historial = tripsQ.data.filter((t) => !ACTIVE_STATUSES.has(t.status));
+          const activas = tripsQ.data.filter((t) => ESTADOS_CARGA_ACTIVOS.has(t.status));
+          const historial = tripsQ.data.filter((t) => !ESTADOS_CARGA_ACTIVOS.has(t.status));
 
           return (
             <>

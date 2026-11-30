@@ -6,7 +6,13 @@
 
 export type PipelineGenerador = 'buscando' | 'asignada' | 'en_camino' | 'entregada' | 'fuera';
 
-const BUSCANDO = new Set(['esperando_match', 'emparejando', 'ofertas_enviadas']);
+// `esperando_eleccion` (ADR-095): hay postulantes pero todavía ningún transportista.
+const BUSCANDO = new Set([
+  'esperando_match',
+  'emparejando',
+  'ofertas_enviadas',
+  'esperando_eleccion',
+]);
 
 export function pipelineDe(status: string): PipelineGenerador {
   if (BUSCANDO.has(status)) {

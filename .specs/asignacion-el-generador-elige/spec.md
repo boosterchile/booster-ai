@@ -31,18 +31,19 @@ Que el generador decida cómo se asigna cada carga al publicarla: automática (c
 
 ### 4.1 Datos (migración solo de expansión; nombres en español)
 
-- `viajes`: `forma_asignacion` (enum nuevo, por defecto `automatica`), `plazo_eleccion_hasta`, `invitados_max` (nulo = todos los que cumplen), `precio_maximo_clp`, `transportista_invitado_empresa_id`, `forma_si_no_acepta` (solo `directa`).
+- `viajes`: `forma_asignacion` (texto con restricción, por defecto `automatica`), `plazo_eleccion_hasta`, `invitados_max` (nulo = todos los que cumplen), `precio_maximo_clp`, `transportista_invitado_empresa_id`, `forma_si_no_acepta` (solo `directa`).
 - `estado_viaje` gana `esperando_eleccion`. `estado_oferta` gana `postulada`, `elegida` y `retirada`.
-- `ofertas.precio_propuesto_clp` pasa a aceptar nulo: una invitación de `pido_ofertas` no tiene precio hasta que el transportista postula. Sigue significando «lo que recibe el transportista».
-- Índice único de una oferta viva por viaje y empresa, ampliado a `pendiente`, `postulada` y `elegida`.
+- `ofertas.precio_propuesto_clp` pasa a aceptar nulo: una invitación de `pido_ofertas` no tiene precio hasta que el transportista postula. Sigue significando «lo que recibe el transportista». **Va en la migración del frente 6**, que es el que lo necesita: hacerlo antes obliga a tocar cada lector del campo sin que nada lo use.
+- Índice único de una oferta viva por viaje y empresa, ampliado a `pendiente`, `postulada` y `elegida`. **Va en la migración del frente 3**: Postgres no deja usar un valor de enum en la misma transacción que lo crea, y la migración 0097 es la que crea esos valores.
 - Tabla nueva `desistimientos_transportista`: asignación, viaje, empresa, momento, si fue tardío, si fue no presentación, causa declarada, evidencia y su resolución. `empresas.spot_suspendida_hasta` para la suspensión.
 - Las cargas existentes quedan en `automatica`: nada cambia para ellas.
+- **Hecho en el frente 2** (migración 0097): todo lo anterior salvo las dos líneas marcadas.
 
 ### 4.2 Reglas puras (paquete, sin base de datos)
 
 - **Transiciones** (`packages/trip-state-machine`): `ofertas_enviadas → esperando_eleccion` (llega la primera postulación en `elijo_yo` o `pido_ofertas`), `esperando_eleccion → asignado | esperando_match | expirado | cancelado`, y `asignado → esperando_match` (desistimiento).
-- **Precio desde la oferta del transportista** (ADR-095 §3): `P = redondear(R / (1 − tasa))`, comisión `P − R`, con la tasa congelada en la carga. Con 5 % y `R = 95.000`: `P = 100.000` y comisión `5.000`. Una oferta cuyo `P` supera `precio_maximo_clp` se rechaza.
-- **Plazo para elegir**: por defecto 30 minutos en la carga inmediata y 24 horas en la programada; en la inmediata nunca pasa de 2 horas antes del inicio de la ventana de retiro.
+- **Precio desde la oferta del transportista** (ADR-095 §3): `P = redondear(R / (1 − tasa))`, comisión `P − R`, con la tasa congelada en la carga. Con 5 % y `R = 95.000`: `P = 100.000` y comisión `5.000`. Una oferta cuyo `P` supera `precio_maximo_clp` se rechaza. `precioViajeDesdeNeto` (`packages/pricing-engine`): con tasas de hasta 50 %, la liquidación de `P` devuelve exactamente `R` (comprobado sobre más de dos millones de combinaciones); la función lo vuelve a comprobar en cada llamada.
+- **Plazo para elegir**: por defecto 30 minutos en la carga inmediata y 24 horas en la programada; nunca pasa de 2 horas antes del inicio de la ventana de retiro. El ADR fija ese tope para la inmediata; `plazoEleccion` (`packages/matching-algorithm`) lo aplica también a la programada, porque es el límite del desistimiento sin cargo de quien resulte elegido.
 - **Forma por defecto**: `automatica` en la inmediata y `elijo_yo` en la programada; las demás quedan disponibles.
 - **Desistimiento**: es tardío si faltan menos de 2 horas para el inicio de la ventana o el camión ya salió. Consecuencia según los tardíos de los últimos 90 días (una no presentación cuenta dos): primero, aviso; segundo, 7 días sin recibir cargas de Booster Spot; tercero, 30 días y revisión de la cuenta. Con causa acreditada no cuenta.
 - **Comisión máxima 50 %** en las dos tasas (ADR-095 §3).

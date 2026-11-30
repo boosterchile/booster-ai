@@ -10,6 +10,8 @@ describe('inicio viaje lista', () => {
   it('clasifica el pipeline del generador', () => {
     expect(pipelineDe('ofertas_enviadas')).toBe('buscando');
     expect(pipelineDe('emparejando')).toBe('buscando');
+    // ADR-095: con postulantes y sin elegir, la carga sigue sin transportista.
+    expect(pipelineDe('esperando_eleccion')).toBe('buscando');
     expect(pipelineDe('asignado')).toBe('asignada');
     expect(pipelineDe('en_proceso')).toBe('en_camino');
     expect(pipelineDe('entregado')).toBe('entregada');
