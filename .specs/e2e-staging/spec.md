@@ -51,14 +51,14 @@ Las siembras locales (`apps/api/scripts/seed-*-e2e.ts`) no sirven para esto: usa
 
 ### Límite de intentos de login
 
-El login por RUT admite 5 intentos cada 15 minutos por RUT y cuenta también los exitosos; en staging nadie lo limpia entre corridas. Por eso cada rol inicia sesión una sola vez por corrida (`abrirSesion` en `beforeAll`) y las pruebas con sesión corren solo en Chromium de escritorio. Más de cinco corridas del workflow en 15 minutos harían fallar el login.
+El login por RUT admite 5 intentos cada 15 minutos por RUT y cuenta también los exitosos; en staging nadie lo limpia entre corridas. Por eso cada rol inicia sesión una sola vez por corrida (`abrirSesion` en `beforeAll`) y las pruebas con sesión corren solo en Chromium de escritorio. Más de cinco corridas del workflow en 15 minutos harían fallar el login. Playwright corre los `beforeAll` aunque `test.skip` salte el grupo: la primera corrida con credenciales (2026-11-30, 46489986133) abrió sesión en los cuatro navegadores y falló en uno. El `beforeAll` lleva ahora la guarda `proyectoConSesion`.
 
 ### Criterios de éxito
 
 - [x] Rojo exhibido en las guardas antes de implementarlas (los usuarios son cuentas de autenticación).
 - [x] Cada guarda aborta la siembra antes de conectarse a la base: sin destino, con el proyecto de prod, con el emulador, con una clave publicada y con una trivial.
 - [x] Sin credenciales, la suite corre contra staging en los cuatro navegadores: pasan las públicas y se saltan las de sesión.
-- [ ] **Lo corre el PO:** `scripts/db/seed-staging-e2e.sh` siembra staging y configura GitHub.
+- [x] **Lo corrió el PO el 2026-11-30:** `scripts/db/seed-staging-e2e.sh` sembró staging y configuró GitHub.
 - [ ] **Lo comprueba la siguiente corrida de «E2E Staging»:** las pruebas con sesión de los dos roles pasan.
 
 ### Sin verificar
