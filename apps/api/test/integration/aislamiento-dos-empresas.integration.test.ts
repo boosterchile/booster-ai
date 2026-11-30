@@ -605,4 +605,46 @@ describe('integration: aislamiento entre dos empresas', () => {
       expect(cuerpoB).not.toContain(A.vehiculo.id);
     });
   });
+
+  // frente6-publicar-repetir: los lugares usados salen de las cargas, sin ids.
+  // Va al final porque cambia las direcciones de los dos viajes sembrados.
+  describe('lugares usados al publicar', () => {
+    test('con sesión de A solo salen las direcciones de las cargas de A', async () => {
+      const { db } = handle;
+      await db
+        .update(schema.trips)
+        .set({
+          originAddressRaw: 'Bodega de A 100, Las Condes',
+          originRegionCode: 'XIII',
+          destinationAddressRaw: 'Cliente de A 200, Viña del Mar',
+          destinationRegionCode: 'V',
+        })
+        .where(eq(schema.trips.id, A.viaje.id));
+      await db
+        .update(schema.trips)
+        .set({
+          originAddressRaw: 'Bodega exclusiva de B 999, Rancagua',
+          originRegionCode: 'VI',
+          destinationAddressRaw: 'Cliente exclusivo de B 111, Talca',
+          destinationRegionCode: 'VII',
+        })
+        .where(eq(schema.trips.id, B.viaje.id));
+
+      const res = await appPara(contexto(A)).request('/trip-requests-v2/lugares-usados');
+      const cuerpo = await res.text();
+      expect(res.status, cuerpo).toBe(200);
+      const { lugares } = JSON.parse(cuerpo) as { lugares: Array<{ address_raw: string }> };
+      expect(lugares.map((l) => l.address_raw).sort()).toEqual([
+        'Bodega de A 100, Las Condes',
+        'Cliente de A 200, Viña del Mar',
+      ]);
+      expect(cuerpo).not.toContain('exclusiv');
+
+      const deB = await appPara(contexto(B)).request('/trip-requests-v2/lugares-usados');
+      const cuerpoB = await deB.text();
+      expect(deB.status, cuerpoB).toBe(200);
+      expect(cuerpoB).toContain('Bodega exclusiva de B 999, Rancagua');
+      expect(cuerpoB).not.toContain('Bodega de A 100');
+    });
+  });
 });

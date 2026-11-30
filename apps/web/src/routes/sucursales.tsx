@@ -1,7 +1,7 @@
 import { Button } from '@booster-ai/ui-components';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
-import { ArrowLeft, Building2, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Building2, MapPin, PackagePlus, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { FormField, inputClass as fieldInputClass } from '../components/FormField.js';
@@ -17,6 +17,7 @@ import {
   numericFieldError,
   serverValidationFieldsMessage,
 } from '../lib/form-validation.js';
+import type { LugarUsado } from '../lib/lugares-guardados.js';
 
 type MeOnboarded = Extract<MeResponse, { needs_onboarding: false }>;
 
@@ -185,8 +186,21 @@ export function SucursalesListRoute() {
 function SucursalesListPage({ me }: { me: MeOnboarded }) {
   // CHEQUEOS_REEMPLAZADOS sucursales: antes dueno|admin|despachador.
   const canWrite = flagsDe(me).sucursales;
+  const puedePublicar =
+    (me.active_membership?.empresa?.is_generador_carga ?? false) && flagsDe(me).publicarCarga;
 
   const scope = useEmpresaScope();
+  // frente6-publicar-repetir: dónde ya entregó la empresa, sacado de sus cargas.
+  const usadosQ = useQuery({
+    queryKey: scope.key('cargas', 'lugares-usados'),
+    queryFn: async () =>
+      (await api.get<{ lugares: LugarUsado[] }>('/trip-requests-v2/lugares-usados', scope.init))
+        .lugares,
+    enabled: me.active_membership?.empresa?.is_generador_carga ?? false,
+  });
+  const entregasFrecuentes = (usadosQ.data ?? [])
+    .filter((l) => l.entregas > 0)
+    .sort((a, b) => b.entregas - a.entregas);
   const q = useQuery({
     queryKey: scope.key('sucursales'),
     queryFn: async () => {
@@ -276,7 +290,17 @@ function SucursalesListPage({ me }: { me: MeOnboarded }) {
                 {s.operating_hours && (
                   <div className="mt-2 text-neutral-500 text-xs">Horario: {s.operating_hours}</div>
                 )}
-                <div className="mt-3 flex justify-end">
+                <div className="mt-3 flex flex-wrap justify-end gap-2">
+                  {puedePublicar && s.is_active && (
+                    <Link
+                      to="/app/cargas/nueva"
+                      search={{ desde: s.id }}
+                      className="inline-flex items-center gap-1 rounded-md border border-primary-300 px-3 py-1.5 font-medium text-primary-700 text-sm transition hover:bg-primary-50"
+                    >
+                      <PackagePlus className="h-3.5 w-3.5" aria-hidden />
+                      Publicar desde aquí
+                    </Link>
+                  )}
                   <Link
                     to="/app/sucursales/$id"
                     params={{ id: s.id }}
@@ -291,6 +315,30 @@ function SucursalesListPage({ me }: { me: MeOnboarded }) {
             );
           })}
         </ul>
+      )}
+
+      {entregasFrecuentes.length > 0 && (
+        <section className="mt-8" aria-labelledby="lugares-frecuentes">
+          <h2 id="lugares-frecuentes" className="font-semibold text-lg text-neutral-900">
+            Lugares de entrega frecuentes
+          </h2>
+          <p className="mt-1 text-neutral-600 text-sm">
+            Salen de tus cargas anteriores y aparecen primero cuando publicas una carga.
+          </p>
+          <ul className="mt-3 divide-y divide-neutral-100 rounded-lg border border-neutral-200 bg-white">
+            {entregasFrecuentes.map((lugar) => (
+              <li
+                key={`${lugar.region_code}:${lugar.address_raw}`}
+                className="flex items-center justify-between gap-3 px-4 py-3 text-sm"
+              >
+                <span className="min-w-0 break-words text-neutral-900">{lugar.address_raw}</span>
+                <span className="shrink-0 text-neutral-600">
+                  {lugar.entregas === 1 ? '1 entrega' : `${lugar.entregas} entregas`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </Layout>
   );

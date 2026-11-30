@@ -20,7 +20,7 @@ import {
   esEditablePreMatch,
   esEstadoViaje,
 } from '@booster-ai/trip-state-machine';
-import { and, asc, desc, eq, isNull, not, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, not, notInArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { z } from 'zod';
@@ -71,6 +71,7 @@ import { computeLiveTracking, coordenadaDe } from '../services/get-public-tracki
 import { filasListaUnicas, serializarFilaLista } from '../services/inicio-viaje-lista.js';
 import { lineaMetodoDesdeMetricas } from '../services/linea-metodo-metricas.js';
 import { liquidarTrip } from '../services/liquidar-trip.js';
+import { lugaresUsados } from '../services/lugares-usados.js';
 import {
   type PagoViajeVista,
   abrirDisputa,
@@ -210,6 +211,9 @@ function pagoParaGenerador(pago: PagoViajeVista): Omit<PagoViajeVista, 'eventos'
   const { eventos: _eventos, ...resto } = pago;
   return resto;
 }
+
+/** Cuántas cargas recientes se miran para armar los lugares usados. */
+const CARGAS_PARA_LUGARES = 200;
 
 export function createTripRequestsV2Routes(opts: {
   db: Db;
@@ -581,6 +585,51 @@ export function createTripRequestsV2Routes(opts: {
     return c.json({
       trip_requests: filasListaUnicas(rows).map((row) => serializarFilaLista(row)),
     });
+  });
+
+  // ---------------------------------------------------------------------
+  // GET /lugares-usados — direcciones que la empresa ya usó como retiro o
+  // entrega, para publicar sin escribirlas (`.specs/frente6-publicar-repetir`).
+  // Va antes de `/:id` para que Hono no lo tome por un id.
+  // ---------------------------------------------------------------------
+  app.get('/lugares-usados', async (c) => {
+    const auth = requireShipperAuth(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const empresaId = auth.activeMembership.empresa.id;
+    const lugares = await withBusinessSpan({ name: 'cargas.lugares_usados' }, async (span) => {
+      const filas = await opts.db
+        .select({
+          originAddressRaw: trips.originAddressRaw,
+          originRegionCode: trips.originRegionCode,
+          originComunaCode: trips.originComunaCode,
+          originLatitude: trips.originLatitude,
+          originLongitude: trips.originLongitude,
+          destinationAddressRaw: trips.destinationAddressRaw,
+          destinationRegionCode: trips.destinationRegionCode,
+          destinationComunaCode: trips.destinationComunaCode,
+          destinationLatitude: trips.destinationLatitude,
+          destinationLongitude: trips.destinationLongitude,
+          createdAt: trips.createdAt,
+        })
+        .from(trips)
+        .where(
+          and(
+            eq(trips.generadorCargaEmpresaId, empresaId),
+            notInArray(trips.status, ['cancelado', 'borrador']),
+          ),
+        )
+        .orderBy(desc(trips.createdAt))
+        .limit(CARGAS_PARA_LUGARES);
+      const resultado = lugaresUsados(filas);
+      setResultAttributes(span, { 'booster.lugares': resultado.length });
+      return resultado;
+    });
+    getBusinessCounter('lugares_usados_consultas_total').add(1, {
+      con_lugares: lugares.length > 0 ? 'si' : 'no',
+    });
+    return c.json({ lugares });
   });
 
   // ---------------------------------------------------------------------
@@ -1686,6 +1735,8 @@ function serializeTripDetail(
   cambioPendiente: SolicitudVista | null = null,
   desgloseCambio: DesgloseGenerador | null = null,
 ) {
+  const origen = coordenadaDe(row.originLatitude, row.originLongitude);
+  const destino = coordenadaDe(row.destinationLatitude, row.destinationLongitude);
   return {
     id: row.id,
     tracking_code: row.trackingCode,
@@ -1696,6 +1747,11 @@ function serializeTripDetail(
     destination_address_raw: row.destinationAddressRaw,
     destination_region_code: row.destinationRegionCode,
     destination_comuna_code: row.destinationComunaCode,
+    // frente6-publicar-repetir: repetir una carga conserva sus puntos.
+    origin_latitude: origen?.lat ?? null,
+    origin_longitude: origen?.lng ?? null,
+    destination_latitude: destino?.lat ?? null,
+    destination_longitude: destino?.lng ?? null,
     cargo_type: row.cargoType,
     cargo_weight_kg: row.cargoWeightKg,
     cargo_volume_m3: row.cargoVolumeM3,

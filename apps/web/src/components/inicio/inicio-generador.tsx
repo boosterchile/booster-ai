@@ -6,7 +6,7 @@ import {
   saludoPorHora,
 } from '../inicio-transportista/modelo.js';
 import { navSectionsForMe } from '../nav-items.js';
-import { buildGeneradorHoy } from './generador.js';
+import { buildGeneradorHoy, cargasParaRepetir } from './generador.js';
 import { InicioGeneradorVista } from './inicio-generador-vista.js';
 import { useInicioData } from './use-inicio-data.js';
 
@@ -37,6 +37,7 @@ export function InicioGenerador({
       negocio={negocio}
       accesos={accesos}
       soloLectura={soloLectura}
+      repetibles={cargasParaRepetir(viajes)}
       onReintentar={(fuente) => {
         reintentar(fuente === 'certificados' ? 'certificados' : 'viajes');
       }}

@@ -511,9 +511,22 @@ const cargasListRoute = createRoute({
   component: lazyRouteComponent(() => import('./routes/cargas.js'), 'CargasListRoute'),
 });
 
+/** `?repetir=<carga>` copia una carga anterior; `?desde=<sucursal>` fija el retiro. */
+function searchNuevaCarga(search: Record<string, unknown>): { repetir?: string; desde?: string } {
+  const out: { repetir?: string; desde?: string } = {};
+  if (typeof search.repetir === 'string' && UUID_RE.test(search.repetir)) {
+    out.repetir = search.repetir;
+  }
+  if (typeof search.desde === 'string' && UUID_RE.test(search.desde)) {
+    out.desde = search.desde;
+  }
+  return out;
+}
+
 const cargasNuevaRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/app/cargas/nueva',
+  validateSearch: searchNuevaCarga,
   component: lazyRouteComponent(() => import('./routes/cargas.js'), 'CargasNuevoRoute'),
 });
 

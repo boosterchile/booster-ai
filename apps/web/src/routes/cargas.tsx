@@ -1,7 +1,7 @@
 import { tripRequestCreateInputSchema } from '@booster-ai/shared-schemas';
 import { Button } from '@booster-ai/ui-components';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from '@tanstack/react-router';
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { APIProvider } from '@vis.gl/react-google-maps';
 import {
   ArrowLeft,
@@ -12,8 +12,9 @@ import {
   Navigation,
   Package,
   Plus,
+  Repeat,
 } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { FormField, inputClass as fieldInputClass } from '../components/FormField.js';
 import { Layout } from '../components/Layout.js';
@@ -41,6 +42,7 @@ import {
 import { CifraHuella } from '../components/huella/CifraHuella.js';
 import { TablaMedicion } from '../components/huella/TablaMedicion.js';
 import { comunaDesdeDireccion } from '../components/inicio-transportista/modelo.js';
+import { LugaresGuardados, OTRA_DIRECCION } from '../components/lugar/LugaresGuardados.js';
 import { type LugarDetallado, SelectorLugar } from '../components/lugar/SelectorLugar.js';
 import { VehicleMap } from '../components/map/VehicleMap.js';
 import { PublicTrackingShare } from '../components/public-tracking-share.js';
@@ -68,6 +70,14 @@ import {
 import { type EvidenciaEntrega, faseDeViaje, textoFase } from '../lib/fase-viaje.js';
 import { publicTrackingShareUrl } from '../lib/live-tracking.js';
 import { logger } from '../lib/logger.js';
+import {
+  type LugarGuardado,
+  type LugarUsado,
+  type SucursalLugar,
+  opcionElegida,
+  opcionesDeEntrega,
+  opcionesDeRetiro,
+} from '../lib/lugares-guardados.js';
 import type { Medicion, PresentacionHuella } from '../lib/presentacion-huella.js';
 
 type MeOnboarded = Extract<MeResponse, { needs_onboarding: false }>;
@@ -111,6 +121,11 @@ interface TripDetail extends TripSummary {
   comercial?: DesgloseViajeDto | null;
   origin_comuna_code: string | null;
   destination_comuna_code: string | null;
+  /** frente6-publicar-repetir: puntos de la carga. Ausentes en un API anterior. */
+  origin_latitude?: number | null;
+  origin_longitude?: number | null;
+  destination_latitude?: number | null;
+  destination_longitude?: number | null;
   cargo_description: string | null;
   updated_at: string;
   /** editar-anular-cargas — datos libres y acciones permitidas (el API los deriva del estado). */
@@ -750,6 +765,7 @@ function CargaEditarPage({ me }: { me: MeOnboarded }) {
         <TripForm
           initialValues={inicial}
           submitLabel="Guardar cambios"
+          resumenTitulo="Antes de guardar"
           onSubmit={(values) => {
             setError(null);
             if (trip.status === 'ofertas_enviadas' && cambiaAlgoMaterial(inicial, values)) {
@@ -889,6 +905,56 @@ export function formDesdeDetalle(t: TripDetail): TripFormValues {
     consignee_name: t.consignee?.name ?? '',
     consignee_phone_e164: t.consignee?.phone_e164 ?? '',
     consignee_email: t.consignee?.email ?? '',
+  };
+}
+
+const DOS_HORAS_MS = 2 * 60 * 60 * 1000;
+const UN_DIA_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Ventana de retiro que se propone al repetir una carga: mañana, a las mismas
+ * horas y con la misma duración que la original. Sin ventana original, de
+ * 09:00 a 11:00.
+ */
+export function ventanaParaRepetir(
+  inicioOriginal: string | null,
+  finOriginal: string | null,
+  ahora: Date,
+): { desde: string; hasta: string } {
+  const inicio = inicioOriginal ? new Date(inicioOriginal) : null;
+  const fin = finOriginal ? new Date(finOriginal) : null;
+  const inicioValido = inicio !== null && !Number.isNaN(inicio.getTime());
+  const desde = new Date(ahora.getTime() + UN_DIA_MS);
+  desde.setHours(
+    inicioValido ? inicio.getHours() : 9,
+    inicioValido ? inicio.getMinutes() : 0,
+    0,
+    0,
+  );
+  const duracion =
+    inicioValido && fin !== null && fin.getTime() > inicio.getTime()
+      ? fin.getTime() - inicio.getTime()
+      : DOS_HORAS_MS;
+  const hasta = new Date(desde.getTime() + duracion);
+  return { desde: isoALocal(desde.toISOString()), hasta: isoALocal(hasta.toISOString()) };
+}
+
+/**
+ * Una carga anterior como formulario de una nueva
+ * (`.specs/frente6-publicar-repetir` §Salidas 5): todo igual salvo la
+ * referencia, que es de esa carga, y la ventana, que se propone para mañana.
+ */
+export function formParaRepetir(t: TripDetail, ahora: Date): TripFormValues {
+  const ventana = ventanaParaRepetir(t.pickup_window_start, t.pickup_window_end, ahora);
+  return {
+    ...formDesdeDetalle(t),
+    origin_latitude: t.origin_latitude ?? null,
+    origin_longitude: t.origin_longitude ?? null,
+    destination_latitude: t.destination_latitude ?? null,
+    destination_longitude: t.destination_longitude ?? null,
+    reference: '',
+    pickup_start_local: ventana.desde,
+    pickup_end_local: ventana.hasta,
   };
 }
 
@@ -1039,10 +1105,28 @@ function validateTripForm(v: TripFormValues): TripFieldErrors | null {
   return Object.keys(errors).length > 0 ? errors : null;
 }
 
+/** `?repetir=<id de carga>` y `?desde=<id de sucursal>` de `/app/cargas/nueva`. */
+function parametrosNuevaCarga(search: unknown): { repetir: string | null; desde: string | null } {
+  const s = (search ?? {}) as Record<string, unknown>;
+  return {
+    repetir: typeof s.repetir === 'string' && s.repetir.length > 0 ? s.repetir : null,
+    desde: typeof s.desde === 'string' && s.desde.length > 0 ? s.desde : null,
+  };
+}
+
+interface LugaresDelFormulario {
+  retiro: LugarGuardado[];
+  entrega: LugarGuardado[];
+}
+
+const SIN_LUGARES: LugaresDelFormulario = { retiro: [], entrega: [] };
+
 function CargaNuevaPage({ me }: { me: MeOnboarded }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
+  const { repetir, desde } = parametrosNuevaCarga(useSearch({ strict: false }));
+  const scope = useEmpresaScope();
 
   const createM = useMutation({
     mutationFn: async (input: TripFormValues) => {
@@ -1058,6 +1142,46 @@ function CargaNuevaPage({ me }: { me: MeOnboarded }) {
     onError: (err: Error) => setError(err.message),
   });
 
+  // Los lugares guardados son una ayuda: si no cargan, queda el selector de siempre.
+  const sucursalesQ = useQuery({
+    queryKey: scope.key('sucursales'),
+    queryFn: async () =>
+      (await api.get<{ sucursales: SucursalLugar[] }>('/sucursales', scope.init)).sucursales,
+  });
+  const usadosQ = useQuery({
+    queryKey: scope.key('cargas', 'lugares-usados'),
+    queryFn: async () =>
+      (await api.get<{ lugares: LugarUsado[] }>('/trip-requests-v2/lugares-usados', scope.init))
+        .lugares,
+  });
+  const repetidaQ = useQuery({
+    queryKey: scope.key('cargas', repetir),
+    queryFn: async () =>
+      await api.get<TripDetailResponse>(`/trip-requests-v2/${repetir}`, scope.init),
+    enabled: repetir !== null,
+  });
+
+  const lugares = useMemo<LugaresDelFormulario>(() => {
+    const sucursales = sucursalesQ.data ?? [];
+    const usados = usadosQ.data ?? [];
+    return {
+      retiro: opcionesDeRetiro(sucursales, usados),
+      entrega: opcionesDeEntrega(sucursales, usados),
+    };
+  }, [sucursalesQ.data, usadosQ.data]);
+
+  const repetida = repetidaQ.data?.trip_request ?? null;
+  // Una sola vez por carga: si no, cada render movería la ventana propuesta.
+  const inicialRepetir = useMemo(
+    () => (repetida ? formParaRepetir(repetida, new Date()) : null),
+    [repetida],
+  );
+  const sucursalDeSalida = desde
+    ? (lugares.retiro.find((l) => l.sucursalId === desde) ?? null)
+    : null;
+  const esperaSucursal = desde !== null && sucursalesQ.isLoading;
+  const titulo = repetida ? `Repetir ${repetida.tracking_code}` : 'Nueva carga';
+
   return (
     <Layout me={me} title="Nueva carga">
       <div className="mb-6 flex items-center gap-3">
@@ -1068,18 +1192,137 @@ function CargaNuevaPage({ me }: { me: MeOnboarded }) {
         >
           <ArrowLeft className="h-5 w-5" aria-hidden />
         </Link>
-        <h1 className="font-bold text-3xl text-neutral-900 tracking-tight">Nueva carga</h1>
+        <h1 className="font-bold text-3xl text-neutral-900 tracking-tight">{titulo}</h1>
       </div>
 
-      <TripForm
-        onSubmit={(values) => {
-          setError(null);
-          createM.mutate(values);
-        }}
-        submitting={createM.isPending}
-        error={error}
-      />
+      {repetir !== null && repetidaQ.isLoading && <p className="text-neutral-500">Cargando…</p>}
+      {repetir !== null && repetidaQ.isError && (
+        <p role="alert" className="mb-4 text-danger-700 text-sm">
+          No pudimos abrir la carga que quieres repetir. Puedes publicar una nueva desde cero.
+        </p>
+      )}
+      {inicialRepetir && (
+        <p
+          className="mb-4 rounded-md border border-primary-200 bg-primary-50 p-3 text-primary-900 text-sm"
+          data-testid="aviso-repetir"
+        >
+          Copiamos todo de {repetida?.tracking_code}. Propusimos el retiro para mañana a la misma
+          hora: cambia la fecha si es otro día y publica.
+        </p>
+      )}
+
+      {(repetir === null || !repetidaQ.isLoading) && !esperaSucursal && (
+        <TripForm
+          // Otra carga a repetir u otra sucursal de salida parten de un formulario nuevo.
+          key={`${repetida?.id ?? 'nueva'}:${sucursalDeSalida?.clave ?? ''}`}
+          initialValues={
+            inicialRepetir ?? (sucursalDeSalida ? formDesdeSucursal(sucursalDeSalida) : EMPTY_FORM)
+          }
+          lugares={lugares}
+          submitLabel="Publicar carga"
+          onSubmit={(values) => {
+            setError(null);
+            createM.mutate(values);
+          }}
+          submitting={createM.isPending}
+          error={error}
+        />
+      )}
     </Layout>
+  );
+}
+
+/** El formulario vacío con una sucursal ya puesta como retiro (`?desde=`). */
+function formDesdeSucursal(lugar: LugarGuardado): TripFormValues {
+  return {
+    ...EMPTY_FORM,
+    origin_address_raw: lugar.direccion,
+    origin_region_code: lugar.region,
+    origin_comuna_code: lugar.comunaCode,
+    origin_latitude: lugar.latitude,
+    origin_longitude: lugar.longitude,
+  };
+}
+
+/** Texto corto de un extremo para el resumen: la comuna si se reconoce. */
+function lugarCorto(direccion: string): string {
+  const limpia = direccion.trim();
+  return comunaDesdeDireccion(limpia) ?? limpia;
+}
+
+/** «martes 1 de diciembre, entre 15:00 y 17:00», o las dos fechas si la ventana cruza de día. */
+export function ventanaEnPalabras(desdeLocal: string, hastaLocal: string): string | null {
+  const desde = new Date(desdeLocal);
+  const hasta = new Date(hastaLocal);
+  if (
+    !desdeLocal ||
+    !hastaLocal ||
+    Number.isNaN(desde.getTime()) ||
+    Number.isNaN(hasta.getTime())
+  ) {
+    return null;
+  }
+  const dia = (f: Date) =>
+    f.toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' });
+  const hora = (f: Date) =>
+    f.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', hour12: false });
+  if (desde.toDateString() === hasta.toDateString()) {
+    return `${dia(desde)}, entre ${hora(desde)} y ${hora(hasta)}`;
+  }
+  return `Desde ${dia(desde)} a las ${hora(desde)} hasta ${dia(hasta)} a las ${hora(hasta)}`;
+}
+
+/**
+ * Lo que se va a publicar, antes del botón (`.specs/frente6-publicar-repetir`
+ * §Salidas 4). Sale de lo que el formulario tiene: no pide nada al API.
+ */
+function ResumenAntesDePublicar({ valores, titulo }: { valores: TripFormValues; titulo: string }) {
+  const desde = lugarCorto(valores.origin_address_raw);
+  const hasta = lugarCorto(valores.destination_address_raw);
+  if (desde.length === 0 || hasta.length === 0) {
+    return null;
+  }
+  const ventana = ventanaEnPalabras(valores.pickup_start_local, valores.pickup_end_local);
+  const peso = Number.parseInt(valores.cargo_weight_kg, 10);
+  const precio = precioDesdeTexto(valores.proposed_price_clp);
+  return (
+    <section
+      aria-labelledby="antes-de-publicar"
+      className="rounded-md border border-neutral-200 bg-neutral-50 p-4"
+      data-testid="antes-de-publicar"
+    >
+      <h2 id="antes-de-publicar" className="font-semibold text-lg text-neutral-900">
+        {titulo}
+      </h2>
+      <p className="mt-1 font-medium text-neutral-900">
+        {desde} → {hasta}
+      </p>
+      <dl className="mt-2 grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+        <div>
+          <dt className="text-neutral-600">Retiro</dt>
+          <dd className="text-neutral-900">{ventana ?? 'Falta la fecha del retiro'}</dd>
+        </div>
+        <div>
+          <dt className="text-neutral-600">Carga</dt>
+          <dd className="text-neutral-900">
+            {CARGO_TYPE_LABELS[valores.cargo_type]}
+            {Number.isFinite(peso) && peso > 0 ? `, ${peso.toLocaleString('es-CL')} kg` : ''}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-neutral-600">Precio del viaje</dt>
+          <dd className="text-neutral-900">
+            {precio === null ? 'Sin precio: lo sugiere el sistema' : formatCLP(precio)}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-neutral-600">Quién recibe</dt>
+          <dd className="text-neutral-900">
+            {valores.consignee_name.trim() || 'Sin destinatario'}
+          </dd>
+        </div>
+      </dl>
+    </section>
   );
 }
 
@@ -1089,6 +1332,8 @@ function TripForm({
   error,
   initialValues = EMPTY_FORM,
   submitLabel,
+  lugares = SIN_LUGARES,
+  resumenTitulo = 'Antes de publicar',
 }: {
   onSubmit: (v: TripFormValues) => void;
   submitting: boolean;
@@ -1096,6 +1341,10 @@ function TripForm({
   /** editar-anular-cargas §9: la edición reutiliza el formulario precargado. */
   initialValues?: TripFormValues;
   submitLabel?: string;
+  /** frente6-publicar-repetir: sucursales y lugares ya usados, si los hay. */
+  lugares?: LugaresDelFormulario;
+  /** Título del resumen sobre el botón; la edición no publica. */
+  resumenTitulo?: string;
 }) {
   const {
     register,
@@ -1114,6 +1363,39 @@ function TripForm({
   const [mapasCaidos, setMapasCaidos] = useState(false);
   const mapasDisponibles = Boolean(env.VITE_GOOGLE_MAPS_API_KEY) && !mapasCaidos;
   const valores = watch();
+  // «Otra dirección» elegida a mano o por haber escrito: el selector se queda.
+  const [otraOrigen, setOtraOrigen] = useState(false);
+  const [otraDestino, setOtraDestino] = useState(false);
+  const retiroElegido = opcionElegida(lugares.retiro, {
+    direccion: valores.origin_address_raw,
+    region: valores.origin_region_code,
+  });
+  const entregaElegida = opcionElegida(lugares.entrega, {
+    direccion: valores.destination_address_raw,
+    region: valores.destination_region_code,
+  });
+  const origenEsOtra =
+    otraOrigen || (valores.origin_address_raw.trim().length > 0 && retiroElegido === null);
+  const destinoEsOtra =
+    otraDestino || (valores.destination_address_raw.trim().length > 0 && entregaElegida === null);
+
+  function aplicarGuardado(extremo: 'origin' | 'destination', lugar: LugarGuardado) {
+    setValue(`${extremo}_address_raw`, lugar.direccion, { shouldDirty: true });
+    setValue(`${extremo}_region_code`, lugar.region, { shouldDirty: true });
+    setValue(`${extremo}_comuna_code`, lugar.comunaCode, { shouldDirty: true });
+    setValue(`${extremo}_latitude`, lugar.latitude, { shouldDirty: true });
+    setValue(`${extremo}_longitude`, lugar.longitude, { shouldDirty: true });
+    clearErrors([`${extremo}_address_raw`, `${extremo}_region_code`]);
+  }
+
+  /** Pasar a «Otra dirección» desde un lugar guardado parte con el campo vacío. */
+  function vaciarExtremo(extremo: 'origin' | 'destination') {
+    setValue(`${extremo}_address_raw`, '', { shouldDirty: true });
+    setValue(`${extremo}_region_code`, '', { shouldDirty: true });
+    setValue(`${extremo}_comuna_code`, '', { shouldDirty: true });
+    setValue(`${extremo}_latitude`, null, { shouldDirty: true });
+    setValue(`${extremo}_longitude`, null, { shouldDirty: true });
+  }
 
   function aplicarOrigen(lugar: LugarDetallado) {
     setValue('origin_address_raw', lugar.direccion, { shouldDirty: true });
@@ -1172,6 +1454,65 @@ function TripForm({
     onSubmit(values);
   }
 
+  const selectorOrigen = (
+    <SelectorLugar
+      etiquetaDireccion="Dirección de recogida"
+      placeholderDireccion="Av. Apoquindo 5550, Las Condes"
+      direccion={valores.origin_address_raw}
+      region={valores.origin_region_code}
+      comunaCode={valores.origin_comuna_code}
+      latitude={valores.origin_latitude}
+      longitude={valores.origin_longitude}
+      errorDireccion={errors.origin_address_raw?.message}
+      errorRegion={errors.origin_region_code?.message}
+      nombreDireccion="origin_address_raw"
+      nombreRegion="origin_region_code"
+      nombreComuna="origin_comuna_code"
+      mapasDisponibles={mapasDisponibles}
+      onDireccion={(value) => {
+        setOtraOrigen(true);
+        setValue('origin_address_raw', value, { shouldDirty: true });
+      }}
+      onRegion={(value) => setValue('origin_region_code', value, { shouldDirty: true })}
+      onComuna={(code) => setValue('origin_comuna_code', code, { shouldDirty: true })}
+      onCoordenadas={(latitude, longitude) => {
+        setValue('origin_latitude', latitude, { shouldDirty: true });
+        setValue('origin_longitude', longitude, { shouldDirty: true });
+      }}
+      onLugar={aplicarOrigen}
+      resolverEnlace={resolverEnlace}
+    />
+  );
+  const selectorDestino = (
+    <SelectorLugar
+      etiquetaDireccion="Dirección de entrega"
+      placeholderDireccion="Concepción centro"
+      direccion={valores.destination_address_raw}
+      region={valores.destination_region_code}
+      comunaCode={valores.destination_comuna_code}
+      latitude={valores.destination_latitude}
+      longitude={valores.destination_longitude}
+      errorDireccion={errors.destination_address_raw?.message}
+      errorRegion={errors.destination_region_code?.message}
+      nombreDireccion="destination_address_raw"
+      nombreRegion="destination_region_code"
+      nombreComuna="destination_comuna_code"
+      mapasDisponibles={mapasDisponibles}
+      onDireccion={(value) => {
+        setOtraDestino(true);
+        setValue('destination_address_raw', value, { shouldDirty: true });
+      }}
+      onRegion={(value) => setValue('destination_region_code', value, { shouldDirty: true })}
+      onComuna={(code) => setValue('destination_comuna_code', code, { shouldDirty: true })}
+      onCoordenadas={(latitude, longitude) => {
+        setValue('destination_latitude', latitude, { shouldDirty: true });
+        setValue('destination_longitude', longitude, { shouldDirty: true });
+      }}
+      onLugar={aplicarDestino}
+      resolverEnlace={resolverEnlace}
+    />
+  );
+
   const formulario = (
     <form
       onSubmit={(event) => {
@@ -1184,69 +1525,78 @@ function TripForm({
       noValidate
     >
       <section>
-        <h2 className="font-semibold text-lg text-neutral-900">Origen</h2>
-        <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <SelectorLugar
-            etiquetaDireccion="Dirección de recogida"
-            placeholderDireccion="Av. Apoquindo 5550, Las Condes"
-            direccion={valores.origin_address_raw}
-            region={valores.origin_region_code}
-            comunaCode={valores.origin_comuna_code}
-            latitude={valores.origin_latitude}
-            longitude={valores.origin_longitude}
-            errorDireccion={errors.origin_address_raw?.message}
-            errorRegion={errors.origin_region_code?.message}
-            nombreDireccion="origin_address_raw"
-            nombreRegion="origin_region_code"
-            nombreComuna="origin_comuna_code"
-            mapasDisponibles={mapasDisponibles}
-            onDireccion={(value) => setValue('origin_address_raw', value, { shouldDirty: true })}
-            onRegion={(value) => setValue('origin_region_code', value, { shouldDirty: true })}
-            onComuna={(code) => setValue('origin_comuna_code', code, { shouldDirty: true })}
-            onCoordenadas={(latitude, longitude) => {
-              setValue('origin_latitude', latitude, { shouldDirty: true });
-              setValue('origin_longitude', longitude, { shouldDirty: true });
-            }}
-            onLugar={aplicarOrigen}
-            resolverEnlace={resolverEnlace}
-          />
+        <h2 className="font-semibold text-lg text-neutral-900">1 · Desde y hasta</h2>
+        {lugares.retiro.length + lugares.entrega.length > 0 && (
+          <p className="mt-1 text-neutral-600 text-sm">
+            Parte por tus lugares guardados. Solo escribes una dirección si es nueva.
+          </p>
+        )}
+        <div className="mt-3 space-y-6">
+          {lugares.retiro.length > 0 ? (
+            <LugaresGuardados
+              titulo="Retiro"
+              nombre="origin_address_raw"
+              opciones={lugares.retiro}
+              elegida={origenEsOtra ? OTRA_DIRECCION : (retiroElegido?.clave ?? null)}
+              error={
+                errors.origin_address_raw || errors.origin_region_code
+                  ? 'Elige dónde se retira la carga'
+                  : undefined
+              }
+              onElegir={(lugar) => {
+                setOtraOrigen(false);
+                aplicarGuardado('origin', lugar);
+              }}
+              onOtra={() => {
+                if (!origenEsOtra) {
+                  vaciarExtremo('origin');
+                }
+                setOtraOrigen(true);
+              }}
+            >
+              {selectorOrigen}
+            </LugaresGuardados>
+          ) : (
+            <div>
+              <h3 className="font-medium text-neutral-900 text-sm">Retiro</h3>
+              <div className="mt-2 grid grid-cols-1 gap-4 sm:grid-cols-2">{selectorOrigen}</div>
+            </div>
+          )}
+          {lugares.entrega.length > 0 ? (
+            <LugaresGuardados
+              titulo="Entrega"
+              nombre="destination_address_raw"
+              opciones={lugares.entrega}
+              elegida={destinoEsOtra ? OTRA_DIRECCION : (entregaElegida?.clave ?? null)}
+              error={
+                errors.destination_address_raw || errors.destination_region_code
+                  ? 'Elige dónde se entrega la carga'
+                  : undefined
+              }
+              onElegir={(lugar) => {
+                setOtraDestino(false);
+                aplicarGuardado('destination', lugar);
+              }}
+              onOtra={() => {
+                if (!destinoEsOtra) {
+                  vaciarExtremo('destination');
+                }
+                setOtraDestino(true);
+              }}
+            >
+              {selectorDestino}
+            </LugaresGuardados>
+          ) : (
+            <div>
+              <h3 className="font-medium text-neutral-900 text-sm">Entrega</h3>
+              <div className="mt-2 grid grid-cols-1 gap-4 sm:grid-cols-2">{selectorDestino}</div>
+            </div>
+          )}
         </div>
       </section>
 
       <section>
-        <h2 className="font-semibold text-lg text-neutral-900">Destino</h2>
-        <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <SelectorLugar
-            etiquetaDireccion="Dirección de entrega"
-            placeholderDireccion="Concepción centro"
-            direccion={valores.destination_address_raw}
-            region={valores.destination_region_code}
-            comunaCode={valores.destination_comuna_code}
-            latitude={valores.destination_latitude}
-            longitude={valores.destination_longitude}
-            errorDireccion={errors.destination_address_raw?.message}
-            errorRegion={errors.destination_region_code?.message}
-            nombreDireccion="destination_address_raw"
-            nombreRegion="destination_region_code"
-            nombreComuna="destination_comuna_code"
-            mapasDisponibles={mapasDisponibles}
-            onDireccion={(value) =>
-              setValue('destination_address_raw', value, { shouldDirty: true })
-            }
-            onRegion={(value) => setValue('destination_region_code', value, { shouldDirty: true })}
-            onComuna={(code) => setValue('destination_comuna_code', code, { shouldDirty: true })}
-            onCoordenadas={(latitude, longitude) => {
-              setValue('destination_latitude', latitude, { shouldDirty: true });
-              setValue('destination_longitude', longitude, { shouldDirty: true });
-            }}
-            onLugar={aplicarDestino}
-            resolverEnlace={resolverEnlace}
-          />
-        </div>
-      </section>
-
-      <section>
-        <h2 className="font-semibold text-lg text-neutral-900">Carga</h2>
+        <h2 className="font-semibold text-lg text-neutral-900">2 · Qué y cuándo</h2>
         <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
           <FormField
             label="Tipo de carga"
@@ -1351,7 +1701,7 @@ function TripForm({
       </section>
 
       <section>
-        <h2 className="font-semibold text-lg text-neutral-900">Ventana de pickup</h2>
+        <h3 className="font-medium text-neutral-900 text-sm">Ventana de retiro</h3>
         <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
           <FormField
             label="Desde"
@@ -1385,7 +1735,7 @@ function TripForm({
       </section>
 
       <section>
-        <h2 className="font-semibold text-lg text-neutral-900">Precio</h2>
+        <h3 className="font-medium text-neutral-900 text-sm">Precio</h3>
         <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
           <FormField
             label="Precio sugerido (CLP)"
@@ -1414,7 +1764,7 @@ function TripForm({
 
       {/* Phase 5 PR-L3c — sección consignee opcional. */}
       <section>
-        <h2 className="font-semibold text-lg text-neutral-900">Destinatario (opcional)</h2>
+        <h2 className="font-semibold text-lg text-neutral-900">3 · Quién recibe (opcional)</h2>
         <p className="mt-1 text-neutral-600 text-sm">
           Si llenas estos datos, el destinatario recibirá el link de seguimiento por WhatsApp o por
           correo al asignar el viaje. Tú también lo recibes, y se lo puedes reenviar.
@@ -1469,6 +1819,8 @@ function TripForm({
           />
         </div>
       </section>
+
+      <ResumenAntesDePublicar valores={valores} titulo={resumenTitulo} />
 
       {error && (
         <div className="rounded-md border border-danger-200 bg-danger-50 p-3 text-danger-700 text-sm">
@@ -1622,6 +1974,20 @@ function CargaDetallePage({ me }: { me: MeOnboarded }) {
       {tripQ.data?.datos_guia && (
         <div className="mb-6">
           <DatosGuiaDespacho datos={tripQ.data.datos_guia} />
+        </div>
+      )}
+
+      {/* frente6-publicar-repetir: la misma carga otra vez, cambiando la fecha. */}
+      {trip?.status === 'entregado' && flagsDe(me).publicarCarga && (
+        <div className="mb-4">
+          <Link
+            to="/app/cargas/nueva"
+            search={{ repetir: trip.id }}
+            className="inline-flex min-h-11 items-center gap-2 rounded-md bg-primary-600 px-4 py-2 font-medium text-sm text-white hover:bg-primary-700"
+          >
+            <Repeat className="h-4 w-4" aria-hidden />
+            Repetir esta carga
+          </Link>
         </div>
       )}
 
