@@ -99,15 +99,38 @@ Con `STAGING_PROJECT_ID` definida:
 
 ## 7. Gateway de telemetría (GKE)
 
-El primer despliegue del gateway sigue [`bootstrap-gke-telemetry-gateway.md`](bootstrap-gke-telemetry-gateway.md) con el clúster de staging. El manifiesto tiene fijas las IPs de prod, así que hay que reemplazarlas por las de staging al aplicarlo:
+Instalado el 2026-11-30. El primer despliegue sigue [`bootstrap-gke-telemetry-gateway.md`](bootstrap-gke-telemetry-gateway.md) con el clúster de staging, con tres diferencias respecto de prod.
+
+**1. El manifiesto tiene fijas dos IPs de prod**, la del servicio TCP y la del servicio TLS. Hay que reemplazar las dos, además del proyecto y la etiqueta de la imagen:
 
 ```bash
-IP=$(gcloud compute addresses describe booster-telemetry-lb-ip --region=southamerica-west1 --project=booster-ai-stg-494222 --format='value(address)')
-sed -e "s/34.176.238.106/${IP}/" -e "s/booster-ai-494222/booster-ai-stg-494222/g" \
+P=booster-ai-stg-494222
+R=southamerica-west1
+IP_TCP=$(gcloud compute addresses describe booster-telemetry-lb-ip --region=$R --project=$P --format='value(address)')
+IP_TLS=$(gcloud compute addresses describe booster-telemetry-tls-lb-ip --region=$R --project=$P --format='value(address)')
+SHA=$(gcloud run services describe booster-ai-api --region=$R --project=$P --format='value(spec.template.spec.containers[0].image)' | sed -E 's/.*://')
+sed -e "s/34.176.238.106/${IP_TCP}/g" -e "s/34.176.1.94/${IP_TLS}/g" \
+    -e "s/booster-ai-494222/${P}/g" \
+    -e "s#telemetry-tcp-gateway:bootstrap#telemetry-tcp-gateway:${SHA}#" \
   infrastructure/k8s/telemetry-tcp-gateway.yaml | kubectl apply -f -
 ```
 
-Desde ahí, Cloud Build actualiza la imagen con `kubectl set image`, igual que en prod.
+Antes de aplicar, comprobar que `kubectl config current-context` es el clúster de staging y que la salida del `sed` no menciona el proyecto ni las IPs de prod. Las IPs de staging hoy son `34.176.93.124` (TCP) y `34.176.73.109` (TLS).
+
+**2. Antes del manifiesto** hacen falta el namespace `telemetry`, el secret `telemetry-gateway-secrets` con la clave `database-url` (leída de Secret Manager, sin imprimirla) y el permiso de Workload Identity para que `telemetry/telemetry-gateway-sa` actúe como `booster-cloudrun-sa`. Ese permiso no está en Terraform, igual que en prod.
+
+**3. Staging no tiene cert-manager, así que el gateway corre solo por TCP.** El manifiesto apunta `TLS_CERT_PATH` y `TLS_KEY_PATH` a un certificado que en staging no existe, y el gateway se cae al arrancar (`ENOENT ... /etc/tls/tls.crt`, `CrashLoopBackOff`). Con las dos variables vacías, el listener TLS queda deshabilitado:
+
+```bash
+kubectl set env deployment/telemetry-tcp-gateway -n telemetry TLS_CERT_PATH="" TLS_KEY_PATH=""
+kubectl rollout status deployment/telemetry-tcp-gateway -n telemetry --timeout=300s
+```
+
+El servicio TLS queda con su IP y el puerto 5061, sin nadie escuchando detrás. Para probar TLS en staging hay que instalar cert-manager y devolver las dos variables a su valor del manifiesto.
+
+Desde ahí, Cloud Build actualiza la imagen con `kubectl set image`, igual que en prod. Como no vuelve a aplicar el manifiesto, el ajuste de TLS se conserva; un `kubectl apply` del manifiesto lo deshace y hay que repetirlo.
+
+Comprobado el 2026-11-30: pod `1/1 Running`, log «listening for Teltonika plain TCP connections» y el puerto 5027 de `34.176.93.124` acepta conexiones desde fuera. Sin probar: un dispositivo real y la llegada de un evento a Pub/Sub.
 
 ## 8. Verificación
 
