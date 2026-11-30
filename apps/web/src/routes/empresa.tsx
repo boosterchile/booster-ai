@@ -7,6 +7,8 @@ import { ProtectedRoute } from '../components/ProtectedRoute.js';
 import type { MeResponse } from '../hooks/use-me.js';
 import { ApiError, api } from '../lib/api-client.js';
 import { flagsDe } from '../lib/capacidades.js';
+import { SeccionEquipo } from './equipo.js';
+import { TarjetaZonas } from './zonas.js';
 
 type MeOnboarded = Extract<MeResponse, { needs_onboarding: false }>;
 
@@ -17,7 +19,9 @@ interface EmpresaHuella {
 }
 
 /**
- * `/app/empresa` — configuración de la empresa activa.
+ * `/app/empresa` — la empresa activa en una sola pantalla
+ * (`.specs/frente5-fusion-pantallas` §4): servicios contratados, zonas de
+ * Booster Spot, huella y equipo. Quien no administra la ve en solo lectura.
  *
  * Primer control: opt-in de medición de huella
  * (`empresas.carbon_measurement_enabled`). Sin esta pantalla el cómputo
@@ -70,6 +74,18 @@ function EmpresaPage({ me }: { me: MeOnboarded }) {
     }
   }, [canManage, cargar]);
 
+  // `/app/zonas` y `/app/equipo` llegan con `#zonas` y `#equipo`. Las
+  // secciones se montan después de que el navegador resolvió el ancla, así
+  // que el desplazamiento se hace aquí, y otra vez cuando la página termina
+  // de cargar y cambia de alto.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `loading` vuelve a posicionar tras la carga
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (id) {
+      document.getElementById(id)?.scrollIntoView({ block: 'start' });
+    }
+  }, [loading]);
+
   async function guardar(enabled: boolean) {
     if (saving || !huella || huella.carbon_measurement_enabled === enabled) {
       return;
@@ -118,6 +134,8 @@ function EmpresaPage({ me }: { me: MeOnboarded }) {
         </div>
 
         {empresa ? <ServiciosContratados empresa={empresa} /> : null}
+
+        <TarjetaZonas me={me} />
 
         {!canManage && (
           <p className="mt-8 rounded-md border border-neutral-200 bg-white p-4 text-neutral-700 text-sm">
@@ -178,6 +196,8 @@ function EmpresaPage({ me }: { me: MeOnboarded }) {
             </CardBody>
           </Card>
         )}
+
+        {empresa ? <SeccionEquipo me={me} /> : null}
       </div>
     </Layout>
   );

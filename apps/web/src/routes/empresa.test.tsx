@@ -27,6 +27,14 @@ vi.mock('../components/Layout.js', () => ({
   ),
 }));
 
+// Las secciones tienen sus propias pruebas (`equipo.test`, `zonas.test`).
+vi.mock('./equipo.js', () => ({
+  SeccionEquipo: () => <section data-testid="seccion-equipo" />,
+}));
+vi.mock('./zonas.js', () => ({
+  TarjetaZonas: () => <section data-testid="tarjeta-zonas" />,
+}));
+
 const { EmpresaRoute } = await import('./empresa.js');
 
 function makeMe(
@@ -201,6 +209,18 @@ describe('/app/empresa', () => {
     await screen.findByRole('switch', { name: /Mide la huella/i });
     expect(screen.queryByTestId('servicio-fleet')).not.toBeInTheDocument();
     expect(screen.getByTestId('servicio-spot')).toHaveAttribute('data-contratado', 'true');
+  });
+
+  it('incluye las zonas y el equipo en la misma pantalla', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      id: 'e1',
+      legal_name: 'Transportes X',
+      carbon_measurement_enabled: true,
+    });
+    render(<EmpresaRoute />);
+    await screen.findByRole('switch', { name: /Mide la huella/i });
+    expect(screen.getByTestId('tarjeta-zonas')).toBeInTheDocument();
+    expect(screen.getByTestId('seccion-equipo')).toBeInTheDocument();
   });
 
   it('despachador no gestiona el opt-in', async () => {

@@ -15,7 +15,6 @@ import {
   Receipt,
   ShieldAlert,
   Truck,
-  UserCog,
   Users,
   Waypoints,
 } from 'lucide-react';
@@ -75,14 +74,11 @@ export function navSectionsForMe(
   if (flags.panelConductor && role === 'dueno') {
     inicioItems.push({ label: 'Mi viaje', to: '/app/conductor', icon: Truck });
   }
-  if (empresa && isAdmin) {
-    inicioItems.push({ label: 'Empresa', to: '/app/empresa', icon: Leaf });
-  }
-  // equipo-de-la-empresa / equipo-generador: la gente es de la empresa, no
-  // del rol de la empresa. La ve todo operador; el backend decide quién da
-  // de alta (dueño y admin).
+  // frente5-fusion-pantallas §4: Empresa es una sola pantalla, con Equipo y
+  // Zonas dentro. La ve todo operador (antes veía Equipo); quien no
+  // administra la ve en solo lectura y el backend decide qué puede cambiar.
   if (empresa) {
-    inicioItems.push({ label: 'Equipo', to: '/app/equipo', icon: UserCog });
+    inicioItems.push({ label: 'Empresa', to: '/app/empresa', icon: Leaf });
   }
   const sections: NavSection[] = [{ items: inicioItems }];
 
@@ -134,9 +130,6 @@ export function navSectionsForMe(
         to: '/app/trayectos',
         icon: Fuel,
       });
-      if (flags.ofertasCarga) {
-        transporte.push({ label: 'Zonas de matching', to: '/app/zonas', icon: MapPinned });
-      }
       transporte.push({ label: 'Dispositivos', to: '/app/admin/dispositivos', icon: Radio });
     }
     sections.push({ heading: 'Transporte', items: transporte });
@@ -177,10 +170,7 @@ function navFleet(opts: { flags: FlagsCapacidad; esDueno: boolean; rutas: boolea
   if (flags.panelConductor && opts.esDueno) {
     principal.push({ label: 'Mi viaje', to: '/app/conductor', icon: Truck });
   }
-  if (esAdmin) {
-    principal.push({ label: 'Empresa', to: '/app/empresa', icon: Leaf });
-  }
-  principal.push({ label: 'Equipo', to: '/app/equipo', icon: UserCog });
+  principal.push({ label: 'Empresa', to: '/app/empresa', icon: Leaf });
 
   const flota: NavItem[] = [{ label: 'Seguimiento de flota', to: '/app/flota', icon: MapPinned }];
   if (esAdmin) {
@@ -261,8 +251,6 @@ const GRUPO_POR_RUTA: Record<string, NavGroupId> = {
   '/app/sucursales': 'cargas',
   '/app/certificados': 'huella',
   '/app/empresa': 'empresa',
-  '/app/equipo': 'empresa',
-  '/app/zonas': 'empresa',
   '/app/stakeholder/zonas': 'zonas',
 };
 

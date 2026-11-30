@@ -64,7 +64,6 @@ describe('navSectionsForMe', () => {
     expect(l).toEqual([
       'Inicio',
       'Empresa',
-      'Equipo',
       'Crear carga',
       'Mis cargas',
       'Sucursales',
@@ -91,11 +90,11 @@ describe('navSectionsForMe', () => {
     expect(deOtro).not.toContain('Mi viaje');
   });
 
-  it('transportista dueño → Inicio + transporte + Zonas de matching + Dispositivos', () => {
+  it('transportista dueño → Inicio + transporte + Dispositivos; Zonas vive en Empresa', () => {
     const l = labels(navSectionsForMe(buildMe({ transportista: true, role: 'dueno' })));
     expect(l).toContain('Ofertas');
     expect(l).toContain('Liquidaciones');
-    expect(l).toContain('Zonas de matching');
+    expect(l).not.toContain('Zonas de matching');
     expect(l).toContain('Dispositivos'); // admin
     expect(l).toContain('Trayectos');
     expect(l).toContain('Booster Fleet');
@@ -108,7 +107,7 @@ describe('navSectionsForMe', () => {
     const secciones = navSectionsForMe(me, { rutas: true });
     expect(secciones.map((s) => s.heading)).toEqual([undefined, 'Flota', 'Viajes propios']);
     expect(secciones.map((s) => s.items.map((i) => i.label))).toEqual([
-      ['Panel de flota', 'Empresa', 'Equipo'],
+      ['Panel de flota', 'Empresa'],
       [
         'Seguimiento de flota',
         'Trayectos',
@@ -129,7 +128,7 @@ describe('navSectionsForMe', () => {
   it('empresa solo de flota, despachador → Inicio y la flota, sin lo de dueño y admin', () => {
     const me = buildMe({ transportista: true, role: 'despachador', recibeOfertasCarga: false });
     expect(navSectionsForMe(me).map((s) => s.items.map((i) => i.label))).toEqual([
-      ['Inicio', 'Equipo'],
+      ['Inicio', 'Empresa'],
       ['Seguimiento de flota', 'Vehículos', 'Conductores', 'Cumplimiento'],
       ['Servicios'],
     ]);
@@ -169,7 +168,7 @@ describe('navSectionsForMe', () => {
       navSectionsForMe(buildMe({ transportista: true, role: 'dueno', recibeOfertasCarga: true })),
     );
     expect(encendida).toEqual(sinDato);
-    expect(sinDato).toEqual(expect.arrayContaining(['Ofertas', 'Cobra hoy', 'Zonas de matching']));
+    expect(sinDato).toEqual(expect.arrayContaining(['Ofertas', 'Cobra hoy', 'Liquidaciones']));
   });
 
   // El despachador no tenía dónde ver las cargas que ya aceptó: la pantalla
@@ -186,16 +185,14 @@ describe('navSectionsForMe', () => {
     expect(l).not.toContain('Servicios');
   });
 
-  it('dueño/admin ve Empresa; despachador no', () => {
-    expect(labels(navSectionsForMe(buildMe({ generador: true, role: 'dueno' })))).toContain(
-      'Empresa',
-    );
-    expect(labels(navSectionsForMe(buildMe({ generador: true, role: 'admin' })))).toContain(
-      'Empresa',
-    );
-    expect(
-      labels(navSectionsForMe(buildMe({ generador: true, role: 'despachador' }))),
-    ).not.toContain('Empresa');
+  // frente5-fusion-pantallas §4: Empresa es una pantalla para todo operador;
+  // quien no administra la ve en solo lectura.
+  it('todo operador ve Empresa', () => {
+    for (const role of ['dueno', 'admin', 'despachador', 'visualizador'] as const) {
+      expect(labels(navSectionsForMe(buildMe({ generador: true, role }))), role).toContain(
+        'Empresa',
+      );
+    }
   });
 
   it('transportista NO admin (despachador) → sin Dispositivos ni Zonas de matching', () => {
@@ -216,23 +213,21 @@ describe('navSectionsForMe', () => {
     expect(sections.some((s) => s.heading === 'Generador')).toBe(true);
   });
 
-  // equipo-generador SC1: la gente de la empresa no depende del rol de la empresa.
+  // equipo-generador SC1: la gente de la empresa no depende del rol de la
+  // empresa. Desde frente5-fusion-pantallas Equipo es una sección de Empresa.
   it.each([
     ['generador puro', { generador: true }],
     ['transportista', { transportista: true }],
     ['empresa dual', { transportista: true, generador: true }],
-  ] as const)('%s ve «Equipo» una vez, en la sección general', (_caso, flags) => {
+  ] as const)('%s llega a Equipo por «Empresa», una sola entrada', (_caso, flags) => {
     for (const role of ['dueno', 'admin', 'despachador', 'visualizador'] as const) {
       const sections = navSectionsForMe(buildMe({ ...flags, role }));
       const l = labels(sections);
+      expect(l, role).not.toContain('Equipo');
       expect(
-        l.filter((x) => x === 'Equipo'),
+        l.filter((x) => x === 'Empresa'),
         role,
       ).toHaveLength(1);
-      expect(
-        sections[0]?.items.map((i) => i.label),
-        role,
-      ).toContain('Equipo');
     }
   });
 
@@ -280,7 +275,7 @@ describe('navGroupsForMe (frente 8, menú superior)', () => {
       ],
       Viajes: ['Servicios', 'Rutas', 'Cobra hoy', 'Liquidaciones'],
       Ofertas: ['Ofertas'],
-      Empresa: ['Empresa', 'Equipo', 'Zonas de matching'],
+      Empresa: ['Empresa'],
     });
   });
 
@@ -298,7 +293,7 @@ describe('navGroupsForMe (frente 8, menú superior)', () => {
       Inicio: ['Inicio'],
       'Mis cargas': ['Crear carga', 'Mis cargas', 'Sucursales'],
       'Huella y certificados': ['Certificados'],
-      Empresa: ['Empresa', 'Equipo'],
+      Empresa: ['Empresa'],
     });
   });
 
