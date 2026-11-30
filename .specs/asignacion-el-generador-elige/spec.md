@@ -65,7 +65,7 @@ Del transportista:
 
 Del sistema:
 
-- Trabajo `/admin/jobs/cerrar-plazos-asignacion`, cada 5 minutos (Cloud Scheduler; el `terraform apply` es del PO): pasa a `expirado` las cargas cuyas ofertas vencieron todas; al vencer el plazo para elegir, asigna al primero del orden en la carga inmediata y reabre y avisa al generador en la programada; en `directa`, pasa a `forma_si_no_acepta` si el invitado no respondió.
+- Trabajo `/admin/jobs/cerrar-plazos-asignacion`, cada 5 minutos (Cloud Scheduler; el `terraform apply` es del PO): pasa a `expirado` las cargas en `ofertas_enviadas` cuya ventana de retiro terminó sin transportista (§9, decisión 10); al vencer el plazo para elegir, asigna al primero del orden en la carga inmediata y reabre y avisa al generador en la programada; en `directa`, pasa a `forma_si_no_acepta` si el invitado no respondió.
 
 ### 4.4 Pantallas
 
@@ -89,7 +89,7 @@ Span de negocio y contador en cada ruta nueva: `asignacion_postulaciones_total`,
 | # | Frente | Depende de | Toca |
 |---|---|---|---|
 | 0 | Comisión máxima 50 % | — | `shared-schemas`, panel de configuración comercial |
-| 1 | Cargas que nadie toma pasan a `expirado` (el trabajo de cierre) | — | trabajo nuevo, Terraform del Scheduler |
+| 1 | Cargas que nadie toma pasan a `expirado` al terminar su ventana de retiro (el trabajo de cierre) | — | trabajo nuevo, Terraform del Scheduler |
 | 2 | Modelo: migración, estados, transiciones y reglas puras | — | `apps/api/drizzle`, `trip-state-machine`, paquete de reglas |
 | 3 | «Elijo yo» de punta a punta: publicar, postular, postulantes, elegir, plazo | 2 | API, web del generador y del transportista |
 | 4 | Desistimiento del transportista y sus consecuencias | 2 | API, web, panel, orden del matching |
@@ -106,7 +106,7 @@ Los frentes 0 y 1 no cambian el modelo de asignación: corrigen dos cosas que AD
 3. `POST /:id/elegir` crea una sola asignación aunque lleguen dos elecciones a la vez, deja la oferta elegida en `elegida` y las demás en `reemplazada`. Probado con concurrencia contra Postgres real.
 4. Un transportista retira su postulación mientras no ha sido elegida; después, la ruta responde 409.
 5. Vencido el plazo: la carga inmediata queda asignada al primer postulante del orden; la programada vuelve a quedar abierta y el generador recibe el aviso; sin postulantes, la carga pasa a `expirado`.
-6. Una carga con ofertas todas vencidas o rechazadas pasa a `expirado` en la corrida siguiente del trabajo.
+6. Una carga en `ofertas_enviadas` cuya ventana de retiro terminó sin transportista pasa a `expirado` en la corrida siguiente del trabajo, con sus ofertas pendientes en `expirada`. Antes del fin de la ventana sigue reclamable aunque sus ofertas hayan vencido.
 7. En `pido_ofertas`, con tasa de 5 % y una oferta de 95.000, el generador ve 100.000 y el transportista recibe 95.000; el generador nunca recibe `R` en ninguna respuesta y el transportista nunca recibe `P` (la guardia de visibilidad de ADR-094 cubre las rutas nuevas). Una oferta sobre el máximo se rechaza. Cada transportista ve solo su oferta.
 8. `directa` solo acepta como invitado a una empresa con un viaje entregado para ese generador.
 9. Un transportista asignado desiste antes del retiro y la carga vuelve a buscar transportista con las mismas condiciones. El desistimiento a menos de 2 horas queda registrado como tardío; el segundo tardío en 90 días deja a la empresa fuera del matching por 7 días y el tercero por 30.
@@ -130,7 +130,7 @@ Los frentes 0 y 1 no cambian el modelo de asignación: corrigen dos cosas que AD
 
 ## 9. Decisiones del PO (2026-11-30)
 
-El PO respondió «De acuerdo» a las nueve preguntas, tomando la opción recomendada en cada una.
+El PO respondió «De acuerdo» a las nueve preguntas, tomando la opción recomendada en cada una. La décima se decidió después, al empezar el frente 1.
 
 1. **Activación.** Un interruptor por forma, apagado al desplegar, que enciende el PO: primero «Elijo yo», después «Directa», y «Pido ofertas» junto con el modelo de precios nuevo.
 2. **Carga inmediata y programada mientras no exista la modalidad por plazo** (frente 7 de `comision-dentro-del-precio`). Se usa el umbral de 24 horas entre la publicación y el retiro, solo para la forma por defecto y el plazo, sin tocar la tasa.
@@ -141,3 +141,5 @@ El PO respondió «De acuerdo» a las nueve preguntas, tomando la opción recome
 7. **Causa justificada.** El transportista sube el respaldo dentro de 24 horas y alguien de Booster lo acepta o rechaza en el panel; mientras no se resuelve, el desistimiento no cuenta.
 8. **No presentarse.** Lo marca el generador desde la carga cuando terminó la ventana de retiro sin recogida, y Booster puede revertirlo en el panel.
 9. **Comisión máxima 50 %.** Antes de bajar el máximo se lee en solo lectura la versión publicada en producción: si una tasa guardada supera 50, la configuración dejaría de validar. Es el primer paso del frente 0 y se le informa al PO si aparece algo.
+10. **Cuándo expira una carga que nadie toma** (decisión del 2026-11-30, al empezar el frente 1). Al terminar su ventana de retiro sin transportista, no al vencer las ofertas. Las ofertas siguen venciendo a los 60 minutos, pero la carga queda en `ofertas_enviadas` y se puede reclamar (BARH-23, `POST /marketplace/viajes/:viajeId/reclamar`) hasta el fin de la ventana. Cerrarla al vencer las ofertas habría limitado el reclamo abierto a la primera hora.
+
