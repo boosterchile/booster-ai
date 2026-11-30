@@ -2,7 +2,7 @@
 
 - **Author**: agente (Cursor), por pedido del PO (opción 3 del plan post-deploy: spec chat destinatario–conductor)
 - **Date**: 2026-11-16
-- **Status**: **DRAFT / no rige / pendiente visto del PO.** No aceptada. No autoriza código, migración, feature flag ni deploy.
+- **Status**: **No perseguida.** Nunca se aceptó. El PO decidió el 2026-11-30 que quien recibe solo envía frases predefinidas, de una vía y sin texto libre: rige `.specs/mensajes-cortos-conductor/spec.md`.
 - **Linked**: legado **PR-L5** (`docs/handoff/2026-05-10-eco-route-loop-closure.md`, `docs/handoff/2026-05-10-feedback-feature-end-to-end.md`); `.specs/seguimiento-publico-minimizacion/`; chat shipper↔transportista (`apps/api/src/routes/chat.ts`, `mensajes_chat`); token público `assignments.tracking_token_publico`; `consignee` en `trip-request-create.ts`
 - **Frente**: no inventa frente nuevo. Es el trabajo abierto «Etapas 0–2 — chat destinatario–conductor» ya listado en `docs/handoff/CURRENT.md`. Fuera de slot; no toca drafts #748 / #876 / #877; **no** enciende `RUTAS_API_ACTIVADA` ni matching `activa`.
 

@@ -43,6 +43,7 @@ import { comunaDesdeDireccion } from '../components/inicio-transportista/modelo.
 import { type LugarDetallado, SelectorLugar } from '../components/lugar/SelectorLugar.js';
 import { VehicleMap } from '../components/map/VehicleMap.js';
 import { PublicTrackingShare } from '../components/public-tracking-share.js';
+import { AvisarAlConductor } from '../components/viaje/AvisarAlConductor.js';
 import { BloqueFase } from '../components/viaje/BloqueFase.js';
 import { FotoEntrega } from '../components/viaje/FotoEntrega.js';
 import type { MeResponse } from '../hooks/use-me.js';
@@ -1601,6 +1602,16 @@ function CargaDetallePage({ me }: { me: MeOnboarded }) {
       {trip && tripQ.data?.assignment?.evidencia_entrega?.tiene_foto && (
         <div className="mb-6">
           <FotoEntrega ruta={`/trip-requests-v2/${trip.id}/evidencia-entrega/foto`} />
+        </div>
+      )}
+
+      {/* mensajes-cortos-conductor §5: avisarle algo a quien conduce, con el viaje abierto. */}
+      {trip && tripQ.data?.assignment && (faseCarga === 'proximo' || faseCarga === 'en_camino') && (
+        <div className="mb-6">
+          <AvisarAlConductor
+            remitente="generador"
+            enviar={(body) => api.post(`/trip-requests-v2/${trip.id}/mensajes-cortos`, body)}
+          />
         </div>
       )}
 

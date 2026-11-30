@@ -61,6 +61,7 @@ export function AparienciaConductorRoute() {
           sugerenciasRuta={false}
           instruccionesRetiro={false}
           comprobarLlegada={false}
+          mensajesCortos={false}
         />
       </main>
     </div>

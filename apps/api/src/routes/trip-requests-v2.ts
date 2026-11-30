@@ -5,6 +5,7 @@ import {
   abrirDisputaSchema,
   cambioPropuestoSchema,
   datosLibresInputSchema,
+  enviarMensajeCortoBodySchema,
   errorOpcion,
   puedeCancelarCarga,
   puedePublicarCarga,
@@ -78,6 +79,7 @@ import {
 import type { RankeadorMatching } from '../services/matching-ranking.js';
 import { TripRequestNotFoundError, runMatching } from '../services/matching.js';
 import { medicionDesdeMetricas } from '../services/medicion-huella-metricas.js';
+import { enviarMensajeCorto } from '../services/mensajes-cortos.js';
 import { notifyCambioCarga } from '../services/notify-cambio-carga.js';
 import type { NotifyOfferDeps } from '../services/notify-offer.js';
 import {
@@ -870,6 +872,58 @@ export function createTripRequestsV2Routes(opts: {
       'Content-Type': foto.mime,
       'Cache-Control': 'private, no-store',
     });
+  });
+
+  // ---------------------------------------------------------------------
+  // POST /:id/mensajes-cortos — el generador le avisa algo a quien conduce
+  // su carga (`.specs/mensajes-cortos-conductor`). Un código del catálogo
+  // cerrado; Booster se lo lee por audio al conductor.
+  // ---------------------------------------------------------------------
+  app.post('/:id/mensajes-cortos', zValidator('json', enviarMensajeCortoBodySchema), async (c) => {
+    const auth = requireShipperAuth(c, { requireActive: true });
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const sinCarga = denegarPublicarCarga(c, auth.userContext);
+    if (sinCarga) {
+      return sinCarga;
+    }
+    const body = c.req.valid('json');
+    const [row] = await opts.db
+      .select({ assignmentId: assignments.id })
+      .from(trips)
+      .innerJoin(assignments, eq(assignments.tripId, trips.id))
+      .where(
+        and(
+          eq(trips.id, c.req.param('id')),
+          eq(trips.generadorCargaEmpresaId, auth.activeMembership.empresa.id),
+        ),
+      )
+      .limit(1);
+    if (!row) {
+      return c.json({ error: 'trip_not_found', code: 'trip_not_found' }, 404);
+    }
+    const resultado = await enviarMensajeCorto({
+      db: opts.db,
+      assignmentId: row.assignmentId,
+      remitente: 'generador',
+      codigo: body.codigo,
+      hora: body.hora ?? null,
+      userId: auth.userContext.user.id,
+    });
+    const code = resultado.ok ? 'enviado' : resultado.code;
+    getBusinessCounter('mensajes_cortos_total').add(1, { remitente: 'generador', resultado: code });
+    if (!resultado.ok) {
+      return c.json(
+        { error: resultado.code, code: resultado.code },
+        resultado.code === 'assignment_not_found'
+          ? 404
+          : resultado.code === 'viaje_cerrado'
+            ? 409
+            : 429,
+      );
+    }
+    return c.json({ ok: true }, 201);
   });
 
   // ---------------------------------------------------------------------

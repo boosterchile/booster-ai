@@ -18,6 +18,7 @@
 
 import { generarSignedUrlPdf, versionDePdf } from '@booster-ai/certificate-generator';
 import type { Logger } from '@booster-ai/logger';
+import { marcarMensajesLeidosBodySchema } from '@booster-ai/shared-schemas';
 import { and, desc, eq, gte, inArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { Hono } from 'hono';
@@ -80,6 +81,7 @@ import { estimarHuellaDeRuta } from '../services/estimar-huella-de-ruta.js';
 import { MAX_FOTO_ENTREGA_BYTES, ventanaFotoEntregaAbierta } from '../services/foto-entrega.js';
 import { evaluarGeofenceOrigen } from '../services/geofence-origen.js';
 import { getAssignmentEcoRoute } from '../services/get-assignment-eco-route.js';
+import { listarMensajesCortos, marcarMensajesLeidos } from '../services/mensajes-cortos.js';
 import type { EmailSender } from '../services/notifications/email-sender.js';
 import { notifyCambioCarga } from '../services/notify-cambio-carga.js';
 import { obtenerTrazaCarga } from '../services/obtener-traza-carga.js';
@@ -925,6 +927,61 @@ export function createAssignmentsRoutes(opts: {
       delivered_at: result.deliveredAt.toISOString(),
     });
   });
+
+  // ---------------------------------------------------------------------
+  // Mensajes cortos hacia quien conduce (`.specs/mensajes-cortos-conductor`).
+  //
+  // GET  /:id/mensajes-cortos — los últimos del viaje, con su texto. Para el
+  //   conductor asignado o quien gestiona la transportista.
+  // POST /:id/mensajes-cortos/leidos — el teléfono del conductor avisa cuáles
+  //   leyó. Solo el conductor asignado.
+  // ---------------------------------------------------------------------
+  app.get('/:id/mensajes-cortos', async (c) => {
+    const auth = requireCarrierAuth(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const assignmentId = c.req.param('id');
+    // rls-allowlist: el permiso se decide abajo con puedeLeerResultado (conductor asignado o gestor de la empresa dueña).
+    const [row] = await opts.db
+      .select({ driverUserId: conductorDeAsignacion, empresaId: assignments.empresaId })
+      .from(assignments)
+      .where(eq(assignments.id, assignmentId))
+      .limit(1);
+    if (!row) {
+      return c.json({ error: 'assignment_not_found', code: 'assignment_not_found' }, 404);
+    }
+    if (!puedeLeerResultado(row, auth)) {
+      return c.json({ error: 'forbidden', code: 'forbidden' }, 403);
+    }
+    return c.json({ mensajes: await listarMensajesCortos({ db: opts.db, assignmentId }) });
+  });
+
+  app.post(
+    '/:id/mensajes-cortos/leidos',
+    zValidator('json', marcarMensajesLeidosBodySchema),
+    async (c) => {
+      const auth = requireCarrierAuth(c);
+      if (!auth.ok) {
+        return auth.response;
+      }
+      const assignmentId = c.req.param('id');
+      // rls-allowlist: el permiso es por conductor asignado (driverUserId), verificado abajo; no por empresa.
+      const [row] = await opts.db
+        .select({ driverUserId: conductorDeAsignacion })
+        .from(assignments)
+        .where(eq(assignments.id, assignmentId))
+        .limit(1);
+      if (!row) {
+        return c.json({ error: 'assignment_not_found', code: 'assignment_not_found' }, 404);
+      }
+      if (row.driverUserId !== auth.userContext.user.id) {
+        return c.json({ error: 'not_assigned_driver', code: 'not_assigned_driver' }, 403);
+      }
+      await marcarMensajesLeidos({ db: opts.db, assignmentId, ids: c.req.valid('json').ids });
+      return c.json({ ok: true });
+    },
+  );
 
   // ---------------------------------------------------------------------
   // POST /:id/llegada — viaje-por-fases §3.3
