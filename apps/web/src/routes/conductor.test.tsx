@@ -135,8 +135,19 @@ vi.mock('../hooks/use-assignment-eco-route.js', () => ({
 }));
 
 vi.mock('../components/offers/EcoRouteMapPreview.js', () => ({
-  EcoRouteMapPreview: ({ polylineEncoded }: { polylineEncoded: string }) => (
-    <div data-testid="eco-route-map">{polylineEncoded}</div>
+  EcoRouteMapPreview: ({
+    polylineEncoded,
+    posicion,
+  }: {
+    polylineEncoded: string;
+    posicion?: { lat: number; lng: number } | null;
+  }) => (
+    <div
+      data-testid="eco-route-map"
+      data-posicion={posicion ? `${posicion.lat},${posicion.lng}` : ''}
+    >
+      {polylineEncoded}
+    </div>
   ),
 }));
 
@@ -554,13 +565,31 @@ describe('ConductorDashboardRoute', () => {
     expect(orden).toEqual(['flush', 'patch']);
   });
 
-  it('antes de entregar muestra la ruta eco sugerida (colapsable, reusa AssignmentEcoRouteCard)', async () => {
+  // mapa-unico-viaje: un solo mapa por pantalla, desde la posición real.
+  it('no monta la tarjeta de ruta sugerida: el único mapa es el de «Cómo llegar»', async () => {
     providedContext = { kind: 'onboarded', me: makeMe() };
     apiGetSpy.mockResolvedValue({ assignments: [sampleAssignment] });
     render(<ConductorDashboardRoute />);
-    expect(await screen.findByTestId('assignment-eco-route-card')).toHaveTextContent(
-      sampleAssignment.id,
+    await screen.findByTestId(`assignment-card-${sampleAssignment.id}`);
+    expect(screen.queryByTestId('assignment-eco-route-card')).not.toBeInTheDocument();
+  });
+
+  it('el mapa parte de la última posición del teléfono', async () => {
+    providedContext = { kind: 'onboarded', me: makeMe() };
+    ecoRouteState = { data: { polyline_encoded: '_p~iF~ps|U_ulLnnqC_mqNvxq`@' } };
+    reporterState.lastPosition = {
+      latitude: -33.39,
+      longitude: -70.661,
+      timestamp: '2026-11-30T15:00:00.000Z',
+    };
+    apiGetSpy.mockResolvedValue({ assignments: [sampleAssignment] });
+    render(<ConductorDashboardRoute />);
+    fireEvent.click(await screen.findByTestId('navegar-origen'));
+    expect(await screen.findByTestId('eco-route-map')).toHaveAttribute(
+      'data-posicion',
+      '-33.39,-70.661',
     );
+    expect(screen.getAllByTestId('eco-route-map')).toHaveLength(1);
   });
 
   it('tras entregar muestra el resultado: huella, distancia, cobertura y línea de método (solo lectura)', async () => {

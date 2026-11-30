@@ -129,6 +129,37 @@ describe('EcoRouteMapPreview', () => {
     });
   });
 
+  describe('desde la posición del camión (mapa-unico-viaje)', () => {
+    beforeEach(() => {
+      envMock.VITE_GOOGLE_MAPS_API_KEY = 'fake-key';
+      mapState.map = { fitBounds: vi.fn() };
+      mapState.libs = {
+        core: { LatLngBounds: FakeLatLngBounds },
+        maps: { Polyline: FakePolyline },
+      };
+    });
+
+    it('dibuja la ruta desde el camión, con su marcador y sin el de origen', () => {
+      const camion = { lat: 40.6, lng: -120.9 };
+      render(<EcoRouteMapPreview polylineEncoded={VALID_POLYLINE} posicion={camion} />);
+      expect(screen.getByTestId('eco-route-map')).toHaveAttribute('data-desde', 'camion');
+      expect(screen.getByTestId('marker-camión')).toBeInTheDocument();
+      expect(screen.queryByTestId('marker-origen')).not.toBeInTheDocument();
+      expect(screen.getByTestId('marker-destino')).toBeInTheDocument();
+      // El primer punto del fixture (38.5,-120.2) ya quedó atrás.
+      const path = (FakePolyline.instances[0]?.opts as { path: Array<{ lat: number }> }).path;
+      expect(path).toEqual([camion, { lat: 40.7, lng: -120.95 }, { lat: 43.252, lng: -126.453 }]);
+      const bounds = mapState.map?.fitBounds.mock.calls[0]?.[0] as FakeLatLngBounds;
+      expect(bounds.sw.lat).toBe(40.6);
+    });
+
+    it('sin posición parte del origen, como antes', () => {
+      render(<EcoRouteMapPreview polylineEncoded={VALID_POLYLINE} posicion={null} />);
+      expect(screen.getByTestId('eco-route-map')).toHaveAttribute('data-desde', 'origen');
+      expect(screen.getByTestId('marker-origen')).toBeInTheDocument();
+    });
+  });
+
   it('respeta prop height', () => {
     envMock.VITE_GOOGLE_MAPS_API_KEY = '';
     const { container } = render(

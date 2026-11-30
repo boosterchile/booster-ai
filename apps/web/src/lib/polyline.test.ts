@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boundsOf, decodePolyline } from './polyline.js';
+import { boundsOf, decodePolyline, rutaDesdePosicion } from './polyline.js';
 
 describe('decodePolyline', () => {
   it('empty string → empty array', () => {
@@ -61,5 +61,34 @@ describe('boundsOf', () => {
       east: -70.6, // mayor (más al este de Chile = menos negativo)
       west: -73.0,
     });
+  });
+});
+
+describe('rutaDesdePosicion (mapa-unico-viaje §3)', () => {
+  const ruta = [
+    { lat: -33.44, lng: -70.65 },
+    { lat: -33.4, lng: -70.66 },
+    { lat: -33.3, lng: -70.67 },
+    { lat: -33.2, lng: -70.675 },
+  ];
+
+  it('parte de la posición y sigue desde el vértice más cercano', () => {
+    const camion = { lat: -33.39, lng: -70.661 };
+    expect(rutaDesdePosicion(ruta, camion)).toEqual([camion, ruta[1], ruta[2], ruta[3]]);
+  });
+
+  it('en el origen conserva la ruta entera, precedida por la posición', () => {
+    const camion = { lat: -33.441, lng: -70.65 };
+    expect(rutaDesdePosicion(ruta, camion)).toEqual([camion, ...ruta]);
+  });
+
+  it('pasado el final deja la posición y el destino', () => {
+    const camion = { lat: -33.19, lng: -70.675 };
+    expect(rutaDesdePosicion(ruta, camion)).toEqual([camion, ruta[3]]);
+  });
+
+  it('sin posición, o sin puntos, devuelve la ruta tal cual', () => {
+    expect(rutaDesdePosicion(ruta, null)).toBe(ruta);
+    expect(rutaDesdePosicion([], { lat: -33.4, lng: -70.6 })).toEqual([]);
   });
 });
