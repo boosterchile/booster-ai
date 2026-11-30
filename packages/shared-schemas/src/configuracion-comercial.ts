@@ -21,6 +21,14 @@ const porcentaje = z
     message: 'a lo más dos decimales',
   });
 
+/** ADR-095 §3: la comisión de Booster nunca supera la mitad del precio del viaje. */
+export const COMISION_MAXIMA_PCT = 50;
+
+/** Tasa de comisión: 0–50 con a lo más dos decimales. */
+const porcentajeComision = porcentaje.refine((v) => v <= COMISION_MAXIMA_PCT, {
+  message: `La comisión no puede superar ${COMISION_MAXIMA_PCT} %`,
+});
+
 /** Precio en UF, positivo, a lo más cuatro decimales. */
 const uf = z
   .number()
@@ -31,12 +39,12 @@ const uf = z
 
 export const comisionesSchema = z
   .object({
-    spot_pct: porcentaje,
-    programada_pct: porcentaje,
-    retorno_programada_pct: porcentaje.optional(),
+    spot_pct: porcentajeComision,
+    programada_pct: porcentajeComision,
+    retorno_programada_pct: porcentajeComision.optional(),
   })
   // ADR-094 §2: sin invariante entre tasas. El Product Owner fija cada una
-  // con libertad (iguales, o programada sobre spot); `porcentaje` acota 0–100.
+  // con libertad (iguales, o programada sobre spot), hasta el tope de ADR-095 §3.
   .strict();
 
 /**
