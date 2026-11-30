@@ -28,7 +28,14 @@ vi.mock('../components/EmptyState.js', () => ({
   emptyStateActionClass: 'btn',
 }));
 
-const { LiquidacionesRoute } = await import('./liquidaciones.js');
+const { PanelLiquidaciones } = await import('./liquidaciones.js');
+
+/** El panel se monta en la vista Pagos de Viajes; aquí, con el `me` del contexto. */
+function PanelMontado() {
+  return providedContext.kind === 'onboarded' ? (
+    <PanelLiquidaciones me={providedContext.me} />
+  ) : null;
+}
 
 function makeMe(isCarrier: boolean): MeOnboarded {
   return {
@@ -63,7 +70,7 @@ function renderRoute() {
   const Wrapper = makeWrapper();
   return render(
     <Wrapper>
-      <LiquidacionesRoute />
+      <PanelMontado />
     </Wrapper>,
   );
 }
@@ -94,7 +101,7 @@ afterEach(() => {
 });
 
 describe('LiquidacionesRoute — gating', () => {
-  it('contexto unmanaged → render vacío', () => {
+  it('sin contexto de sesión → nada', () => {
     const { container } = renderRoute();
     expect(container.firstChild).toBeNull();
   });

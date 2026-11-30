@@ -273,7 +273,7 @@ describe('navGroupsForMe (frente 8, menú superior)', () => {
         'Cumplimiento',
         'Dispositivos',
       ],
-      Viajes: ['Servicios', 'Rutas', 'Cobra hoy', 'Liquidaciones'],
+      Viajes: ['Viajes'],
       Ofertas: ['Ofertas'],
       Empresa: ['Empresa'],
     });
@@ -332,9 +332,19 @@ describe('navGroupsForMe (frente 8, menú superior)', () => {
   ] as const)('no abre ni cierra accesos (%s, transportista=%s, generador=%s)', (role, t, g) => {
     for (const rutas of [false, true]) {
       const me = buildMe({ role, transportista: t, generador: g });
-      const antes = navSectionsForMe(me, { rutas })
-        .flatMap((s) => s.items.map((i) => i.to))
-        .sort();
+      // Viajes es una sola pantalla (frente5-fusion-pantallas §3): sus
+      // pantallas de antes quedan dentro de `/app/viajes`, no en el menú.
+      const DE_VIAJES = [
+        '/app/servicios',
+        '/app/rutas',
+        '/app/cobra-hoy/historial',
+        '/app/liquidaciones',
+      ];
+      const catalogo = navSectionsForMe(me, { rutas }).flatMap((s) => s.items.map((i) => i.to));
+      const antes = [
+        ...catalogo.filter((to) => !DE_VIAJES.includes(to)),
+        ...(catalogo.some((to) => DE_VIAJES.includes(to)) ? ['/app/viajes'] : []),
+      ].sort();
       const despues = navGroupsForMe(me, { rutas })
         .flatMap((x) => x.items.map((i) => i.to))
         .sort();
@@ -346,7 +356,11 @@ describe('navGroupsForMe (frente 8, menú superior)', () => {
     const groups = navGroupsForMe(buildMe({ transportista: true, generador: true, role: 'dueno' }));
     expect(itemActivo(groups, '/app/cargas/nueva')?.label).toBe('Crear carga');
     expect(itemActivo(groups, '/app/cargas/c-1')?.label).toBe('Mis cargas');
-    expect(itemActivo(groups, '/app/cobra-hoy/c-9')?.label).toBe('Cobra hoy');
+    // Las pantallas de antes de Viajes marcan la entrada Viajes.
+    for (const ruta of ['/app/cobra-hoy/c-9', '/app/rutas', '/app/servicios', '/app/viajes']) {
+      expect(itemActivo(groups, ruta)?.label, ruta).toBe('Viajes');
+    }
+    expect(grupoActivo(groups, '/app/viajes-propios/nuevo')?.label).toBe('Viajes');
     expect(grupoActivo(groups, '/app/vehiculos/v-1')?.label).toBe('Flota');
     expect(grupoActivo(groups, '/app')?.label).toBe('Inicio');
     expect(grupoActivo(groups, '/app/perfil')).toBeNull();

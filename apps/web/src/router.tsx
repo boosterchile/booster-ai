@@ -8,6 +8,7 @@ import {
 import { RouteFallback } from './components/RouteFallback.js';
 import { RUTA_CONFIRMAR_ACCESO_BOOSTER } from './lib/confirmar-acceso-booster-url.js';
 import { reportError } from './lib/error-reporting.js';
+import { searchViajes } from './lib/vistas-viajes.js';
 import { RootComponent } from './routes/__root.js';
 // Rutas EAGER (primer-paint público): no se code-splittean, para evitar un
 // flash de carga en landing / login / login conductor / link de tracking
@@ -91,6 +92,16 @@ const ofertasRoute = createRoute({
   component: lazyRouteComponent(() => import('./routes/ofertas.js'), 'OfertasRoute'),
 });
 
+// frente5-fusion-pantallas §3: los viajes del transportista en una pantalla.
+// `?vista=` elige Hoy, Próximos, Entregados o Pagos.
+const viajesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/app/viajes',
+  validateSearch: searchViajes,
+  component: lazyRouteComponent(() => import('./routes/viajes.js'), 'ViajesRoute'),
+});
+
+// Dirección anterior de Viajes: redirige.
 const serviciosRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/app/servicios',
@@ -737,6 +748,7 @@ const routeTree = rootRoute.addChildren([
   onboardingAdminRoute,
   appRoute,
   ofertasRoute,
+  viajesRoute,
   serviciosRoute,
   rutasRoute,
   viajePropioNuevoRoute,

@@ -1175,6 +1175,78 @@ describe('GET /assignments', () => {
     expect(a?.trip.origin.address_raw).toBe('Av. Presidente Riesco 5335');
   });
 
+  // frente5-fusion-pantallas §3: la vista Entregados y la columna de origen.
+  it('sin `estado` no cambia: en curso, con el origen del viaje y sin huella', async () => {
+    const db = makeDb({ selects: [[{ ...LISTA_ROW, origenAlta: 'propio_transportista' }]] });
+    const app = await buildApp({ db });
+    const res = await app.request('/assignments', { headers: { 'x-test-userctx': VALID_CTX } });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      assignments: Array<{
+        delivered_at: string | null;
+        huella: unknown;
+        trip: { origen_alta: string };
+      }>;
+    };
+    expect(body.assignments[0]?.trip.origen_alta).toBe('propio_transportista');
+    expect(body.assignments[0]?.delivered_at).toBeNull();
+    expect(body.assignments[0]?.huella).toBeNull();
+  });
+
+  it('`estado=entregados` trae los entregados con su fecha y la huella con su sello', async () => {
+    const db = makeDb({
+      selects: [
+        [
+          {
+            ...LISTA_ROW,
+            assignmentStatus: 'entregado',
+            tripStatus: 'entregado',
+            origenAlta: 'marketplace',
+            deliveredAt: new Date('2026-11-19T18:30:00Z'),
+            metricsTripId: TRIP_ID,
+            kgco2eEstimated: '300.000',
+            kgco2eActual: '312.600',
+            certificationLevel: 'primario_verificable',
+            routeDataSource: 'teltonika_gps',
+            coveragePct: '98.00',
+          },
+          {
+            ...LISTA_ROW,
+            assignmentId: 'sin-huella',
+            assignmentStatus: 'entregado',
+            deliveredAt: new Date('2026-11-18T12:00:00Z'),
+            metricsTripId: null,
+          },
+        ],
+      ],
+    });
+    const app = await buildApp({ db });
+    const res = await app.request('/assignments?estado=entregados', {
+      headers: { 'x-test-userctx': VALID_CTX },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      assignments: Array<{
+        status: string;
+        delivered_at: string | null;
+        huella: { kg_co2e: string; presentacion: string } | null;
+      }>;
+    };
+    expect(body.assignments.map((a) => a.status)).toEqual(['entregado', 'entregado']);
+    expect(body.assignments[0]?.delivered_at).toBe('2026-11-19T18:30:00.000Z');
+    // La cifra real gana a la estimada, y el sello sale del mismo cálculo que el PDF.
+    expect(body.assignments[0]?.huella).toEqual({ kg_co2e: '312.600', presentacion: 'primario' });
+    expect(body.assignments[1]?.huella).toBeNull();
+  });
+
+  it('un `estado` desconocido se rechaza con 400', async () => {
+    const app = await buildApp({ db: makeDb() });
+    const res = await app.request('/assignments?estado=todos', {
+      headers: { 'x-test-userctx': VALID_CTX },
+    });
+    expect(res.status).toBe(400);
+  });
+
   // editar-anular-cargas §6.11: el listado marca el servicio con un cambio sin responder.
   it('marca el cambio pendiente y trae contacto, notas y referencia', async () => {
     const app = await buildApp({

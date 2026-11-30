@@ -15,7 +15,7 @@ function badgeDeItem(to: string, badges: BadgesMenu): BadgeNav | null {
   if (to === '/app/ofertas') {
     return badges.ofertas;
   }
-  if (to === '/app/servicios') {
+  if (to === '/app/viajes' || to === '/app/servicios') {
     return badges.servicios;
   }
   if (to === '/app/cumplimiento') {
