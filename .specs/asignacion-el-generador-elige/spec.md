@@ -1,0 +1,143 @@
+# Asignación en Booster Spot: el generador elige
+
+**Estado**: borrador, **pendiente de aprobación del PO**. No se toca el matching ni la asignación hasta que esta spec quede aceptada y las preguntas de §9 tengan respuesta.
+**Decisión que implementa**: [ADR-095](../../docs/adr/095-asignacion-el-generador-elige.md) (vigente, 2026-11-25). Esta spec no decide nada que el ADR no haya decidido: lo baja a datos, rutas, pantallas y criterios comprobables, y deja como preguntas lo que el ADR no cierra.
+**Dominio crítico** (matching y dinero): cada frente se construye con la prueba primero y el rojo exhibido en el PR.
+**Se apoya en**: [ADR-090](../../docs/adr/090-matching-desde-la-carga-vehiculo-al-despachar.md) (elegibilidad y vehículo al despachar, sin cambio), [ADR-094](../../docs/adr/094-comision-dentro-del-precio-del-generador.md) y `.specs/comision-dentro-del-precio/` (la oferta ya nace con lo que recibe el transportista, frente 3, #1145), `.specs/frente6-publicar-repetir/` (el formulario de publicar).
+
+## 1. Objetivo
+
+Que el generador decida cómo se asigna cada carga al publicarla: automática (como hoy), eligiendo entre quienes aceptaron su precio, eligiendo entre ofertas de precio, o invitando a un transportista conocido. Y que un transportista asignado pueda desistir antes del retiro, con reglas conocidas por las dos partes.
+
+## 2. Cómo está hoy (leído en `main`, `4384928a`, el 2026-11-30)
+
+- `runMatching` (`apps/api/src/services/matching.ts`) crea ofertas para las 5 primeras empresas del orden (`MATCHING_CONFIG.MAX_OFFERS_PER_REQUEST`), que vencen a los 60 minutos (`OFFER_TTL_MINUTES`); las dos son constantes de `packages/matching-algorithm/src/index.ts`.
+- `acceptOffer` (`offer-actions.ts`) crea la asignación en la misma transacción y deja las demás ofertas en `reemplazada`. `reclamarViaje` (`reclamar-viaje.ts`) también asigna de inmediato.
+- Estados del viaje (`packages/trip-state-machine/src/transiciones.ts`): de `ofertas_enviadas` se sale a `asignado`, `cancelado`, `expirado` o `esperando_match`; de `asignado` no hay vuelta a buscar transportista. Estados de la oferta: `pendiente`, `aceptada`, `rechazada`, `expirada`, `reemplazada`.
+- **Cargas que nadie toma**: una carga solo pasa a `expirado` cuando el matching no encuentra candidatos (`finalizeNoCandidates`). Si hubo ofertas y todas vencen o se rechazan, la carga queda en `ofertas_enviadas` para siempre: el proceso que el comentario de `rejectOffer` anuncia no existe en `apps/api/src/jobs` ni en los servicios.
+- La comisión acepta hasta 100 % (`packages/shared-schemas/src/configuracion-comercial.ts`). La versión por defecto trae 20 % y 10 %.
+- La tasa solo se congela en la carga con `PRICING_V3_ACTIVATED` encendido, y está apagado. Sin tasa congelada no se puede calcular el precio del viaje desde lo que pide el transportista.
+- La carta de porte por viaje no existe todavía (frente 8 de `.specs/comision-dentro-del-precio/`).
+- «Carga inmediata» y «programada» por plazo tampoco existen: hoy la modalidad (`spot` o `programada`) la elige el generador con contrato habilitado (frente 7 de esa misma spec, sin construir).
+
+## 3. Entradas
+
+- Al publicar: `forma_asignacion` (`automatica`, `elijo_yo`, `pido_ofertas`, `directa`), plazo para elegir, cuántos invitar (un número o todos los que cumplen), precio máximo (solo `pido_ofertas`) y transportista invitado (solo `directa`).
+- Del transportista: postular a una carga (con su precio en `pido_ofertas`), retirar su postulación, desistir de un viaje asignado con o sin causa.
+- Del generador: elegir a un postulante.
+- Del reloj: vencimiento del plazo para elegir y de las invitaciones.
+
+## 4. Salidas
+
+### 4.1 Datos (migración solo de expansión; nombres en español)
+
+- `viajes`: `forma_asignacion` (enum nuevo, por defecto `automatica`), `plazo_eleccion_hasta`, `invitados_max` (nulo = todos los que cumplen), `precio_maximo_clp`, `transportista_invitado_empresa_id`, `forma_si_no_acepta` (solo `directa`).
+- `estado_viaje` gana `esperando_eleccion`. `estado_oferta` gana `postulada`, `elegida` y `retirada`.
+- `ofertas.precio_propuesto_clp` pasa a aceptar nulo: una invitación de `pido_ofertas` no tiene precio hasta que el transportista postula. Sigue significando «lo que recibe el transportista».
+- Índice único de una oferta viva por viaje y empresa, ampliado a `pendiente`, `postulada` y `elegida`.
+- Tabla nueva `desistimientos_transportista`: asignación, viaje, empresa, momento, si fue tardío, si fue no presentación, causa declarada, evidencia y su resolución. `empresas.spot_suspendida_hasta` para la suspensión.
+- Las cargas existentes quedan en `automatica`: nada cambia para ellas.
+
+### 4.2 Reglas puras (paquete, sin base de datos)
+
+- **Transiciones** (`packages/trip-state-machine`): `ofertas_enviadas → esperando_eleccion` (llega la primera postulación en `elijo_yo` o `pido_ofertas`), `esperando_eleccion → asignado | esperando_match | expirado | cancelado`, y `asignado → esperando_match` (desistimiento).
+- **Precio desde la oferta del transportista** (ADR-095 §3): `P = redondear(R / (1 − tasa))`, comisión `P − R`, con la tasa congelada en la carga. Con 5 % y `R = 95.000`: `P = 100.000` y comisión `5.000`. Una oferta cuyo `P` supera `precio_maximo_clp` se rechaza.
+- **Plazo para elegir**: por defecto 30 minutos en la carga inmediata y 24 horas en la programada; en la inmediata nunca pasa de 2 horas antes del inicio de la ventana de retiro.
+- **Forma por defecto**: `automatica` en la inmediata y `elijo_yo` en la programada; las demás quedan disponibles.
+- **Desistimiento**: es tardío si faltan menos de 2 horas para el inicio de la ventana o el camión ya salió. Consecuencia según los tardíos de los últimos 90 días (una no presentación cuenta dos): primero, aviso; segundo, 7 días sin recibir cargas de Booster Spot; tercero, 30 días y revisión de la cuenta. Con causa acreditada no cuenta.
+- **Comisión máxima 50 %** en las dos tasas (ADR-095 §3).
+
+### 4.3 API
+
+Del generador (`/trip-requests-v2`):
+
+- `POST /` acepta los campos de §3. Sin ellos la carga es `automatica`, como hoy.
+- `GET /:id/postulantes`: empresa, viajes hechos en Booster, desistimientos tardíos, si es un retorno con carga, huella esperada con su sello y, en `pido_ofertas`, el precio del viaje `P` (nunca `R`). En el orden del matching, con el motivo del orden en palabras.
+- `POST /:id/elegir` con la oferta: asigna en una transacción (oferta `elegida`, las demás `reemplazada`, viaje `asignado`). En `pido_ofertas` fija ahí el precio del viaje.
+- `GET /transportistas-conocidos`: empresas con las que el generador ya tuvo un viaje entregado (para `directa`).
+
+Del transportista:
+
+- `POST /offers/:id/accept` conserva su ruta. En `automatica` y `directa` asigna, como hoy. En `elijo_yo` deja la oferta en `postulada`. En `pido_ofertas` exige `precio_neto_clp`.
+- `POST /offers/:id/retirar`: retira una postulación que no ha sido elegida.
+- Reclamar una carga abierta (`/marketplace/reclamar`) en una carga que no es `automatica` crea una postulación en vez de una asignación.
+- `POST /assignments/:id/desistir`, con causa opcional y evidencia dentro de 24 horas. Solo dueño, administrador o despachador (ADR-095 §5); el conductor no.
+
+Del sistema:
+
+- Trabajo `/admin/jobs/cerrar-plazos-asignacion`, cada 5 minutos (Cloud Scheduler; el `terraform apply` es del PO): pasa a `expirado` las cargas cuyas ofertas vencieron todas; al vencer el plazo para elegir, asigna al primero del orden en la carga inmediata y reabre y avisa al generador en la programada; en `directa`, pasa a `forma_si_no_acepta` si el invitado no respondió.
+
+### 4.4 Pantallas
+
+- **Publicar** (`/app/cargas/nueva`): un paso «Cómo se asigna» con las cuatro formas, el plazo, cuántos invitar y, según la forma, el precio máximo o el transportista invitado.
+- **Elegir transportista** (maqueta `GeneradorElegir`, en `/app/cargas/$id`): la lista de postulantes con lo de §4.3 y el botón «Elegir». El plazo a la vista.
+- **Mis cargas**: «qué pasa ahora» por carga y, destacada, la que espera una elección (lo que el frente 6 dejó fuera).
+- **Ofertas del transportista**: «Postular» en vez de «Aceptar» cuando la carga no asigna de inmediato; en `pido_ofertas`, el campo «Lo que quieres recibir»; el estado «Postulaste, esperando al generador» y «Retirar».
+- **Viaje asignado del transportista**: «Desistir de este viaje», con lo que implica antes de confirmar.
+- **Panel de administración**: desistimientos tardíos con su causa, para acreditar o rechazar, y las suspensiones vigentes.
+
+### 4.5 Avisos
+
+Al generador: primera postulación, plazo por vencer, plazo vencido, desistimiento del transportista y reemplazo encontrado. Al transportista: fue elegido, no fue elegido, la invitación directa, aviso o suspensión por desistimiento tardío. Por los canales que ya existen (aviso en la aplicación y WhatsApp donde hay plantilla aprobada; una plantilla nueva pasa por la revisión de Meta).
+
+### 4.6 Observabilidad
+
+Span de negocio y contador en cada ruta nueva: `asignacion_postulaciones_total`, `asignacion_elecciones_total` (por forma y por si fue el generador o el vencimiento del plazo), `asignacion_desistimientos_total` (tardío, con causa) y `cargas_expiradas_total`.
+
+## 5. Frentes (un PR por frente, en este orden)
+
+| # | Frente | Depende de | Toca |
+|---|---|---|---|
+| 0 | Comisión máxima 50 % | — | `shared-schemas`, panel de configuración comercial |
+| 1 | Cargas que nadie toma pasan a `expirado` (el trabajo de cierre) | — | trabajo nuevo, Terraform del Scheduler |
+| 2 | Modelo: migración, estados, transiciones y reglas puras | — | `apps/api/drizzle`, `trip-state-machine`, paquete de reglas |
+| 3 | «Elijo yo» de punta a punta: publicar, postular, postulantes, elegir, plazo | 2 | API, web del generador y del transportista |
+| 4 | Desistimiento del transportista y sus consecuencias | 2 | API, web, panel, orden del matching |
+| 5 | «Directa» | 3 | API, publicar |
+| 6 | «Pido ofertas» | 3 y `PRICING_V3_ACTIVATED` encendido (frentes 4 y 5 de `comision-dentro-del-precio`) | API, web |
+| 7 | Mis cargas con «qué pasa ahora» | 3 | web |
+
+Los frentes 0 y 1 no cambian el modelo de asignación: corrigen dos cosas que ADR-095 encontró y se pueden construir apenas se apruebe esta spec. La anulación de la carta de porte al desistir entra cuando la carta de porte exista (frente 8 de `comision-dentro-del-precio`); hasta entonces el desistimiento registra el evento y no hay documento que anular.
+
+## 6. Criterios de éxito
+
+1. Una carga publicada sin `forma_asignacion` se comporta exactamente como hoy: las pruebas actuales de `matching`, `offer-actions` y `reclamar-viaje` pasan sin cambios.
+2. En `elijo_yo`, la aceptación de un transportista no crea asignación: la oferta queda `postulada` y el viaje `esperando_eleccion`. Dos transportistas pueden postular a la misma carga.
+3. `POST /:id/elegir` crea una sola asignación aunque lleguen dos elecciones a la vez, deja la oferta elegida en `elegida` y las demás en `reemplazada`. Probado con concurrencia contra Postgres real.
+4. Un transportista retira su postulación mientras no ha sido elegida; después, la ruta responde 409.
+5. Vencido el plazo: la carga inmediata queda asignada al primer postulante del orden; la programada vuelve a quedar abierta y el generador recibe el aviso; sin postulantes, la carga pasa a `expirado`.
+6. Una carga con ofertas todas vencidas o rechazadas pasa a `expirado` en la corrida siguiente del trabajo.
+7. En `pido_ofertas`, con tasa de 5 % y una oferta de 95.000, el generador ve 100.000 y el transportista recibe 95.000; el generador nunca recibe `R` en ninguna respuesta y el transportista nunca recibe `P` (la guardia de visibilidad de ADR-094 cubre las rutas nuevas). Una oferta sobre el máximo se rechaza. Cada transportista ve solo su oferta.
+8. `directa` solo acepta como invitado a una empresa con un viaje entregado para ese generador.
+9. Un transportista asignado desiste antes del retiro y la carga vuelve a buscar transportista con las mismas condiciones. El desistimiento a menos de 2 horas queda registrado como tardío; el segundo tardío en 90 días deja a la empresa fuera del matching por 7 días y el tercero por 30.
+10. Un conductor no puede postular, elegir ni desistir (403).
+11. La configuración comercial rechaza una tasa mayor que 50 %.
+12. Una prueba E2E recorre «Elijo yo» con un generador y dos transportistas: los dos postulan, el generador elige a uno, el otro ve que no fue elegido y el viaje sigue hasta la entrega.
+
+## 7. Riesgos
+
+- **Estados nuevos en enums que leen muchas pantallas**: `esperando_eleccion` y `postulada` aparecen en listas, filtros y textos. El frente 2 incluye un inventario de cada `switch` y cada mapa de estados, con una prueba que falla si un estado queda sin texto.
+- **Carreras**: elegir, retirar, cancelar y el vencimiento del plazo compiten por la misma carga. Todas toman el bloqueo de la fila del viaje, como hoy `acceptOffer` y la cancelación.
+- **Migración**: solo expansión, sin tocar datos. Aceptar nulo en `ofertas.precio_propuesto_clp` obliga a revisar cada lector de ese campo.
+- **Dinero**: `pido_ofertas` no se enciende mientras `PRICING_V3_ACTIVATED` esté apagado; la ruta lo rechaza con un error propio.
+
+## 8. Fuera de alcance
+
+- Cambiar la elegibilidad o el momento en que se fija el vehículo (ADR-090).
+- Cobrar o retener dinero por un desistimiento (ADR-095 §4: se reclama entre las partes).
+- La carta de porte (frente 8 de `comision-dentro-del-precio`).
+- Calificaciones entre generador y transportista.
+
+## 9. Preguntas para el PO
+
+Cada una trae la opción que recomiendo. Con un «de acuerdo» basta para tomar las recomendadas.
+
+1. **Activación.** El rediseño sale a todos al liberarse, pero esto cambia la asignación y el dinero. Recomiendo un interruptor por forma, apagado al desplegar, que enciendes tú: primero «Elijo yo», después «Directa», y «Pido ofertas» junto con el modelo de precios nuevo.
+2. **Carga inmediata y programada mientras no exista la modalidad por plazo** (frente 7 de `comision-dentro-del-precio`). Recomiendo usar desde ya el umbral de 24 horas entre la publicación y el retiro, solo para la forma por defecto y el plazo, sin tocar la tasa.
+3. **Carga con el retiro a menos de 2 horas y media.** El plazo de la inmediata no puede pasar de 2 horas antes del retiro, así que no queda tiempo para elegir. Recomiendo ofrecer ahí solo «Automática» y «Directa».
+4. **El precio en el orden de los postulantes** (ADR-095 lo deja abierto). Recomiendo que el orden siga siendo el del matching y que el generador pueda ordenar la lista por precio; el precio no entra a la fórmula.
+5. **El máximo en «Pido ofertas»: ¿el transportista lo ve?** Recomiendo mostrarle el máximo que puede pedir, ya convertido a lo que recibe, para que no oferte a ciegas y sea rechazado.
+6. **«Directa», si el invitado no acepta.** Recomiendo que el generador elija al publicar a qué forma pasa la carga (por defecto, la que corresponde a su tipo), y que la invitación dure lo mismo que el plazo para elegir.
+7. **Causa justificada: quién la da por acreditada.** Recomiendo que el transportista suba el respaldo dentro de 24 horas y que alguien de Booster lo acepte o rechace en el panel; mientras no se resuelve, el desistimiento no cuenta.
+8. **No presentarse: quién lo declara.** Recomiendo que lo marque el generador desde la carga cuando terminó la ventana de retiro sin recogida, y que Booster pueda revertirlo en el panel.
+9. **Comisión máxima 50 %.** La versión publicada en producción hay que leerla antes de bajar el máximo: si una tasa guardada supera 50, la configuración dejaría de validar. La leo en solo lectura como primer paso del frente 0 y te aviso si aparece algo.
