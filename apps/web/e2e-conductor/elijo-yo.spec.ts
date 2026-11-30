@@ -135,9 +135,10 @@ test.describe('«Elijo yo»: dos transportistas postulan y el generador elige', 
     await expect(dos.getByTestId('postulacion-no-elegida').filter({ hasText: codigo })).toHaveCount(
       0,
     );
-    await dos.goto('/app/servicios');
+    // El retiro es en tres días: el viaje asignado está en «Próximos», no en «Hoy».
+    await dos.goto('/app/viajes?vista=proximos');
     await expect(dos.getByText(codigo).first()).toBeVisible({ timeout: 20_000 });
-    informe['el elegido tiene el viaje en'] = '/app/servicios';
+    informe['el elegido tiene el viaje en'] = 'Viajes · Próximos';
 
     // 5. El viaje sigue como cualquier otro: el generador confirma la recepción.
     await generador.reload();
