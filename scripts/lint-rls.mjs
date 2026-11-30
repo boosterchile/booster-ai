@@ -49,6 +49,7 @@ const TENANT_FREE_TABLES = new Set([
   'pushSubscriptions', // se filtra por userId
   'telemetryPoints', // se filtra por vehicleId (que ya validó tenant)
   'posicionesMovilConductor', // se filtra por vehicleId (que ya validó tenant), igual que telemetryPoints
+  'mensajesCortosViaje', // se filtra por asignacion_id, validado por la ruta (generador, conductor o token público)
   // +4 (spec lint-rls-services-jobs §3.4, censo §1/§6): sin discriminador ni FK indirecto a tabla tenant-scoped.
   'solicitudesRegistro', // pre-tenant: signup público gated por admin, la empresa aún no existe (censo §5)
   'invitacionesCorreoCuenta', // pre-tenant ADR-093: invite por correo antes de que exista la cuenta; se resuelve por token_hash

@@ -35,13 +35,14 @@ import {
   Truck,
 } from 'lucide-react';
 import { CifraHuella } from '../components/huella/CifraHuella.js';
+import { AvisarAlConductor } from '../components/viaje/AvisarAlConductor.js';
 import { BloqueFase } from '../components/viaje/BloqueFase.js';
 import {
   type PublicTrackingFoundResponse,
   type PublicTrackingProgress,
   usePublicTracking,
 } from '../hooks/use-public-tracking.js';
-import { ApiError } from '../lib/api-client.js';
+import { ApiError, api } from '../lib/api-client.js';
 import { type FaseViaje, faseDeViaje, textoFase } from '../lib/fase-viaje.js';
 import { etaLine, positionSourceLabel } from '../lib/live-tracking.js';
 
@@ -62,6 +63,7 @@ export function PublicTrackingRoute() {
         {query.isError && <ErrorState error={query.error} />}
         {query.data && (
           <TrackingContent
+            token={token}
             data={query.data}
             isFetching={query.isFetching}
             onRefresh={handleRefresh}
@@ -127,10 +129,12 @@ function ErrorState({ error }: { error: unknown }) {
 }
 
 function TrackingContent({
+  token,
   data,
   isFetching,
   onRefresh,
 }: {
+  token: string;
   data: PublicTrackingFoundResponse;
   isFetching: boolean;
   onRefresh: () => void;
@@ -143,6 +147,13 @@ function TrackingContent({
       ) : (
         <StatusCard data={data} isFetching={isFetching} onRefresh={onRefresh} />
       )}
+      {/* mensajes-cortos-conductor §5: solo con el viaje abierto. */}
+      {fase === 'proximo' || fase === 'en_camino' ? (
+        <AvisarAlConductor
+          remitente="destinatario"
+          enviar={(body) => api.post(`/public/tracking/${token}/mensajes`, body)}
+        />
+      ) : null}
       <RouteCard data={data} />
       <VehicleCard data={data} />
       {/* Entregada: el estado final ya está arriba; la posición del camión

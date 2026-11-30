@@ -673,6 +673,13 @@
       "when": 1782259200420,
       "tag": "0095_asignaciones_evidencia_entrega",
       "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1782345600420,
+      "tag": "0096_mensajes_cortos_viaje",
+      "breakpoints": true
     }
   ]
 }
