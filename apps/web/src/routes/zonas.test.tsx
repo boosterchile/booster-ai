@@ -26,7 +26,7 @@ vi.mock('../components/ServicioNoActivo.js', () => ({
   ),
 }));
 
-const { ZonasRoute } = await import('./zonas.js');
+const { TarjetaZonas } = await import('./zonas.js');
 
 function makeMe(
   over: { role?: string; transportista?: boolean; recibeOfertasCarga?: boolean } = {},
@@ -66,12 +66,36 @@ beforeEach(() => {
   providedContext = { kind: 'onboarded', me: makeMe() };
 });
 
-describe('/app/zonas', () => {
-  it('lista regiones y permite agregar XIII / ambos', async () => {
+function montar() {
+  if (!providedContext.me) {
+    throw new Error('falta el me del test');
+  }
+  return render(<TarjetaZonas me={providedContext.me} />);
+}
+
+describe('tarjeta de Zonas en Empresa', () => {
+  it('lista las zonas activas y deja fuera las inactivas', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      zonas: [ZONA, { ...ZONA, id: 'z-2', region_code: 'V', is_active: false }],
+    });
+    montar();
+    const activas = await screen.findByTestId('zonas-activas');
+    expect(activas).toHaveTextContent(/Metropolitana/);
+    expect(activas.querySelectorAll('li')).toHaveLength(1);
+  });
+
+  it('sin zonas activas avisa que no llegan ofertas', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({ zonas: [] });
+    montar();
+    expect(await screen.findByTestId('zonas-sin-activas')).toHaveTextContent(/no te llega/);
+  });
+
+  it('«Cambiar zonas» abre el editor y permite agregar XIII / ambos', async () => {
     const getSpy = vi.spyOn(api, 'get').mockResolvedValue({ zonas: [] });
     const postSpy = vi.spyOn(api, 'post').mockResolvedValue({ zona: ZONA });
 
-    render(<ZonasRoute />);
+    montar();
+    fireEvent.click(await screen.findByTestId('zonas-cambiar'));
 
     expect(await screen.findByTestId('zona-empty')).toBeInTheDocument();
     expect(getSpy).toHaveBeenCalledWith('/me/zonas');
@@ -88,34 +112,35 @@ describe('/app/zonas', () => {
     });
   });
 
-  it('toggle activa llama PATCH is_active', async () => {
-    vi.spyOn(api, 'get').mockResolvedValue({ zonas: [ZONA] });
+  it('en el editor, el interruptor llama PATCH is_active y la tarjeta se actualiza', async () => {
+    const getSpy = vi.spyOn(api, 'get').mockResolvedValue({ zonas: [ZONA] });
     const patchSpy = vi.spyOn(api, 'patch').mockResolvedValue({
       zona: { ...ZONA, is_active: false },
     });
 
-    render(<ZonasRoute />);
-    expect(await screen.findByText(/XIII — Metropolitana/)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByTestId('zona-toggle-z-1'));
+    montar();
+    fireEvent.click(await screen.findByTestId('zonas-cambiar'));
+    fireEvent.click(await screen.findByTestId('zona-toggle-z-1'));
     await waitFor(() => {
       expect(patchSpy).toHaveBeenCalledWith('/me/zonas/z-1', { is_active: false });
     });
+    // Tarjeta + editor al abrir, y otra vez cada uno tras el cambio.
+    await waitFor(() => expect(getSpy.mock.calls.length).toBeGreaterThanOrEqual(4));
   });
 
-  it('empresa sin ofertas de carga: no lista ni deja editar zonas', () => {
+  it('empresa sin Booster Spot: no hay tarjeta ni se piden zonas', () => {
     providedContext = { kind: 'onboarded', me: makeMe({ recibeOfertasCarga: false }) };
     const getSpy = vi.spyOn(api, 'get');
-    render(<ZonasRoute />);
-    expect(screen.getByTestId('servicio-no-activo')).toHaveTextContent('Zonas de matching');
+    const { container } = montar();
+    expect(container).toBeEmptyDOMElement();
     expect(getSpy).not.toHaveBeenCalled();
   });
 
-  it('despachador no gestiona zonas', async () => {
+  it('despachador no ve la tarjeta de zonas', () => {
     providedContext = { kind: 'onboarded', me: makeMe({ role: 'despachador' }) };
     const getSpy = vi.spyOn(api, 'get');
-    render(<ZonasRoute />);
-    expect(await screen.findByText(/Solo el dueño o un administrador/i)).toBeInTheDocument();
+    const { container } = montar();
+    expect(container).toBeEmptyDOMElement();
     expect(getSpy).not.toHaveBeenCalled();
   });
 });

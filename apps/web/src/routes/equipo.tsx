@@ -5,9 +5,9 @@ import {
   rutSchema,
 } from '@booster-ai/shared-schemas';
 import { Button } from '@booster-ai/ui-components';
+import { Navigate } from '@tanstack/react-router';
 import { Copy, Loader2, UserPlus, Users } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
-import { Layout } from '../components/Layout.js';
 import { NombreMiembro } from '../components/NombreMiembro.js';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
 import { SolicitudRegistrada } from '../components/SolicitudRegistrada.js';
@@ -21,8 +21,9 @@ import {
 } from '../lib/form-validation.js';
 
 /**
- * `/app/equipo` — la empresa gestiona su propia gente
- * (spec `equipo-de-la-empresa` Fase A).
+ * Equipo: la empresa gestiona su propia gente (spec `equipo-de-la-empresa`
+ * Fase A). Desde `.specs/frente5-fusion-pantallas` (D1) es una sección de
+ * `/app/empresa`; `/app/equipo` redirige ahí.
  *
  * Hasta ahora, sumar a alguien a una empresa existente se resolvía con un
  * INSERT a mano en producción, o desde el panel de Booster — que ponía a la
@@ -75,15 +76,18 @@ const ROL_LABEL: Record<string, string> = {
   conductor: 'Conductor',
 };
 
+/** `/app/equipo`: dirección anterior; lleva a la sección Equipo de Empresa. */
 export function EquipoRoute() {
   return (
     <ProtectedRoute meRequirement="require-onboarded">
-      {(ctx) => (ctx.kind === 'onboarded' ? <EquipoPage me={ctx.me} /> : null)}
+      {(ctx) =>
+        ctx.kind === 'onboarded' ? <Navigate to="/app/empresa" hash="equipo" replace /> : null
+      }
     </ProtectedRoute>
   );
 }
 
-function EquipoPage({ me }: { me: MeOnboarded }) {
+export function SeccionEquipo({ me }: { me: MeOnboarded }) {
   const puedeInvitar = flagsDe(me).invitar;
   // El permiso de ofertas y el aviso de conductores son de transporte:
   // `puedeAceptarOferta` exige que la empresa sea transportista.
@@ -119,13 +123,15 @@ function EquipoPage({ me }: { me: MeOnboarded }) {
   }
 
   return (
-    <Layout me={me} title="Equipo">
-      <div className="mx-auto w-full max-w-4xl px-6 py-8">
+    <section id="equipo" aria-labelledby="equipo-titulo" className="mt-10 scroll-mt-24">
+      <div>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3">
-            <Users className="mt-1 h-6 w-6 shrink-0 text-primary-700" aria-hidden />
+            <Users className="mt-1 h-5 w-5 shrink-0 text-primary-700" aria-hidden />
             <div>
-              <h1 className="font-bold text-2xl text-neutral-900 tracking-tight">Equipo</h1>
+              <h2 id="equipo-titulo" className="font-semibold text-lg text-neutral-900">
+                Equipo
+              </h2>
               <p className="mt-1 max-w-2xl text-neutral-600 text-sm">
                 Las personas de tu empresa que usan Booster. Al agregar a alguien recibes un código
                 para entregarle; con ese código crea su propia clave de acceso.
@@ -150,7 +156,7 @@ function EquipoPage({ me }: { me: MeOnboarded }) {
           />
         )}
 
-        <section className="mt-8 rounded-lg border border-neutral-200 bg-white">
+        <div className="mt-4 rounded-lg border border-neutral-200 bg-white">
           {cargando && (
             <div className="flex items-center gap-2 p-5 text-neutral-500 text-sm">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
@@ -222,9 +228,9 @@ function EquipoPage({ me }: { me: MeOnboarded }) {
               ))}
             </ul>
           )}
-        </section>
+        </div>
       </div>
-    </Layout>
+    </section>
   );
 }
 
