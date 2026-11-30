@@ -1,4 +1,4 @@
-import { Card, CardBody, CardHeader } from '@booster-ai/ui-components';
+import { Badge, Card, CardBody, CardHeader } from '@booster-ai/ui-components';
 import { Link } from '@tanstack/react-router';
 import { Leaf } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
@@ -117,6 +117,8 @@ function EmpresaPage({ me }: { me: MeOnboarded }) {
           </div>
         </div>
 
+        {empresa ? <ServiciosContratados empresa={empresa} /> : null}
+
         {!canManage && (
           <p className="mt-8 rounded-md border border-neutral-200 bg-white p-4 text-neutral-700 text-sm">
             Solo el dueño o un administrador puede cambiar esta opción.
@@ -211,6 +213,73 @@ function DesviacionesCombustible() {
           >
             Ir a los vehículos
           </Link>
+        </CardBody>
+      </Card>
+    </section>
+  );
+}
+
+type EmpresaActiva = NonNullable<NonNullable<MeOnboarded['active_membership']>['empresa']>;
+
+/**
+ * Qué servicios de Booster tiene la empresa (`.specs/frente5-dos-servicios`
+ * §3). Lo no contratado aparece aquí como invitación; el menú no lo muestra.
+ */
+function ServiciosContratados({ empresa }: { empresa: EmpresaActiva }) {
+  const servicios: { nombre: string; descripcion: string; contratado: boolean }[] = [];
+  if (empresa.is_transportista) {
+    servicios.push({
+      nombre: 'Booster Fleet',
+      descripcion: 'Gestión de flota: combustible, documentos, mantenciones y viajes propios.',
+      contratado: true,
+    });
+  }
+  const tieneSpot = empresa.is_generador_carga || empresa.recibe_ofertas_carga !== false;
+  servicios.push({
+    nombre: 'Booster Spot',
+    descripcion: empresa.is_transportista
+      ? 'Ofertas de carga para tu flota: un retorno con carga transporta más y evita kilómetros vacíos.'
+      : 'Publica tus cargas y recibe transportistas con la huella de cada viaje.',
+    contratado: tieneSpot,
+  });
+
+  return (
+    <section aria-labelledby="servicios-contratados" className="mt-8">
+      <Card>
+        <CardHeader>
+          <span id="servicios-contratados">Servicios contratados</span>
+        </CardHeader>
+        <CardBody>
+          <ul className="flex flex-col divide-y divide-neutral-100">
+            {servicios.map((s) => (
+              <li
+                key={s.nombre}
+                data-testid={`servicio-${s.nombre === 'Booster Fleet' ? 'fleet' : 'spot'}`}
+                data-contratado={s.contratado}
+                className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between"
+              >
+                <div className="max-w-xl">
+                  <p className="font-medium text-neutral-900 text-sm">{s.nombre}</p>
+                  <p className="mt-1 text-neutral-600 text-sm">{s.descripcion}</p>
+                  {!s.contratado && (
+                    <p className="mt-1 text-neutral-700 text-sm">
+                      Tu empresa no lo tiene contratado.{' '}
+                      <a
+                        href="mailto:ventas@boosterchile.com"
+                        className="font-medium text-primary-700 underline"
+                      >
+                        Escríbenos para sumarlo
+                      </a>
+                      .
+                    </p>
+                  )}
+                </div>
+                <Badge variant={s.contratado ? 'success' : 'neutral'}>
+                  {s.contratado ? 'Contratado' : 'No contratado'}
+                </Badge>
+              </li>
+            ))}
+          </ul>
         </CardBody>
       </Card>
     </section>

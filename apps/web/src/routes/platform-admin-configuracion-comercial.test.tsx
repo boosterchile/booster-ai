@@ -273,7 +273,7 @@ describe('contrato programado (ADR-079 §2)', () => {
     expect(await screen.findByText(/Habilitado desde el alta/)).toBeInTheDocument();
     await user.click(
       screen.getByRole('button', {
-        name: 'Deshabilitar servicio de ofertas de carga de Flota Sola SpA',
+        name: 'Deshabilitar servicio Booster Spot de Flota Sola SpA',
       }),
     );
     await waitFor(() =>
@@ -284,7 +284,7 @@ describe('contrato programado (ADR-079 §2)', () => {
     );
     expect(
       await screen.findByRole('button', {
-        name: 'Habilitar servicio de ofertas de carga de Flota Sola SpA',
+        name: 'Habilitar servicio Booster Spot de Flota Sola SpA',
       }),
     ).toBeInTheDocument();
     expect(screen.getByText(/Deshabilitado por admin@boosterchile.com/)).toBeInTheDocument();

@@ -128,8 +128,8 @@ function ZonasPage({ me }: { me: MeOnboarded }) {
               Zonas de matching
             </h1>
             <p className="mt-1 max-w-2xl text-neutral-600 text-sm">
-              Define las regiones donde puedes recoger carga. Si el origen de un viaje no cae en una
-              zona activa, no te llega la oferta.
+              Define las regiones donde Booster Spot te ofrece carga. Si el origen de un viaje no
+              cae en una zona activa, no te llega la oferta.
             </p>
           </div>
         </div>

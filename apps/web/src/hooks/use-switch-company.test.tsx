@@ -3,7 +3,8 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getActiveEmpresaId } from '../lib/api-client.js';
-import { useSwitchCompany } from './use-switch-company.js';
+import type { MeResponse } from './use-me.js';
+import { conEmpresaActiva, useSwitchCompany } from './use-switch-company.js';
 
 function makeWrapper(client = new QueryClient()) {
   return ({ children }: { children: ReactNode }) => (
@@ -33,7 +34,11 @@ describe('useSwitchCompany', () => {
     const client = new QueryClient();
     client.setQueryData(['vehiculos', 'emp-a'], [{ id: 'v-a' }]);
     client.setQueryData(['cargas', 'emp-a'], [{ id: 'c-a' }]);
-    client.setQueryData(['me'], { active_membership: { empresa: { id: 'emp-a' } } });
+    client.setQueryData(['me'], {
+      needs_onboarding: false,
+      memberships: [],
+      active_membership: { empresa: { id: 'emp-a' } },
+    });
     const { result } = renderHook(() => useSwitchCompany(), { wrapper: makeWrapper(client) });
 
     await act(async () => {
@@ -46,6 +51,38 @@ describe('useSwitchCompany', () => {
     expect(client.getQueryData(['me'])).toBeDefined();
     expect(client.getQueryState(['me'])?.isInvalidated).toBe(true);
     expect(getActiveEmpresaId()).toBe('emp-b');
+  });
+
+  it('deja activa la membresía de la empresa nueva antes de que responda /me', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const membresia = (id: string) => ({ id: `m-${id}`, status: 'activa', empresa: { id } });
+    client.setQueryData(['me'], {
+      needs_onboarding: false,
+      memberships: [membresia('emp-a'), membresia('emp-b')],
+      active_membership: membresia('emp-a'),
+      ficha_conductor_mismo_rut: true,
+    });
+    const { result } = renderHook(() => useSwitchCompany(), { wrapper: makeWrapper(client) });
+    await act(async () => {
+      await result.current.switchTo('emp-b');
+    });
+    const me = client.getQueryData<{
+      active_membership: { empresa: { id: string } };
+      ficha_conductor_mismo_rut: boolean;
+    }>(['me']);
+    expect(me?.active_membership.empresa.id).toBe('emp-b');
+    expect(me?.ficha_conductor_mismo_rut).toBe(false);
+    expect(client.getQueryState(['me'])?.isInvalidated).toBe(true);
+  });
+
+  it('una empresa que no está entre las membresías no cambia la activa', () => {
+    const me = {
+      needs_onboarding: false,
+      memberships: [{ id: 'm-a', status: 'activa', empresa: { id: 'emp-a' } }],
+      active_membership: { id: 'm-a', status: 'activa', empresa: { id: 'emp-a' } },
+    } as unknown as MeResponse;
+    expect(conEmpresaActiva(me, 'emp-z')).toBe(me);
+    expect(conEmpresaActiva(undefined, 'emp-a')).toBeUndefined();
   });
 
   it('no refetchea las claves de la empresa anterior con el header nuevo', async () => {

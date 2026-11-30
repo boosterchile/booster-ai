@@ -19,11 +19,9 @@ type MeOnboarded = Extract<MeResponse, { needs_onboarding: false }>;
 
 describe('ServicioNoActivo', () => {
   it('dice que el servicio no está activo, qué sigue disponible y vuelve al inicio', () => {
-    render(<ServicioNoActivo me={{} as MeOnboarded} titulo="Ofertas activas" />);
-    expect(screen.getByRole('main')).toHaveAttribute('data-title', 'Ofertas activas');
-    expect(
-      screen.getByText('Tu empresa no tiene activo el servicio de ofertas de carga'),
-    ).toBeInTheDocument();
+    render(<ServicioNoActivo me={{} as MeOnboarded} titulo="Ofertas de Booster Spot" />);
+    expect(screen.getByRole('main')).toHaveAttribute('data-title', 'Ofertas de Booster Spot');
+    expect(screen.getByText('Tu empresa no tiene contratado Booster Spot')).toBeInTheDocument();
     expect(screen.getByText(/tus viajes propios siguen disponibles/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Volver al inicio' })).toHaveAttribute('href', '/app');
   });

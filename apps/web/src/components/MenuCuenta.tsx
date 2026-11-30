@@ -1,5 +1,5 @@
 import { Button, cn } from '@booster-ai/ui-components';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { Check, ChevronDown, LogOut, ShieldCheck, User as UserIcon } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { signOutUser } from '../hooks/use-auth.js';
@@ -33,14 +33,27 @@ const CLASE_ENLACE =
 
 /**
  * Menú de cuenta del armazón (frente 8): el nombre de la empresa activa a la
- * derecha de la cabecera y, al abrirlo, el cambio de empresa, el perfil,
- * «Panel de Booster» para el personal de Booster y «Salir».
+ * derecha de la cabecera y, al abrirlo, el cambio de empresa (que vuelve
+ * siempre al Inicio, `.specs/frente5-dos-servicios`), el perfil, «Panel de
+ * Booster» para el personal de Booster y «Salir».
  */
 export function MenuCuenta({ me }: { me: MeOnboarded }) {
   const [abierto, setAbierto] = useState(false);
   const contenedor = useRef<HTMLDivElement>(null);
   const panelId = useId();
   const { switchTo, isPending } = useSwitchCompany();
+  const navigate = useNavigate();
+
+  // Frente 5: la empresa nueva puede no tener la pantalla abierta (Ofertas sin
+  // Booster Spot, Mis cargas sin ser generadora). Se va al Inicio antes de
+  // cambiar, para que esa pantalla nunca se pinte con la empresa nueva, y otra
+  // vez después: el Inicio de la empresa anterior puede haber redirigido (el
+  // de Booster Fleet solo lleva al panel de flota) y cada empresa tiene el suyo.
+  async function cambiarEmpresa(empresaId: string) {
+    await navigate({ to: '/app' });
+    await switchTo(empresaId);
+    await navigate({ to: '/app' });
+  }
 
   // ADR-034: solo empresas comerciales; las organizaciones stakeholder no se cambian aquí.
   const activas = me.memberships.filter(
@@ -107,7 +120,7 @@ export function MenuCuenta({ me }: { me: MeOnboarded }) {
                         aria-current={activa ? 'true' : undefined}
                         onClick={() => {
                           cerrar();
-                          void switchTo(m.empresa.id);
+                          void cambiarEmpresa(m.empresa.id);
                         }}
                         className="w-full justify-start text-left disabled:opacity-100"
                       >

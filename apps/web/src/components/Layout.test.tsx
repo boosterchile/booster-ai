@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MeResponse } from '../hooks/use-me.js';
@@ -26,7 +26,9 @@ function respuestaNav(path: string): unknown {
 // El menú usa <Link> + useRouterState de @tanstack/react-router; traer el
 // RouterProvider real es overkill. Link → <a>, useRouterState → `rutaActual`.
 const rutaActual = vi.hoisted(() => ({ pathname: '/app' }));
+const navigateMock = vi.hoisted(() => vi.fn(async (_opts: { to: string }) => undefined));
 vi.mock('@tanstack/react-router', () => ({
+  useNavigate: () => navigateMock,
   // `to` → `href` para que el <a> tenga rol "link" en las queries por rol.
   Link: ({ children, to, ...props }: { children: ReactNode; to?: string }) => (
     <a href={to} {...props}>
@@ -279,8 +281,10 @@ describe('Layout — armazón con menú superior (frente 8)', () => {
     expect(signOutUserMock).toHaveBeenCalled();
   });
 
-  it('menú de cuenta: cambia de empresa con varias empresas activas', () => {
+  it('menú de cuenta: cambiar de empresa va al Inicio, cambia y vuelve al Inicio', async () => {
     switchToMock.mockClear();
+    navigateMock.mockClear();
+    rutaActual.pathname = '/app/ofertas';
     renderLayout(
       <Layout
         me={buildMe([membership('e-1', 'Naviera Costera'), membership('e-2', 'Frutas del Elqui')])}
@@ -293,7 +297,17 @@ describe('Layout — armazón con menú superior (frente 8)', () => {
     const cambio = screen.getByRole('region', { name: 'Cambiar de empresa' });
     expect(within(cambio).getByRole('button', { name: /Naviera Costera/ })).toBeDisabled();
     fireEvent.click(within(cambio).getByRole('button', { name: /Frutas del Elqui/ }));
-    expect(switchToMock).toHaveBeenCalledWith('e-2');
+    await waitFor(() => expect(switchToMock).toHaveBeenCalledWith('e-2'));
+    // Al Inicio antes de cambiar y otra vez después.
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledTimes(2));
+    expect(navigateMock).toHaveBeenCalledWith({ to: '/app' });
+    expect(navigateMock.mock.invocationCallOrder[1]).toBeGreaterThan(
+      switchToMock.mock.invocationCallOrder[0] ?? 0,
+    );
+    expect(navigateMock.mock.invocationCallOrder[0]).toBeLessThan(
+      switchToMock.mock.invocationCallOrder[0] ?? 0,
+    );
+    rutaActual.pathname = '/app';
   });
 
   it('menú de cuenta: el personal de Booster puede volver al panel', () => {

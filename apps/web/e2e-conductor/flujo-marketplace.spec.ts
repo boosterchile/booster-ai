@@ -63,7 +63,7 @@ test.describe('marketplace: publicar → aceptar → tracking público', () => {
     await page.waitForURL(/\/app\/?$/, { timeout: 20_000 });
 
     await page.goto('/app/ofertas');
-    await expect(page.getByRole('heading', { name: 'Ofertas activas' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Ofertas de Booster Spot' })).toBeVisible();
     const tarjeta = page
       .locator('article, li, div')
       .filter({ hasText: tracking })
