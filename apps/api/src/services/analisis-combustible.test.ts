@@ -218,6 +218,45 @@ describe('consumo por nivel en el análisis (plan 3c)', () => {
   });
 });
 
+describe('calibración por cargas registradas (plan 3d)', () => {
+  /** Sin contador: maneja, carga `litros` sin llenar el estanque y sigue. */
+  function conCargas(litros: readonly number[]) {
+    const s = new SeriesBuilder({ capacityL: 560, startLiters: 400, withEngineCounter: false });
+    const cargas: CargaParaAnalisis[] = [];
+    s.drive(300, 70, 32);
+    litros.forEach((l, i) => {
+      cargas.push({ id: `c-${i}`, cargadaEn: new Date(s.nowMs + 120_000), litros: l });
+      s.refuel(l, { stopMin: 15 }).drive(420, 70, 32);
+    });
+    return { s, cargas };
+  }
+
+  it('sin contador y con tres cargas, los litros por punto salen de las cargas', () => {
+    const { s, cargas } = conCargas([200, 220, 180, 210]);
+    // Declarados 760 L, como JLKT54: las cargas dicen que son ~560.
+    const analisis = armar(s, { cargas, capacidadDeclaradaL: 760, fuenteCombustibleCan: '89' });
+    expect(analisis.calibracion.origen).toBe('cargas');
+    expect(analisis.calibracion.ciclos).toBeGreaterThanOrEqual(3);
+    expect(analisis.calibracion.litros_por_punto ?? 0).toBeGreaterThan(5.1);
+    expect(analisis.calibracion.litros_por_punto ?? 0).toBeLessThan(6.1);
+    expect(analisis.calibracion.revisar_capacidad).toBe(true);
+    expect(analisisCombustibleSchema.safeParse(analisis).success).toBe(true);
+    // El consumo por nivel usa esos litros por punto, no los 7,6 declarados.
+    const conDeclarada = armar(s, { capacidadDeclaradaL: 760, fuenteCombustibleCan: '89' });
+    expect(conDeclarada.calibracion.origen).toBe('declarada');
+    expect(
+      (analisis.consumo_nivel?.litros ?? 0) / (conDeclarada.consumo_nivel?.litros ?? 1),
+    ).toBeLessThan(0.85);
+  });
+
+  it('con dos cargas sigue con la capacidad declarada', () => {
+    const { s, cargas } = conCargas([200, 220]);
+    const analisis = armar(s, { cargas, capacidadDeclaradaL: 760, fuenteCombustibleCan: '89' });
+    expect(analisis.calibracion.origen).toBe('declarada');
+    expect(analisis.calibracion.litros_por_punto).toBe(7.6);
+  });
+});
+
 describe('inicioMesSantiago', () => {
   it('el 1 a las 00:00 de Santiago (UTC−3 en verano)', () => {
     expect(inicioMesSantiago(new Date('2026-11-29T02:00:00Z')).toISOString()).toBe(

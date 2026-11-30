@@ -233,7 +233,9 @@ function FilaCamion({
                 <span className="block text-neutral-600 text-xs">
                   {a.calibracion.origen === 'camion'
                     ? `medido en ${plural(a.calibracion.ciclos, 'ciclo', 'ciclos')}`
-                    : 'según la capacidad declarada'}
+                    : a.calibracion.origen === 'cargas'
+                      ? `medido con ${plural(a.calibracion.ciclos, 'carga registrada', 'cargas registradas')}`
+                      : 'según la capacidad declarada'}
                 </span>
               </>
             ) : (

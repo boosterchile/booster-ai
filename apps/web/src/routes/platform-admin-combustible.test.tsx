@@ -148,6 +148,29 @@ describe('PlatformAdminCombustibleRoute', () => {
     expect(detalle.getByText(/139,9 L/)).toBeInTheDocument();
   });
 
+  it('dice de dónde salió la calibración cuando viene de las cargas registradas', async () => {
+    const porCargas = analisis();
+    porCargas.calibracion = {
+      ...porCargas.calibracion,
+      litros_por_punto: 6.02,
+      origen: 'cargas',
+      ciclos: 4,
+      capacidad_implicita_l: 602,
+      capacidad_declarada_l: 760,
+      revisar_capacidad: true,
+    };
+    vi.spyOn(api, 'get').mockResolvedValue({
+      vehiculos: [fila({ patente: 'JLKT54', analisis: porCargas })],
+    });
+    wrap(<PlatformAdminCombustibleRoute />);
+    const filaDom = within(await screen.findByTestId('combustible-JLKT54'));
+    expect(filaDom.getByText('6,02 L por punto')).toBeInTheDocument();
+    expect(filaDom.getByText('medido con 4 cargas registradas')).toBeInTheDocument();
+    expect(
+      filaDom.getByText('Revisar capacidad: declarada 760 L, los datos dan 602 L'),
+    ).toBeInTheDocument();
+  });
+
   it('el detalle compara el consumo por nivel con el del contador en los mismos tramos', async () => {
     vi.spyOn(api, 'get').mockResolvedValue({ vehiculos: [fila()] });
     const user = userEvent.setup();

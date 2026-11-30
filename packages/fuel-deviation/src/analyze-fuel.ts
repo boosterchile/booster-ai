@@ -1,3 +1,5 @@
+import { levelConsumption } from './level-consumption.js';
+import { LOADS_MIN, litersPerPointFromLoads } from './load-calibration.js';
 import { median, populationStdDev, robustSigma } from './stats.js';
 import {
   HOUR_MS,
@@ -13,6 +15,7 @@ import type {
   DeviationStatus,
   FuelAnalysis,
   FuelPoint,
+  RefuelRecord,
   Stop,
   StopBalance,
   StopDeviation,
@@ -44,6 +47,8 @@ export const PERIOD_FLOOR_SIGMAS = 3;
 
 export interface AnalyzeFuelOptions {
   declaredCapacityL: number | null;
+  /** Loads the company registered: they calibrate a truck without engine counter. */
+  records?: readonly RefuelRecord[] | undefined;
 }
 
 function isPartial(refuel: Stop): boolean {
@@ -58,6 +63,7 @@ function calibrate(
   points: readonly FuelPoint[],
   refuels: readonly Stop[],
   declaredCapacityL: number | null,
+  records: readonly RefuelRecord[],
 ): Pick<
   Calibration,
   'litersPerPoint' | 'source' | 'cycles' | 'impliedCapacityL' | 'capacityMismatch'
@@ -95,6 +101,21 @@ function calibrate(
       litersPerPoint: lpp,
       source: 'truck',
       cycles: ratios.length,
+      impliedCapacityL: Math.round(implied),
+      capacityMismatch:
+        declared != null && Math.abs(implied - declared) / declared > CAPACITY_MISMATCH_SHARE,
+    };
+  }
+  // Without enough engine counter cycles, the registered loads are the only
+  // measurement of what a level point is worth.
+  const fromLoads =
+    records.length >= LOADS_MIN ? litersPerPointFromLoads(levelConsumption(points), records) : null;
+  if (fromLoads) {
+    const implied = fromLoads.litersPerPoint * 100;
+    return {
+      litersPerPoint: fromLoads.litersPerPoint,
+      source: 'loads',
+      cycles: fromLoads.loads,
       impliedCapacityL: Math.round(implied),
       capacityMismatch:
         declared != null && Math.abs(implied - declared) / declared > CAPACITY_MISMATCH_SHARE,
@@ -194,7 +215,7 @@ export function analyzeFuel(points: readonly FuelPoint[], opts: AnalyzeFuelOptio
   const stops = detectStops(points);
   const refuels = stops.filter((s) => s.kind === 'refuel');
   const hasEngineCounter = points.some((p) => p.engineFuelL != null);
-  const cal = calibrate(points, refuels, opts.declaredCapacityL);
+  const cal = calibrate(points, refuels, opts.declaredCapacityL, opts.records ?? []);
   const lpp = cal.litersPerPoint;
 
   const usable = stops.filter((s) => evaluable(s, refuels));

@@ -23,6 +23,8 @@ export const PIVOT_HYSTERESIS_PTS = 8;
  * counting at the middle one.
  */
 export const SETTLE_WINDOWS = 9;
+/** Windows later than this after the peak say nothing about that refuel. */
+const SETTLE_MAX_MS = 24 * 60 * MINUTE_MS;
 /** Consecutive points further apart than this are a data gap: no km counted. */
 const MAX_STEP_MS = 10 * MINUTE_MS;
 const MAX_PLAUSIBLE_KMH = 150;
@@ -38,8 +40,25 @@ export interface ConsumptionLeg {
   engineL: number | null;
 }
 
+/** A sustained rise of the level: a refuel, wherever and whenever it happened. */
+export interface LevelRise {
+  /** Middle of the lowest window before the rise. */
+  startMs: number;
+  /** Middle of the window the settled level belongs to. */
+  endMs: number;
+  lowPct: number;
+  /** Highest window of the rise. At the top of the gauge the tank may hold more than it shows. */
+  peakPct: number;
+  /** Level once the sensor settled after the refuel. */
+  settledPct: number;
+  /** Km driven between the two: what was burned meanwhile hides part of the rise. */
+  km: number;
+}
+
 export interface LevelConsumption {
   legs: ConsumptionLeg[];
+  /** Rises with a settled level after them. The last one may still be settling. */
+  rises: LevelRise[];
   /** Sustained rises: refuels seen in the level, wherever they happened. */
   refuels: number;
   dropPts: number;
@@ -87,6 +106,36 @@ function movingWindows(points: readonly FuelPoint[]): Window[] {
   }
   close();
   return windows;
+}
+
+/**
+ * The windows that show how the level settled after the peak at `peakIndex`:
+ * up to `count`, within a day, and only until the level goes up again. A
+ * window above the peak, or `h` points above the lowest since the peak, is
+ * already the next refuel (JWTH77 loads twice in three hours; JLKT54 came back
+ * with a full tank after 14 days without data).
+ */
+function settlingWindows(
+  windows: readonly Window[],
+  peakIndex: number,
+  count: number,
+  h: number,
+): Window[] {
+  const peak = windows[peakIndex];
+  if (!peak) {
+    return [];
+  }
+  const out: Window[] = [peak];
+  let lowest = peak.level;
+  for (let i = peakIndex + 1; i < windows.length && out.length < count; i++) {
+    const w = windows[i] as Window;
+    if (w.startMs - peak.endMs > SETTLE_MAX_MS || w.level > peak.level || w.level >= lowest + h) {
+      break;
+    }
+    lowest = Math.min(lowest, w.level);
+    out.push(w);
+  }
+  return out;
 }
 
 function hasFix(p: FuelPoint): p is FuelPoint & { lat: number; lng: number } {
@@ -143,7 +192,9 @@ export function levelConsumption(
   const h = opts.hysteresisPts ?? PIVOT_HYSTERESIS_PTS;
   const windows = movingWindows(points);
   const legs: ConsumptionLeg[] = [];
+  const rises: LevelRise[] = [];
   let refuels = 0;
+  const middle = (w: Window) => (w.startMs + w.endMs) / 2;
 
   const addLeg = (topLevel: number, topIndex: number, lowIndex: number) => {
     const top = windows[topIndex];
@@ -172,6 +223,9 @@ export function levelConsumption(
     let topIndex = 0;
     let extreme = first.level;
     let extremeIndex = 0;
+    // The lowest window before the rise in progress.
+    let lowLevel = first.level;
+    let lowIndex = 0;
     for (let i = 1; i < windows.length; i++) {
       const level = (windows[i] as Window).level;
       if (trend === null) {
@@ -193,9 +247,24 @@ export function levelConsumption(
           refuels += 1;
           // The settled level is the median of the windows after the peak, and
           // it belongs to the middle one: the drop is measured from there.
-          const after = windows.slice(extremeIndex, extremeIndex + settle);
-          topLevel = median(after.map((w) => w.level)) ?? extreme;
+          const after = settlingWindows(windows, extremeIndex, settle, h);
+          // Never above the peak: what comes later is another refuel.
+          topLevel = Math.min(median(after.map((w) => w.level)) ?? extreme, extreme);
           topIndex = extremeIndex + Math.floor((after.length - 1) / 2);
+          const lowWindow = windows[lowIndex];
+          const topWindow = windows[topIndex];
+          if (lowWindow && topWindow && topLevel > lowLevel) {
+            const startMs = middle(lowWindow);
+            const endMs = middle(topWindow);
+            rises.push({
+              startMs,
+              endMs,
+              lowPct: lowLevel,
+              peakPct: extreme,
+              settledPct: topLevel,
+              km: measureSpan(points, startMs, endMs).km,
+            });
+          }
           trend = 'down';
           extreme = level;
           extremeIndex = i;
@@ -205,6 +274,8 @@ export function levelConsumption(
         extremeIndex = i;
       } else if (level >= extreme + h) {
         addLeg(topLevel, topIndex, extremeIndex);
+        lowLevel = extreme;
+        lowIndex = extremeIndex;
         trend = 'up';
         extreme = level;
         extremeIndex = i;
@@ -222,6 +293,7 @@ export function levelConsumption(
     : null;
   return {
     legs,
+    rises,
     refuels,
     dropPts: legs.reduce((sum, leg) => sum + leg.dropPts, 0),
     km: legs.reduce((sum, leg) => sum + leg.km, 0),

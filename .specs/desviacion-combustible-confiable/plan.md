@@ -98,3 +98,46 @@ Para un camión sin contador, los litros por punto solo se pueden medir con carg
 
 Después, con esto en producción: JLKT54 → `89` (desde el panel, resolviendo su solicitud abierta). JWTH77 → `89` cuando tenga su capacidad cargada.
 
+## Entrega 3d — litros por punto desde las cargas registradas
+
+La 3c está en producción desde el 2026-11-29 (`9419323d`, run 46299246664). En la primera corrida con la versión 2 el consumo por nivel quedó a +1 % (KFKW23), +2 % (KZXB64) y +1 % (LFGR63) del contador.
+
+### Por qué
+
+Los litros que vale cada punto del nivel (L/pt) hoy salen del contador del motor o, si no hay, de la capacidad declarada. JLKT54 y JWTH77 no tienen contador: JLKT54 da 59,7 L/100 km con sus 760 L declarados y la única boleta que tenemos sugiere ~5,6 L/pt en vez de 7,6. Sin contador, lo único que mide los L/pt es comparar los litros de cada carga registrada con lo que subió el estanque. Por eso el `89` sigue apagado.
+
+### Cómo
+
+`litersPerPointFromLoads` en `packages/fuel-deviation`, sobre la misma serie del consumo por nivel (nivel en marcha, pivotes, máximo asentado):
+
+1. `levelConsumption` entrega además cada **subida** que vio: el nivel más bajo antes, el nivel asentado después y los km recorridos entre los dos.
+2. Cada carga registrada se asocia a la subida más cercana dentro de ±6 h (la hora que escribe la empresa es aproximada). Dos cargas registradas en la misma subida se suman.
+3. Puntos que subió = asentado − más bajo **+ lo que el camión quemó entre los dos**, estimado con sus propios puntos por km (bajadas / km del consumo por nivel). Sin esa corrección, las horas en marcha mientras el sensor se asienta se comen parte de la subida.
+4. L/pt de la carga = litros registrados / puntos que subió. Se descartan las subidas de menos de 10 puntos y los valores fuera de 1 a 30 L/pt.
+   - **No se usan las cargas que llenan hasta el tope** (máximo ≥ 95 %): el estanque guarda combustible por encima de lo que el sensor muestra, así que entran más litros que los puntos que sube. Medido: KFKW23 calibrado con sus llenados completos queda +15 % sobre su propio contador.
+   - **Tampoco las subidas de más de 48 h** entre el nivel más bajo y el asentado: abarcan días sin datos (JLKT54, 14 días) y no se sabe qué pasó en medio.
+5. Con **3 o más** cargas válidas, L/pt del camión = mediana. Con menos, no calibra.
+
+Orden de la calibración en `analyzeFuel`: contador del motor (≥ 3 ciclos) → cargas registradas (≥ 3) → capacidad declarada → ninguna. El origen nuevo es `cargas`. Si los L/pt medidos difieren más de 15 % de la capacidad declarada, se marca «revisar capacidad», igual que con el contador.
+
+No sube `VERSION_METODO_COMBUSTIBLE`: el resultado guardado solo gana un valor nuevo de `origen`, y los análisis existentes siguen siendo válidos.
+
+### Criterios de éxito (3d)
+
+1. Tests por regla con rojo exhibido: la corrección por km, cargas sumadas en la misma subida, hora aproximada, descarte de subidas chicas y valores absurdos, menos de 3 cargas no calibra, y el orden contador → cargas → declarada.
+2. **Validación con datos reales**, sin usar el contador en el cálculo: en los camiones que llenan el estanque, los litros de cada carga se toman del contador (lo quemado desde la carga anterior es lo que entra al llenar de nuevo). Los L/pt que salen de esas cargas tienen que quedar dentro de **±10 %** de los medidos por ciclos del contador (KZXB64 5,01; KFKW23 5,28; LFGR63 5,72).
+3. El panel de Booster dice de dónde salió la calibración: «medido con N cargas registradas».
+4. `pnpm run ci` en verde.
+
+### Validación con datos reales (30 días de prod, solo lectura)
+
+- **El mecanismo, con llenados completos permitidos** (boletas armadas desde el contador, llenado a llenado; el cálculo no ve el contador): KZXB64 5,01 L/pt con 9 cargas contra 5,01 del contador (0 %). KFKW23 6,08 contra 5,28 (+15 %): es el efecto del tope, y por eso la regla deja fuera esos llenados. LFGR63 solo tiene 2 llenados seguidos, no alcanza.
+- **La corrección por km** (lo quemado mientras el sensor se asienta, estimado con los puntos por km del camión) contra el contador en las mismas subidas: KZXB64 −8 %, KFKW23 −6 %, LFGR63 −6 %. Es una fracción de la subida, así que mueve los L/pt 1 a 2 %.
+- **Lo que no se pudo validar:** las cargas parciales, que son las que la regla usa, no se pueden reconstruir desde el contador. La primera validación real llega con las cargas que registre un cliente. El único dato real que hay: la boleta de JLKT54 del 28-oct (100 L) da una subida corregida de 16,7 puntos, o sea ~6,0 L/pt contra los 7,6 declarados; con eso su consumo por nivel serían ~47 L/100 km en vez de 60.
+
+### Corrección al consumo por nivel (encontrada con estos datos)
+
+El nivel asentado después de una carga tomaba hasta 9 tramos seguidos sin mirar qué eran: con dos cargas seguidas (JWTH77, 13-nov: 34 → 45 → 30 → 100) o con un hueco de datos (JLKT54, 14 días) incluía lecturas de la carga siguiente y quedaba por encima del máximo. Ahora los tramos se cortan cuando el nivel vuelve a subir, a las 24 h, y el asentado nunca supera el máximo. La validación de la 3c se mantiene: +8 %, +2 % y +2 % contra el contador con la capacidad declarada.
+
+Después: pedir a TransJavier que registre las cargas de JLKT54; con 3 o más, el análisis calibra solo y recién ahí tiene sentido encender el `89`.
+
