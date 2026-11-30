@@ -14,6 +14,8 @@ export const ESTADOS_VIAJE = [
   'esperando_match',
   'emparejando',
   'ofertas_enviadas',
+  // ADR-095: hay postulantes y el generador todavía no elige.
+  'esperando_eleccion',
   'asignado',
   'en_proceso',
   'entregado',

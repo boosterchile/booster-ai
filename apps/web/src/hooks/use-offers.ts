@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '../lib/api-client.js';
 import { useEmpresaScope } from '../lib/empresa-activa.js';
+import type { OfferStatus } from '../lib/estados-carga.js';
 
 /**
  * Tipos espejados del shape que devuelve el api en GET /offers/mine.
@@ -20,7 +21,7 @@ export interface OfferTripRequestPayload {
   pickup_window_end: string | null;
 }
 
-export type OfferStatus = 'pendiente' | 'aceptada' | 'rechazada' | 'expirada' | 'reemplazada';
+export type { OfferStatus } from '../lib/estados-carga.js';
 
 export interface OfferPayload {
   id: string;

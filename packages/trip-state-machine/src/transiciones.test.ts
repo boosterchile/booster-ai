@@ -14,7 +14,9 @@ import {
   esCancelablePostMatch,
   esConfirmableEntrega,
   esConfirmableRecogida,
+  esDesistiblePorTransportista,
   esEditablePreMatch,
+  esElegiblePorGenerador,
   esPreMatch,
   puedeTransicionar,
 } from './transiciones.js';
@@ -38,6 +40,16 @@ const VALIDAS: ReadonlyArray<readonly [EstadoViaje, EstadoViaje]> = [
   // editar-anular-cargas: volver a ofertar tras una edición material antes
   // del match. Única transición hacia atrás; no sale de ningún terminal.
   ['ofertas_enviadas', 'esperando_match'],
+  // ADR-095 §2: en «Elijo yo» y «Pido ofertas» aceptar es postular; la carga
+  // espera a que el generador elija.
+  ['ofertas_enviadas', 'esperando_eleccion'],
+  ['esperando_eleccion', 'asignado'],
+  ['esperando_eleccion', 'esperando_match'],
+  ['esperando_eleccion', 'expirado'],
+  ['esperando_eleccion', 'cancelado'],
+  // ADR-095 §4: el transportista desiste antes del retiro y la carga vuelve
+  // a buscar transportista con las mismas condiciones.
+  ['asignado', 'esperando_match'],
   ['asignado', 'en_proceso'],
   ['asignado', 'entregado'],
   // editar-anular-cargas: cancelación después del match (no desde en_proceso, §12-P2).
@@ -50,7 +62,7 @@ describe('TRANSICIONES — tabla exhaustiva (T1)', () => {
     expect(puedeTransicionar(desde, hacia)).toBe(true);
   });
 
-  it('TODA combinación fuera del fixture es inválida (producto cartesiano 9×9)', () => {
+  it('TODA combinación fuera del fixture es inválida (producto cartesiano 10×10)', () => {
     const validasSet = new Set(VALIDAS.map(([a, b]) => `${a}→${b}`));
     for (const desde of ESTADOS_VIAJE) {
       for (const hacia of ESTADOS_VIAJE) {
@@ -60,7 +72,7 @@ describe('TRANSICIONES — tabla exhaustiva (T1)', () => {
     }
   });
 
-  it('la tabla cubre exactamente los 9 estados como origen', () => {
+  it('la tabla cubre exactamente los 10 estados como origen', () => {
     expect(Object.keys(TRANSICIONES).sort()).toEqual([...ESTADOS_VIAJE].sort());
   });
 });
@@ -124,23 +136,25 @@ describe('terminales (T3)', () => {
 });
 
 describe('guards semánticos ≡ sets históricos de los services (T4)', () => {
-  it('anulable por el generador: exactamente los 4 estados pre-match (ex CANCELLABLE_STATUSES)', () => {
+  it('anulable por el generador: exactamente los 5 estados pre-match (ex CANCELLABLE_STATUSES)', () => {
     expect(ESTADOS_VIAJE.filter(esAnulablePorGenerador)).toEqual([
       'borrador',
       'esperando_match',
       'emparejando',
       'ofertas_enviadas',
+      'esperando_eleccion',
     ]);
   });
 
   // editar-anular-cargas §4: guards derivados de la tabla.
-  it('pre-match: los mismos 4 estados, y ESTADOS_PRE_MATCH coincide', () => {
+  it('pre-match: los mismos 5 estados, y ESTADOS_PRE_MATCH coincide', () => {
     expect(ESTADOS_VIAJE.filter(esPreMatch)).toEqual([...ESTADOS_PRE_MATCH]);
     expect([...ESTADOS_PRE_MATCH]).toEqual([
       'borrador',
       'esperando_match',
       'emparejando',
       'ofertas_enviadas',
+      'esperando_eleccion',
     ]);
   });
 
@@ -148,7 +162,8 @@ describe('guards semánticos ≡ sets históricos de los services (T4)', () => {
     expect(ESTADOS_VIAJE.filter(esCancelablePostMatch)).toEqual(['asignado']);
   });
 
-  it('editable antes del match: sin emparejando (el matching está en curso)', () => {
+  it('editable antes del match: sin emparejando ni esperando_eleccion', () => {
+    // Con postulaciones vivas la edición no está definida todavía (frente 3).
     expect(ESTADOS_VIAJE.filter(esEditablePreMatch)).toEqual([
       'borrador',
       'esperando_match',
@@ -162,6 +177,7 @@ describe('guards semánticos ≡ sets históricos de los services (T4)', () => {
       'esperando_match',
       'emparejando',
       'ofertas_enviadas',
+      'esperando_eleccion',
       'asignado',
       'en_proceso',
     ]);
@@ -172,7 +188,14 @@ describe('guards semánticos ≡ sets históricos de los services (T4)', () => {
   });
 
   it('aceptable para oferta: SOLO ofertas_enviadas (guard de #436)', () => {
+    // esperando_eleccion también llega a asignado, pero por elección del
+    // generador, no por la aceptación de un transportista.
     expect(ESTADOS_VIAJE.filter(esAceptableOferta)).toEqual(['ofertas_enviadas']);
+  });
+
+  it('ADR-095: se elige solo en esperando_eleccion y se desiste solo de asignado', () => {
+    expect(ESTADOS_VIAJE.filter(esElegiblePorGenerador)).toEqual(['esperando_eleccion']);
+    expect(ESTADOS_VIAJE.filter(esDesistiblePorTransportista)).toEqual(['asignado']);
   });
 
   it('confirmable entrega: asignado + en_proceso (ex STATUS_CONFIRMABLE)', () => {
@@ -202,7 +225,7 @@ describe('guards semánticos ≡ sets históricos de los services (T4)', () => {
 });
 
 describe('esEstadoViaje (T5)', () => {
-  it('acepta los 9 del enum y rechaza el resto', () => {
+  it('acepta los 10 del enum y rechaza el resto', () => {
     for (const e of ESTADOS_VIAJE) {
       expect(esEstadoViaje(e)).toBe(true);
     }
