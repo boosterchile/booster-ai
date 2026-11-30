@@ -4,6 +4,7 @@ import {
   expect,
   hayCredenciales,
   noEsChromiumDeEscritorio,
+  proyectoConSesion,
   test,
 } from './fixtures.js';
 
@@ -23,7 +24,10 @@ test.describe('generador con sesión: inicio', () => {
 
   let page: Page;
 
-  test.beforeAll(async ({ browser }) => {
+  test.beforeAll(async ({ browser }, testInfo) => {
+    if (!proyectoConSesion(testInfo.project.name)) {
+      return;
+    }
     page = await abrirSesion(browser, 'generador');
   });
 
