@@ -33,6 +33,9 @@ import {
  * la reporta el teléfono del conductor (geolocalización simulada).
  */
 const API_URL = process.env.VITE_API_URL ?? 'http://localhost:8080';
+/** PNG válido de 1×1 px, para la foto de la entrega. */
+const PNG_1X1_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 const CAPTURAS_DIR = process.env.CAPTURAS_FASES_DIR;
 const ORIGEN = { latitude: -33.4372, longitude: -70.6506 };
 const DESTINO = { latitude: -33.201, longitude: -70.675 };
@@ -277,6 +280,12 @@ test.describe('el viaje por fases, para los cuatro usuarios', () => {
       await expect(s.conductor.getByTestId('confirmar-entrega')).toBeEnabled({ timeout: 60_000 });
       await s.conductor.getByTestId('confirmar-entrega').click();
       await s.conductor.getByTestId('receptor-entrega').fill('Marta Rojas');
+      // foto-entrega: el conductor adjunta una foto al confirmar.
+      await s.conductor.getByTestId('foto-entrega').setInputFiles({
+        name: 'entrega.png',
+        mimeType: 'image/png',
+        buffer: Buffer.from(PNG_1X1_BASE64, 'base64'),
+      });
       await s.conductor
         .getByTestId('confirmacion-inline')
         .getByRole('button', { name: 'Sí, confirmar' })
@@ -297,7 +306,22 @@ test.describe('el viaje por fases, para los cuatro usuarios', () => {
         });
         await expect(detalle).toContainText('Recibió Marta Rojas.');
         await expect(detalle).not.toContainText('sin evidencia de posición');
+        await expect(detalle, `${usuario}: foto de la entrega`).toContainText('con foto');
       }
+      await expect(s.conductor.getByTestId('foto-no-subida')).toHaveCount(0);
+      // Transportista y generador pueden ver la foto; quien recibe, no.
+      for (const usuario of ['transportista', 'generador'] as const) {
+        const vista = s[usuario].getByTestId('foto-entrega-vista');
+        await vista.getByRole('button', { name: 'Ver foto' }).click();
+        const imagen = vista.getByRole('img');
+        await expect(imagen, `${usuario}: imagen de la entrega`).toBeVisible();
+        expect(
+          await imagen.evaluate((img) => (img as HTMLImageElement).naturalWidth),
+          `${usuario}: la imagen cargó`,
+        ).toBeGreaterThan(0);
+      }
+      await expect(s.publico.getByTestId('foto-entrega-vista')).toHaveCount(0);
+      await expect(s.publico.getByText(/foto/i)).toHaveCount(0);
       await expect(s.publico.getByTestId('bloque-fase-detalle')).toContainText(
         'La entrega se confirmó en el destino.',
       );
@@ -348,6 +372,8 @@ test.describe('el viaje por fases, para los cuatro usuarios', () => {
       expect(await entregaPublica(request, rutaPublica)).toMatchObject({
         con_evidencia_posicion: false,
       });
+      // Sin foto adjunta, nadie la menciona.
+      await expect(s.generador.getByTestId('foto-entrega-vista')).toHaveCount(0);
     } finally {
       await Promise.all(s.contextos.map((c) => c.close()));
     }

@@ -174,6 +174,7 @@ vi.mock('../services/assignment-resultado.js', () => ({
 
 const apiGetSpy = vi.fn();
 const apiPatchSpy = vi.fn();
+const apiPostFormSpy = vi.fn();
 vi.mock('../lib/api-client.js', async () => {
   const actual =
     await vi.importActual<typeof import('../lib/api-client.js')>('../lib/api-client.js');
@@ -183,6 +184,7 @@ vi.mock('../lib/api-client.js', async () => {
       ...actual.api,
       get: (...args: unknown[]) => apiGetSpy(...args),
       patch: (...args: unknown[]) => apiPatchSpy(...args),
+      postForm: (...args: unknown[]) => apiPostFormSpy(...args),
     },
   };
 });
@@ -1560,5 +1562,56 @@ describe('ConductorDashboardRoute — el viaje por fases', () => {
         },
       }),
     );
+  });
+
+  // foto-entrega: la foto es opcional y no detiene la entrega.
+  it('con foto: la sube antes de confirmar la entrega', async () => {
+    apiPostFormSpy.mockResolvedValue({ ok: true });
+    apiGetSpy.mockResolvedValue({ assignments: [enRuta] });
+    render(<ConductorDashboardRoute />);
+    fireEvent.click(await screen.findByTestId('confirmar-entrega'));
+    const archivo = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'entrega.jpg', {
+      type: 'image/jpeg',
+    });
+    fireEvent.change(screen.getByTestId('foto-entrega'), { target: { files: [archivo] } });
+    fireEvent.click(screen.getByRole('button', { name: /Sí, confirmar/i }));
+
+    await waitFor(() => expect(apiPatchSpy).toHaveBeenCalled());
+    expect(apiPostFormSpy).toHaveBeenCalledWith(
+      `/assignments/${enRuta.id}/evidencia-entrega/foto`,
+      expect.any(FormData),
+    );
+    const form = apiPostFormSpy.mock.calls[0]?.[1] as FormData;
+    expect(form.get('file')).toBe(archivo);
+    expect(apiPostFormSpy.mock.invocationCallOrder[0]).toBeLessThan(
+      apiPatchSpy.mock.invocationCallOrder[0] ?? 0,
+    );
+    expect(screen.queryByTestId('foto-no-subida')).not.toBeInTheDocument();
+  });
+
+  it('si la foto no sube, la entrega se confirma igual y la pantalla lo dice', async () => {
+    apiPostFormSpy.mockRejectedValue(new Error('503'));
+    apiGetSpy.mockResolvedValue({ assignments: [enRuta] });
+    render(<ConductorDashboardRoute />);
+    fireEvent.click(await screen.findByTestId('confirmar-entrega'));
+    fireEvent.change(screen.getByTestId('foto-entrega'), {
+      target: { files: [new File(['x'], 'entrega.jpg', { type: 'image/jpeg' })] },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Sí, confirmar/i }));
+
+    await waitFor(() => expect(apiPatchSpy).toHaveBeenCalled());
+    expect(await screen.findByTestId('foto-no-subida')).toHaveTextContent(
+      'no pudimos guardar la foto',
+    );
+  });
+
+  it('sin foto no hay subida', async () => {
+    apiPostFormSpy.mockClear();
+    apiGetSpy.mockResolvedValue({ assignments: [enRuta] });
+    render(<ConductorDashboardRoute />);
+    fireEvent.click(await screen.findByTestId('confirmar-entrega'));
+    fireEvent.click(screen.getByRole('button', { name: /Sí, confirmar/i }));
+    await waitFor(() => expect(apiPatchSpy).toHaveBeenCalled());
+    expect(apiPostFormSpy).not.toHaveBeenCalled();
   });
 });

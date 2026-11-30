@@ -183,8 +183,32 @@ async function request<T>(
   return payload as T;
 }
 
+/**
+ * GET de un archivo binario con la sesión (p. ej. la foto de la entrega, que
+ * el api entrega él mismo en vez de una URL firmada). Un error llega como
+ * `ApiError` con el código del cuerpo JSON, igual que en `request`.
+ */
+async function requestBlob(path: string, init?: RequestInit): Promise<Blob> {
+  const url = `${env.VITE_API_URL}${path.startsWith('/') ? path : `/${path}`}`;
+  const headers = await buildHeaders(init?.headers);
+  const res = await fetch(url, { ...init, method: 'GET', headers });
+  if (!res.ok) {
+    const payload: unknown = await res.json().catch(() => null);
+    const code =
+      typeof payload === 'object' &&
+      payload !== null &&
+      'code' in payload &&
+      typeof payload.code === 'string'
+        ? payload.code
+        : undefined;
+    throw new ApiError(res.status, code, payload);
+  }
+  return await res.blob();
+}
+
 export const api = {
   get: <T>(path: string, init?: RequestInit) => request<T>('GET', path, undefined, init),
+  getBlob: (path: string, init?: RequestInit) => requestBlob(path, init),
   post: <T>(path: string, body?: unknown, init?: RequestInit) =>
     request<T>('POST', path, body, init),
   /**

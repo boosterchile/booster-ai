@@ -17,6 +17,8 @@ export interface EvidenciaEntrega {
   distancia_m: number | null;
   con_evidencia_posicion: boolean;
   receptor_nombre: string | null;
+  /** Hay una foto de la entrega (`.specs/foto-entrega`). Ausente en respuestas anteriores. */
+  tiene_foto?: boolean;
 }
 
 const ZONA = 'America/Santiago';
@@ -76,12 +78,13 @@ export function textoEvidencia(evidencia: EvidenciaEntrega | null | undefined): 
   if (!evidencia) {
     return null;
   }
+  const foto = evidencia.tiene_foto ? ', con foto' : '';
   if (!evidencia.con_evidencia_posicion) {
-    return 'Entrega sin evidencia de posición.';
+    return `Entrega sin evidencia de posición${foto}.`;
   }
   return evidencia.distancia_m === null
-    ? 'Confirmada en el destino.'
-    : `Confirmada a ${evidencia.distancia_m.toLocaleString('es-CL')} m del destino.`;
+    ? `Confirmada en el destino${foto}.`
+    : `Confirmada a ${evidencia.distancia_m.toLocaleString('es-CL')} m del destino${foto}.`;
 }
 
 export interface DatosFase {

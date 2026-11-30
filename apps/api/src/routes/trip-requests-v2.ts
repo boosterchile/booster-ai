@@ -42,6 +42,7 @@ import { ROLES_COMERCIALES, exigirRol } from '../lib/exigir-rol.js';
 import { issuesPublicos, zValidator } from '../lib/validation.js';
 import { getBusinessCounter } from '../observability/business-metrics.js';
 import { setResultAttributes, withBusinessSpan } from '../observability/business-span.js';
+import { leerFotoEntrega } from '../services/almacen-evidencia-entrega.js';
 import { desglosePropuesto, leerComercialViaje } from '../services/cambio-carga-comercial.js';
 import { cambiaComercial } from '../services/cambio-carga-valores.js';
 import { cancelarCarga } from '../services/cancelar-carga.js';
@@ -225,6 +226,8 @@ export function createTripRequestsV2Routes(opts: {
    * warn en el wire fire-and-forget). Útil para dev sin KMS.
    */
   certConfig?: Partial<EmitirCertificadoConfig>;
+  /** Bucket de la foto de entrega (`.specs/foto-entrega`). Ausente: la foto responde 404. */
+  deliveryEvidenceBucket?: string | undefined;
   /**
    * Política de cierre flexible documental (ADR-070, F4-4a). Si se provee y el
    * flag está ON, confirmar-recepcion exige ≥1 documento subido (según fecha
@@ -637,6 +640,7 @@ export function createTripRequestsV2Routes(opts: {
       .orderBy(asc(tripEvents.recordedAt));
 
     // §9: la edición avisa cuántas transportistas están evaluando la carga.
+    // rls-allowlist: conteo de ofertas del viaje ya filtrado arriba por la empresa generadora.
     const [pendientes] =
       trip.status === 'ofertas_enviadas'
         ? await opts.db
@@ -667,6 +671,7 @@ export function createTripRequestsV2Routes(opts: {
         deliveryPositionStatus: assignments.deliveryPositionStatus,
         deliveryDistanceM: assignments.deliveryDistanceM,
         deliveryReceiverName: assignments.deliveryReceiverName,
+        deliveryEvidenceUrl: assignments.deliveryEvidenceUrl,
         cancelled_at: assignments.cancelledAt,
         cancelled_by_actor: assignments.cancelledByActor,
         cancellation_reason: assignments.cancellationReason,
@@ -786,6 +791,7 @@ export function createTripRequestsV2Routes(opts: {
         deliveryPositionStatus: _estadoEntrega,
         deliveryDistanceM: _distanciaEntrega,
         deliveryReceiverName: _receptor,
+        deliveryEvidenceUrl: _foto,
         ...resto
       } = assignmentRow;
       // El teléfono del conductor solo mientras el viaje está activo (§12-P11).
@@ -826,6 +832,43 @@ export function createTripRequestsV2Routes(opts: {
             pesoDeclaradoKg: trip.cargoWeightKg,
           })
         : null,
+    });
+  });
+
+  // ---------------------------------------------------------------------
+  // GET /:id/evidencia-entrega/foto — la foto de la entrega, para la empresa
+  // generadora dueña de la carga (`.specs/foto-entrega`). La imagen pasa por
+  // el api; no se emite URL firmada.
+  // ---------------------------------------------------------------------
+  app.get('/:id/evidencia-entrega/foto', async (c) => {
+    const auth = requireShipperAuth(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const [row] = await opts.db
+      .select({ uri: assignments.deliveryEvidenceUrl })
+      .from(trips)
+      .innerJoin(assignments, eq(assignments.tripId, trips.id))
+      .where(
+        and(
+          eq(trips.id, c.req.param('id')),
+          eq(trips.generadorCargaEmpresaId, auth.activeMembership.empresa.id),
+        ),
+      )
+      .limit(1);
+    if (!row) {
+      return c.json({ error: 'trip_not_found', code: 'trip_not_found' }, 404);
+    }
+    const foto =
+      opts.deliveryEvidenceBucket && row.uri
+        ? await leerFotoEntrega({ bucket: opts.deliveryEvidenceBucket, uri: row.uri })
+        : null;
+    if (!foto) {
+      return c.json({ error: 'foto_not_found', code: 'foto_not_found' }, 404);
+    }
+    return c.body(new Uint8Array(foto.buffer), 200, {
+      'Content-Type': foto.mime,
+      'Cache-Control': 'private, no-store',
     });
   });
 

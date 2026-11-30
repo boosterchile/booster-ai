@@ -36,6 +36,7 @@ import { TrazaCargaCard } from '../components/scoring/TrazaCargaCard.js';
 import { CertificadoDelServicio } from '../components/servicio/CertificadoDelServicio.js';
 import { TransportDocumentsPanel } from '../components/transport-documents/TransportDocumentsPanel.js';
 import { BloqueFase } from '../components/viaje/BloqueFase.js';
+import { FotoEntrega } from '../components/viaje/FotoEntrega.js';
 import { api } from '../lib/api-client.js';
 import { flagsDe } from '../lib/capacidades.js';
 import { esConductorDelViaje } from '../lib/es-conductor-del-viaje.js';
@@ -221,6 +222,13 @@ function AsignacionDetallePage({
               evidencia: assignment.evidencia_entrega ?? null,
             })}
           />
+        </div>
+      )}
+
+      {/* foto-entrega §4: la foto que adjuntó quien condujo. */}
+      {assignment?.evidencia_entrega?.tiene_foto && (
+        <div className="bg-white px-4 pb-3">
+          <FotoEntrega ruta={`/assignments/${assignmentId}/evidencia-entrega/foto`} />
         </div>
       )}
 

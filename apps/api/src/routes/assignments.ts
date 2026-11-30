@@ -47,9 +47,11 @@ import {
   users as usersTable,
   vehicles,
 } from '../db/schema.js';
+import { validarArchivoSubido } from '../lib/archivo-subido.js';
 import { zValidator } from '../lib/validation.js';
 import { getBusinessCounter } from '../observability/business-metrics.js';
 import { setResultAttributes, withBusinessSpan } from '../observability/business-span.js';
+import { guardarFotoEntrega, leerFotoEntrega } from '../services/almacen-evidencia-entrega.js';
 import {
   AssignmentNotFoundError,
   AssignmentNotMutableError,
@@ -75,6 +77,7 @@ import {
 } from '../services/eco-routing-tiempo-real.js';
 import type { EmitirCertificadoConfig } from '../services/emitir-certificado-viaje.js';
 import { estimarHuellaDeRuta } from '../services/estimar-huella-de-ruta.js';
+import { MAX_FOTO_ENTREGA_BYTES, ventanaFotoEntregaAbierta } from '../services/foto-entrega.js';
 import { evaluarGeofenceOrigen } from '../services/geofence-origen.js';
 import { getAssignmentEcoRoute } from '../services/get-assignment-eco-route.js';
 import type { EmailSender } from '../services/notifications/email-sender.js';
@@ -108,6 +111,8 @@ const ENLACE_CLIENTE_SEGUNDOS = 7 * 24 * 3600;
  * idempotente, distinguible para no inflar el conteo de recogidas nuevas).
  */
 const recogidasConfirmadasCounter = getBusinessCounter('recogidas_confirmadas_total');
+/** foto-entrega: subidas de la foto de la entrega, por resultado. */
+const fotosEntregaCounter = getBusinessCounter('fotos_entrega_total');
 /** viaje-por-fases §3.3: consultas de llegada al destino, por estado. */
 const llegadasConsultadasCounter = getBusinessCounter('llegadas_destino_consultadas_total');
 /** editar-anular-cargas §6: respuestas del transportista a un cambio de carga. */
@@ -173,6 +178,11 @@ export function createAssignmentsRoutes(opts: {
   db: Db;
   logger: Logger;
   certConfig?: Partial<EmitirCertificadoConfig>;
+  /**
+   * Bucket de la foto de entrega (`.specs/foto-entrega`): un bucket GCS o
+   * `file:<dir>` en pruebas. Ausente: subir responde 503 y leer, 404.
+   */
+  deliveryEvidenceBucket?: string | undefined;
   /**
    * Correo saliente (`.specs/frente2-cierre` D2): «Enviar al cliente» del
    * certificado de un viaje propio. Ausente: el envío responde 503.
@@ -472,6 +482,7 @@ export function createAssignmentsRoutes(opts: {
         deliveryPositionStatus: assignments.deliveryPositionStatus,
         deliveryDistanceM: assignments.deliveryDistanceM,
         deliveryReceiverName: assignments.deliveryReceiverName,
+        deliveryEvidenceUrl: assignments.deliveryEvidenceUrl,
         cancelledAt: assignments.cancelledAt,
         cancelledByActor: assignments.cancelledByActor,
         cancellationReason: assignments.cancellationReason,
@@ -995,6 +1006,137 @@ export function createAssignmentsRoutes(opts: {
   });
 
   // ---------------------------------------------------------------------
+  // Foto de la entrega (`.specs/foto-entrega`).
+  //
+  // POST /:id/evidencia-entrega/foto — multipart `file` (JPEG o PNG, hasta
+  //   8 MB). Solo el conductor asignado, con el viaje abierto o hasta 30
+  //   minutos después de entregado. Reemplaza la referencia anterior.
+  // GET  /:id/evidencia-entrega/foto — la imagen, para el conductor asignado
+  //   o quien gestiona la transportista. Pasa por el api: sin URL firmadas.
+  // ---------------------------------------------------------------------
+  app.post('/:id/evidencia-entrega/foto', async (c) => {
+    const auth = requireCarrierAuth(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const assignmentId = c.req.param('id');
+    return await withBusinessSpan(
+      {
+        name: 'assignments.foto_entrega_subir',
+        attributes: { 'booster.assignment_id': assignmentId },
+      },
+      async (span) => {
+        const responder = (
+          status: 400 | 403 | 404 | 409 | 413 | 500 | 503,
+          body: { error: string; code: string; [k: string]: unknown },
+        ) => {
+          setResultAttributes(span, { 'booster.foto_entrega.resultado': body.code });
+          fotosEntregaCounter.add(1, { resultado: body.code });
+          return c.json(body, status);
+        };
+        // rls-allowlist: el permiso es por conductor asignado (driverUserId), verificado abajo; no por empresa.
+        const rows = await opts.db
+          .select({
+            driverUserId: conductorDeAsignacion,
+            status: assignments.status,
+            deliveredAt: assignments.deliveredAt,
+          })
+          .from(assignments)
+          .where(eq(assignments.id, assignmentId))
+          .limit(1);
+        const row = rows[0];
+        if (!row) {
+          return responder(404, { error: 'assignment_not_found', code: 'assignment_not_found' });
+        }
+        if (row.driverUserId !== auth.userContext.user.id) {
+          return responder(403, { error: 'not_assigned_driver', code: 'not_assigned_driver' });
+        }
+        if (!ventanaFotoEntregaAbierta(row.status, row.deliveredAt, new Date())) {
+          return responder(409, { error: 'entrega_cerrada', code: 'entrega_cerrada' });
+        }
+        if (!opts.deliveryEvidenceBucket) {
+          opts.logger.error({ assignmentId }, 'DELIVERY_EVIDENCE_BUCKET ausente: foto no guardada');
+          return responder(503, { error: 'storage_unavailable', code: 'storage_unavailable' });
+        }
+        const formData = await c.req.formData().catch(() => null);
+        const file = formData?.get('file');
+        if (!(file instanceof File)) {
+          return responder(400, { error: 'file_missing', code: 'file_missing' });
+        }
+        if (file.size > MAX_FOTO_ENTREGA_BYTES) {
+          return responder(413, {
+            error: 'file_too_large',
+            code: 'file_too_large',
+            max_bytes: MAX_FOTO_ENTREGA_BYTES,
+          });
+        }
+        const validado = await validarArchivoSubido(file);
+        if (!validado.ok) {
+          return responder(validado.status, validado.body);
+        }
+        if (validado.mime === 'application/pdf') {
+          return responder(400, { error: 'mime_not_allowed', code: 'mime_not_allowed' });
+        }
+        let uri: string;
+        try {
+          uri = await guardarFotoEntrega({
+            bucket: opts.deliveryEvidenceBucket,
+            assignmentId,
+            buffer: validado.buffer,
+            mime: validado.mime,
+          });
+        } catch (err) {
+          opts.logger.error({ err, assignmentId }, 'no se pudo guardar la foto de la entrega');
+          return responder(500, { error: 'upload_failed', code: 'upload_failed' });
+        }
+        await opts.db
+          .update(assignments)
+          .set({ deliveryEvidenceUrl: uri })
+          .where(
+            and(
+              eq(assignments.id, assignmentId),
+              eq(assignments.empresaId, auth.activeMembership.empresa.id),
+            ),
+          );
+        setResultAttributes(span, {
+          'booster.foto_entrega.resultado': 'guardada',
+          'booster.foto_entrega.bytes': validado.size,
+        });
+        fotosEntregaCounter.add(1, { resultado: 'guardada' });
+        return c.json({ ok: true });
+      },
+    );
+  });
+
+  app.get('/:id/evidencia-entrega/foto', async (c) => {
+    const auth = requireCarrierAuth(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const row = await cargarResultado(c.req.param('id'));
+    if (!row) {
+      return c.json({ error: 'assignment_not_found', code: 'assignment_not_found' }, 404);
+    }
+    if (!puedeLeerResultado(row, auth)) {
+      return c.json({ error: 'forbidden', code: 'forbidden' }, 403);
+    }
+    const foto =
+      opts.deliveryEvidenceBucket && row.deliveryEvidenceUrl
+        ? await leerFotoEntrega({
+            bucket: opts.deliveryEvidenceBucket,
+            uri: row.deliveryEvidenceUrl,
+          })
+        : null;
+    if (!foto) {
+      return c.json({ error: 'foto_not_found', code: 'foto_not_found' }, 404);
+    }
+    return c.body(new Uint8Array(foto.buffer), 200, {
+      'Content-Type': foto.mime,
+      'Cache-Control': 'private, no-store',
+    });
+  });
+
+  // ---------------------------------------------------------------------
   // POST /:id/driver-position — D2: el conductor reporta posición desde el
   // browser. Path complementario al stream de Teltonika cuando el vehículo
   // no tiene device asociado.
@@ -1043,6 +1185,7 @@ export function createAssignmentsRoutes(opts: {
         deliveryPositionStatus: assignments.deliveryPositionStatus,
         deliveryDistanceM: assignments.deliveryDistanceM,
         deliveryReceiverName: assignments.deliveryReceiverName,
+        deliveryEvidenceUrl: assignments.deliveryEvidenceUrl,
         tripId: trips.id,
         trackingCode: trips.trackingCode,
         cargoWeightKg: trips.cargoWeightKg,

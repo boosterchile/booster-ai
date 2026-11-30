@@ -38,6 +38,7 @@ import { ApiError, api } from '../lib/api-client.js';
 import { flagsDe } from '../lib/capacidades.js';
 import { respuestaDesdeUrl } from '../lib/eco-routing.js';
 import { type EvidenciaEntrega, type FaseViaje, textoFase } from '../lib/fase-viaje.js';
+import { logger } from '../lib/logger.js';
 import { type LatLng, decodePolyline } from '../lib/polyline.js';
 import {
   type PermissionStatus,
@@ -845,6 +846,9 @@ export function AssignmentCard({
   // viaje-por-fases §3.1: quién recibe (opcional), propuesto desde el
   // destinatario que fijó el generador.
   const [receptor, setReceptor] = useState(a.trip.consignee?.name ?? '');
+  // foto-entrega: opcional. Si la subida falla, la entrega se confirma igual.
+  const [foto, setFoto] = useState<File | null>(null);
+  const [fotoNoSubida, setFotoNoSubida] = useState(false);
   const [retiradoEn, setRetiradoEn] = useState<string | null>(a.picked_up_at ?? null);
   const [entregadoEn, setEntregadoEn] = useState<string | null>(null);
   const [evidencia, setEvidencia] = useState<EvidenciaEntrega | null>(null);
@@ -949,6 +953,19 @@ export function AssignmentCard({
         // flush() está acotado (8 s): si no alcanza, se confirma igual.
         await reporter.flush();
       }
+      // La foto va antes de confirmar: con el viaje abierto el api la acepta
+      // sin plazo. Un fallo no detiene la entrega; queda avisado.
+      setFotoNoSubida(false);
+      if (foto) {
+        try {
+          const form = new FormData();
+          form.set('file', foto);
+          await api.postForm(`/assignments/${a.id}/evidencia-entrega/foto`, form);
+        } catch (err) {
+          logger.warn({ err, assignmentId: a.id }, 'no se pudo subir la foto de la entrega');
+          setFotoNoSubida(true);
+        }
+      }
       // La posición del teléfono va como respaldo de la que el servidor ya
       // tiene; con ella decide si la entrega tiene evidencia de posición.
       const ultima = hasTeltonika ? null : reporter.lastPosition;
@@ -1002,6 +1019,14 @@ export function AssignmentCard({
               <output className="block rounded-md border border-success-200 bg-success-50 p-2 text-sm text-success-800">
                 Entrega confirmada. ¡Gracias!
               </output>
+              {fotoNoSubida ? (
+                <output
+                  data-testid="foto-no-subida"
+                  className="block rounded-md border border-amber-200 bg-amber-50 p-2 text-amber-900 text-sm"
+                >
+                  La entrega quedó confirmada, pero no pudimos guardar la foto.
+                </output>
+              ) : null}
               <ResultadoViaje
                 assignmentId={a.id}
                 onResultado={(r) => setEvidencia(r.assignment.evidencia_entrega ?? null)}
@@ -1287,6 +1312,21 @@ export function AssignmentCard({
                     value={receptor}
                     onChange={(event) => setReceptor(event.target.value)}
                     className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-2 py-2 text-base text-neutral-900"
+                  />
+                  <label
+                    className="mt-3 block text-neutral-700 text-sm"
+                    htmlFor={`foto-entrega-${a.id}`}
+                  >
+                    Foto de la entrega (opcional)
+                  </label>
+                  <input
+                    id={`foto-entrega-${a.id}`}
+                    data-testid="foto-entrega"
+                    type="file"
+                    accept="image/jpeg,image/png"
+                    capture="environment"
+                    onChange={(event) => setFoto(event.target.files?.[0] ?? null)}
+                    className="mt-1 block w-full text-neutral-900 text-sm"
                   />
                 </ConfirmacionInline>
               ) : (

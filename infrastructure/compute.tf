@@ -250,6 +250,11 @@ module "service_api" {
     # automáticamente.
     CHAT_ATTACHMENTS_BUCKET = google_storage_bucket.chat_attachments.name
 
+    # .specs/foto-entrega — bucket privado de la foto de la entrega. Sin
+    # esto, POST /assignments/:id/evidencia-entrega/foto responde 503
+    # storage_unavailable y la entrega se confirma igual.
+    DELIVERY_EVIDENCE_BUCKET = google_storage_bucket.delivery_evidence.name
+
     # P3.d — Cloud Scheduler invoca /admin/jobs/* con OIDC firmado por
     # este SA. El middleware createAuthMiddleware valida claims.email
     # contra esto. Sin esta env var los endpoints /admin/jobs/* responden
