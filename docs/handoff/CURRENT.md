@@ -2,7 +2,7 @@
 
 **Última actualización**: 2026-11-30 · America/Santiago (desviación de combustible confiable, entregas 1 a 3d en prod, `33951d07`; ver la sección siguiente).
 **Prod**: `33951d07` (Release on request [46406418757](https://github.com/boosterchile/booster-ai/actions/runs/46406418757) SUCCESS, terminó el 2026-11-30 a las 11:52Z, aprobado por el PO; lleva #1134; api `booster-ai-api-00512-zrz`; la corrida del análisis de las 09:07 de Santiago dio 4 camiones analizados, 0 fallidos y 0 confirmadas). Antes: `9419323d` (#1133, [46299246664](https://github.com/boosterchile/booster-ai/actions/runs/46299246664), 2026-11-29), `701148b3` (#1132), `61fd7d23` (#1131), `ec3ddf02` (#1129 y #1130, 2026-11-27) y `33b0a786` (#1125 y #1126 con la migración 0092, [45815282425](https://github.com/boosterchile/booster-ai/actions/runs/45815282425), 2026-11-26).  
-**`main`**: igual a prod (`33951d07`) salvo documentación. Terraform: lo único nuevo en `infrastructure/` desde `33b0a786` es `analisis-combustible.tf`, que el PO aplicó el 2026-11-29 con `-target` (1 alta, el Scheduler `analisis-combustible`). El último `apply` completo es del 2026-11-26 (4 altas, 2 cambios, 4 bajas, del observatorio por presentación); no se corrió un plan completo después.
+**`main`**: adelante de prod en #1136 (rediseño, frente 3, con la migración 0095; release pedido el 2026-11-30, ver «Rediseño, frente 3»). Terraform: lo único nuevo en `infrastructure/` desde `33b0a786` es `analisis-combustible.tf`, que el PO aplicó el 2026-11-29 con `-target` (1 alta, el Scheduler `analisis-combustible`). El último `apply` completo es del 2026-11-26 (4 altas, 2 cambios, 4 bajas, del observatorio por presentación); no se corrió un plan completo después.
 **Contrato**: `CLAUDE.md`. Frentes: `docs/frentes-vivos.md`.
 
 ## Desviación de combustible confiable: entregas 1 a 3d (nov-2026)
@@ -34,7 +34,7 @@ Spec `.specs/desviacion-combustible-confiable/` (D1–D4 del PO) y `plan.md`. **
 
 ## Rediseño, frente 3: el viaje por fases
 
-**En `main`, release pedido el 2026-11-30** (#1136 y la solicitud `.github/release-requests/2026-11-30-frente3-viaje-por-fases.md`; espera la aprobación del PO en el Environment `production`) (spec `.specs/viaje-por-fases/`, goal del PO del 2026-11-30).
+**En `main` desde el 2026-11-30 (`a262e805`), release pedido** (#1136 y la solicitud `.github/release-requests/2026-11-30-frente3-viaje-por-fases.md`; espera la aprobación del PO en el Environment `production`) (spec `.specs/viaje-por-fases/`, goal del PO del 2026-11-30).
 
 - **Evidencia de posición de la entrega**: al confirmar, el api compara la última posición del camión con el destino (`resolver-evidencia-entrega.ts`, radio `GEOFENCE_ENTREGA_RADIUS_M` = 300 m) y guarda `en_destino`, `lejos`, `sin_posicion` o `sin_destino` en `asignaciones` (migración 0095, expand-only). Solo `en_destino` es evidencia; el certificado declara «Entrega confirmada sin evidencia de posición.» cuando no la hay. La entrega nunca se rechaza por esto.
 - **La entrega se activa al llegar**: `POST /assignments/:id/llegada`; el teléfono manda su última posición en el cuerpo porque el reporte al servidor se espacia entre 10 y 25 s. Queda la salida «Entregar sin estar en el destino».
