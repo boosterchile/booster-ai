@@ -60,6 +60,18 @@ const ETIQUETA_VISTA: Record<VistaFlota, string> = {
   mapa: 'Mapa',
 };
 
+/**
+ * El botón del mapa no lleva «mapa» en su identificador: la regresión visual
+ * oculta todo `data-testid` que lo contenga, y el botón tiene que salir en la
+ * captura.
+ */
+const TESTID_VISTA: Record<VistaFlota, string> = {
+  combustible: 'flota-vista-combustible',
+  documentos: 'flota-vista-documentos',
+  mantenciones: 'flota-vista-mantenciones',
+  mapa: 'flota-vista-en-vivo',
+};
+
 /** Las vistas que tiene cada rol, con la primera como vista de entrada. */
 export function vistasDeFlota(me: MeOnboarded): VistaFlota[] {
   return puedeVerBoosterFleet(me)
@@ -108,7 +120,7 @@ export function PantallaFlota({
                   to={base}
                   search={v === primera ? {} : { vista: v }}
                   aria-current={activa ? 'page' : undefined}
-                  data-testid={`flota-vista-${v}`}
+                  data-testid={TESTID_VISTA[v]}
                   className={
                     activa
                       ? 'inline-flex items-center rounded-md border border-primary-600 bg-primary-50 px-3 py-2 font-medium text-primary-800 text-sm'

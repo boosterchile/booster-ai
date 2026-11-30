@@ -113,7 +113,7 @@ test.describe('Flota en una sola pantalla', () => {
     // Las cifras de la cabecera siguen arriba en todas las vistas.
     await expect(panel(page)).toBeVisible();
 
-    await page.getByTestId('flota-vista-mapa').click();
+    await page.getByTestId('flota-vista-en-vivo').click();
     await page.waitForURL(/\/app\/flota\?vista=mapa$/);
     await expect(page.getByTestId('flota-mapa')).toBeVisible();
     await page.getByTestId('flota-vista-mantenciones').click();
@@ -162,7 +162,7 @@ test.describe('Flota en una sola pantalla', () => {
       'aria-current',
       'page',
     );
-    await page.getByTestId('flota-vista-mapa').click();
+    await page.getByTestId('flota-vista-en-vivo').click();
     await page.waitForURL(/\/app\/booster-fleet\?vista=mapa$/);
     await expect(page.getByTestId('flota-mapa')).toBeVisible();
     await menu(page).getByRole('link', { name: 'Flota' }).click();
