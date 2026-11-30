@@ -26,7 +26,6 @@ import { INICIO_LICENCIA_CONDUCTOR_ACTIVA } from '../components/inicio/flags.js'
 import { IncidentePanel } from '../components/inicio/incidente-panel.js';
 import { InstruccionesRetiroConductor } from '../components/instrucciones-retiro/InstruccionesRetiroConductor.js';
 import { EcoRouteMapPreview } from '../components/offers/EcoRouteMapPreview.js';
-import { AssignmentEcoRouteCard } from '../components/scoring/AssignmentEcoRouteCard.js';
 import { BloqueFase } from '../components/viaje/BloqueFase.js';
 import { DatosLibresViaje } from '../components/viaje/DatosLibresViaje.js';
 import { useAssignmentEcoRoute } from '../hooks/use-assignment-eco-route.js';
@@ -643,6 +642,7 @@ function NavegacionEnPantalla({
   cargandoRuta,
   pausaGps,
   abrirSignal = 0,
+  posicion = null,
 }: {
   etiqueta: string;
   testId: string;
@@ -653,6 +653,8 @@ function NavegacionEnPantalla({
   cargandoRuta: boolean;
   pausaGps: boolean;
   abrirSignal?: number;
+  /** mapa-unico-viaje: posición real del camión; la ruta se dibuja desde ahí. */
+  posicion?: LatLng | null;
 }) {
   const [abierta, setAbierta] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
@@ -696,7 +698,11 @@ function NavegacionEnPantalla({
         >
           <p className="font-medium text-neutral-900 text-sm">{address}</p>
           {polylineEncoded ? (
-            <EcoRouteMapPreview polylineEncoded={polylineEncoded} height={260} />
+            <EcoRouteMapPreview
+              polylineEncoded={polylineEncoded}
+              height={260}
+              posicion={posicion}
+            />
           ) : cargandoRuta ? (
             <p className="text-neutral-700 text-sm" data-testid="ruta-en-app-cargando">
               Cargando la ruta…
@@ -905,6 +911,14 @@ export function AssignmentCard({
     typeof window === 'undefined' ? null : respuestaDesdeUrl(window.location.search),
   );
   const polylineEncoded = ecoRoute.data?.polyline_encoded ?? null;
+  // mapa-unico-viaje §3: el único mapa parte de la última posición del
+  // teléfono. Con Teltonika el teléfono no la conoce y parte del origen.
+  const ultimaLat = hasTeltonika ? null : (reporter.lastPosition?.latitude ?? null);
+  const ultimaLng = hasTeltonika ? null : (reporter.lastPosition?.longitude ?? null);
+  const posicionCamion = useMemo<LatLng | null>(
+    () => (ultimaLat !== null && ultimaLng !== null ? { lat: ultimaLat, lng: ultimaLng } : null),
+    [ultimaLat, ultimaLng],
+  );
   const extremos = useMemo<{ origen: LatLng; destino: LatLng } | null>(() => {
     if (!polylineEncoded) {
       return null;
@@ -1095,13 +1109,6 @@ export function AssignmentCard({
         )}
       </dl>
 
-      {/* Ruta eco sugerida (Slot 3, paso 4): colapsada, el mapa carga al abrir. */}
-      {fase !== 'entregada' && (
-        <div className="mt-4 overflow-hidden rounded-md border border-success-200">
-          <AssignmentEcoRouteCard assignmentId={a.id} />
-        </div>
-      )}
-
       {/* Posición: nunca un botón para iniciar. */}
       <div className="mt-4 border-neutral-200 border-t pt-4">
         <div className="flex items-center gap-2 text-neutral-700 text-xs uppercase tracking-wide">
@@ -1248,6 +1255,7 @@ export function AssignmentCard({
               cargandoRuta={ecoRoute.isPending === true && polylineEncoded == null}
               pausaGps={!hasTeltonika}
               abrirSignal={senalRuta}
+              posicion={posicionCamion}
             />
             {recogida.error && (
               <div
@@ -1393,6 +1401,7 @@ export function AssignmentCard({
               cargandoRuta={ecoRoute.isPending === true && polylineEncoded == null}
               pausaGps={!hasTeltonika}
               abrirSignal={senalRuta}
+              posicion={posicionCamion}
             />
           </>
         )}

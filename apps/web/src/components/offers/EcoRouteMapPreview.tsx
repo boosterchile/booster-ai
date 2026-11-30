@@ -9,7 +9,7 @@ import {
 import { Map as MapIcon } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
 import { env } from '../../lib/env.js';
-import { type LatLng, boundsOf, decodePolyline } from '../../lib/polyline.js';
+import { type LatLng, boundsOf, decodePolyline, rutaDesdePosicion } from '../../lib/polyline.js';
 
 /**
  * Eco-route map preview (Phase 1 PR-H4).
@@ -44,10 +44,29 @@ export interface EcoRouteMapPreviewProps {
   polylineEncoded: string;
   /** Alto del mapa en px. Default 200. */
   height?: number;
+  /**
+   * Posición real del camión (`.specs/mapa-unico-viaje`). Con ella la ruta se
+   * dibuja desde el camión, con su marcador en vez del de origen.
+   */
+  posicion?: LatLng | null;
 }
 
-export function EcoRouteMapPreview({ polylineEncoded, height = 200 }: EcoRouteMapPreviewProps) {
-  const points = useMemo<LatLng[]>(() => decodePolyline(polylineEncoded), [polylineEncoded]);
+export function EcoRouteMapPreview({
+  polylineEncoded,
+  height = 200,
+  posicion = null,
+}: EcoRouteMapPreviewProps) {
+  const lat = posicion?.lat ?? null;
+  const lng = posicion?.lng ?? null;
+  const points = useMemo<LatLng[]>(
+    () =>
+      rutaDesdePosicion(
+        decodePolyline(polylineEncoded),
+        lat !== null && lng !== null ? { lat, lng } : null,
+      ),
+    [polylineEncoded, lat, lng],
+  );
+  const desdeCamion = posicion !== null && points.length > 0;
 
   if (!env.VITE_GOOGLE_MAPS_API_KEY) {
     return (
@@ -85,6 +104,7 @@ export function EcoRouteMapPreview({ polylineEncoded, height = 200 }: EcoRouteMa
     <div
       className="overflow-hidden rounded-md border border-success-700/20"
       data-testid="eco-route-map"
+      data-desde={desdeCamion ? 'camion' : 'origen'}
     >
       <APIProvider apiKey={env.VITE_GOOGLE_MAPS_API_KEY}>
         <GoogleMap
@@ -96,11 +116,19 @@ export function EcoRouteMapPreview({ polylineEncoded, height = 200 }: EcoRouteMa
           mapId="booster-eco-route-preview"
         >
           <RoutePolyline points={points} />
-          <AdvancedMarker position={start} title="Origen">
-            <Pin background="#1FA058" borderColor="#0D6E3F" glyphColor="#FFFFFF">
-              <span className="font-bold text-white">O</span>
-            </Pin>
-          </AdvancedMarker>
+          {desdeCamion ? (
+            <AdvancedMarker position={start} title="Camión">
+              <Pin background="#0F172A" borderColor="#020617" glyphColor="#FFFFFF">
+                <span className="font-bold text-white">C</span>
+              </Pin>
+            </AdvancedMarker>
+          ) : (
+            <AdvancedMarker position={start} title="Origen">
+              <Pin background="#1FA058" borderColor="#0D6E3F" glyphColor="#FFFFFF">
+                <span className="font-bold text-white">O</span>
+              </Pin>
+            </AdvancedMarker>
+          )}
           <AdvancedMarker position={end} title="Destino">
             <Pin background="#D63031" borderColor="#9A1A1F" glyphColor="#FFFFFF">
               <span className="font-bold text-white">D</span>

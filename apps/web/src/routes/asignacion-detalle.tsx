@@ -80,6 +80,8 @@ interface AssignmentDetail {
     picked_up_at?: string | null;
     delivered_at?: string | null;
     evidencia_entrega?: EvidenciaEntrega | null;
+    /** Última posición del vehículo; la ruta sugerida se dibuja desde ahí. */
+    ubicacion_actual?: { latitude: number | null; longitude: number | null } | null;
     cancelled_at?: string | null;
     cancelled_by_actor?: string | null;
     cancellation_reason?: string | null;
@@ -166,6 +168,11 @@ function AsignacionDetallePage({
   // (todavía no se calculó), el modal explica que falta ese paso.
   const isDelivered = trip?.status === 'entregado';
   const fase = trip ? faseDeViaje(trip.status) : null;
+  const ubicacion = assignment?.ubicacion_actual;
+  const posicionCamion =
+    ubicacion?.latitude != null && ubicacion.longitude != null
+      ? { lat: ubicacion.latitude, lng: ubicacion.longitude }
+      : null;
   const otroLado = trip?.shipper_legal_name ?? 'generador de carga';
   // Paso de asignación: el viaje sigue `asignado` y todavía no hay conductor.
   // Ahí el transportista solo elige camión y conductor. La ejecución del
@@ -298,13 +305,21 @@ function AsignacionDetallePage({
           disponible durante el viaje para navegación consciente de
           huella. Visible para cualquier trip activo o entregado (la
           ruta sigue siendo informativa post-entrega para revisar). */}
-          {!isClosed && <AssignmentEcoRouteCard assignmentId={assignmentId} />}
+          {/* mapa-unico-viaje §3: un solo mapa. Con el viaje asignado, la ruta
+          sugerida (desde el camión si se conoce su posición); con la carga
+          retirada o entregada, solo el recorrido real, que ya dibuja la
+          ruta esperada. */}
+          {trip?.status === 'asignado' && (
+            <AssignmentEcoRouteCard assignmentId={assignmentId} posicion={posicionCamion} />
+          )}
 
           {/* Capa 2 — recorrido REAL de la carga (traza + ruta esperada + resumen).
           Collapsed por default (mapa pesado); expand-on-tap fetches la traza.
           Útil durante el viaje y post-entrega para revisar el recorrido real.
           Solo con vehículo asignado (si no, no hay telemetría posible). */}
-          {tripQ.data?.assignment && <TrazaCargaCard assignmentId={assignmentId} />}
+          {tripQ.data?.assignment && trip?.status !== 'asignado' && (
+            <TrazaCargaCard assignmentId={assignmentId} />
+          )}
 
           {/* Confirmación de entrega (voz + botón). Solo quien conduce
           este viaje. Doble confirmación dentro del componente. */}
