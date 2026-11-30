@@ -1,3 +1,4 @@
+import { MapPinned } from 'lucide-react';
 import type { MeResponse } from '../../hooks/use-me.js';
 import { flagsDe } from '../../lib/capacidades.js';
 import type { FuenteReintento } from '../inicio-transportista/modelo.js';
@@ -41,6 +42,17 @@ export function InicioMixta({ me, soloLectura }: { me: MeOnboarded; soloLectura:
   const accesosTransporte = secciones.flatMap((seccion) =>
     seccion.heading === 'Transporte' ? seccion.items : [],
   );
+  // Zonas salió del menú (vive en Empresa, `.specs/frente5-fusion-pantallas`
+  // §4), pero el Inicio conserva su acceso directo, en el lugar de antes.
+  const flags = flagsDe(me);
+  if (flags.administrar && flags.ofertasCarga) {
+    const antesDe = accesosTransporte.findIndex((item) => item.to === '/app/admin/dispositivos');
+    accesosTransporte.splice(antesDe === -1 ? accesosTransporte.length : antesDe, 0, {
+      label: 'Zonas de matching',
+      to: '/app/zonas',
+      icon: MapPinned,
+    });
+  }
   const accesosGenerador = secciones.flatMap((seccion) =>
     seccion.heading === 'Generador' ? seccion.items : [],
   );
