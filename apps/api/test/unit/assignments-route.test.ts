@@ -390,6 +390,48 @@ describe('GET /assignments/:id', () => {
     });
   });
 
+  // ADR-094, frente 3 (criterio 5): el transportista no recibe el precio del viaje.
+  it('carga con tasa congelada: el detalle lleva lo que recibe el transportista, no el precio del viaje', async () => {
+    const db = makeDb({
+      selects: [
+        [
+          {
+            ...ASSIGNMENT_DETAIL_ROW,
+            vehicleId: null,
+            proposedPriceClp: 100_000,
+            comisionPctAplicada: '5.00',
+            agreedPriceClp: 95_000,
+          },
+        ],
+      ],
+    });
+    const app = await buildApp({ db });
+    const res = await app.request(`/assignments/${ASSIGNMENT_ID}`, {
+      headers: { 'x-test-userctx': VALID_CTX },
+    });
+    expect(res.status).toBe(200);
+    const texto = await res.text();
+    const body = JSON.parse(texto) as {
+      trip_request: { proposed_price_clp: number };
+      assignment: { agreed_price_clp: number };
+    };
+    expect(body.trip_request.proposed_price_clp).toBe(95_000);
+    expect(body.assignment.agreed_price_clp).toBe(95_000);
+    expect(texto).not.toContain('100000');
+  });
+
+  it('carga sin tasa congelada: el precio publicado pasa sin cambio', async () => {
+    const db = makeDb({
+      selects: [[{ ...ASSIGNMENT_DETAIL_ROW, vehicleId: null, comisionPctAplicada: null }]],
+    });
+    const app = await buildApp({ db });
+    const res = await app.request(`/assignments/${ASSIGNMENT_ID}`, {
+      headers: { 'x-test-userctx': VALID_CTX },
+    });
+    const body = (await res.json()) as { trip_request: { proposed_price_clp: number } };
+    expect(body.trip_request.proposed_price_clp).toBe(250_000);
+  });
+
   it('happy path: retorna trip_request + assignment + ubicacion_actual null si no hay vehículo', async () => {
     const db = makeDb({
       selects: [[{ ...ASSIGNMENT_DETAIL_ROW, vehicleId: null }]],

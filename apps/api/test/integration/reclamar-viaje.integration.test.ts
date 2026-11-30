@@ -276,4 +276,29 @@ describe('integration: reclamar viaje sin oferta', () => {
     expect(r.assignment.agreedPriceClp).toBe(220_000);
     expect(r.assignment.agreedPriceClp).toBeGreaterThan(0);
   });
+
+  // ADR-094, frente 3: el reclamo acuerda lo que recibe el transportista.
+  test('carga con tasa congelada: el precio acordado es el del viaje menos la comisión', async () => {
+    const e = await escenarioReclamable();
+    await handle.db.delete(schema.offers).where(eq(schema.offers.tripId, e.viaje.id));
+    await handle.db
+      .update(schema.trips)
+      .set({ comisionPctAplicada: '5.00' })
+      .where(eq(schema.trips.id, e.viaje.id));
+
+    const r = await reclamarViaje({
+      db: handle.db,
+      logger,
+      tripId: e.viaje.id,
+      empresaId: e.transportista.id,
+      userId: e.usuario.id,
+    });
+    // 220.000 − 5 % = 209.000.
+    expect(r.assignment.agreedPriceClp).toBe(209_000);
+    const [oferta] = await handle.db
+      .select({ precio: schema.offers.proposedPriceClp })
+      .from(schema.offers)
+      .where(eq(schema.offers.id, r.assignment.offerId));
+    expect(oferta?.precio).toBe(209_000);
+  });
 });

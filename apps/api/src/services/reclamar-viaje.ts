@@ -7,6 +7,7 @@ import { setResultAttributes, withBusinessSpan } from '../observability/business
 import type { NotifyTrackingLinkEmailDeps } from './notify-tracking-link-email.js';
 import type { NotifyTrackingLinkDeps } from './notify-tracking-link.js';
 import { type AcceptOfferResult, TripNotAcceptableError, acceptOffer } from './offer-actions.js';
+import { precioOfertaTransportista } from './precio-oferta.js';
 
 /** El viaje no admite reclamo (estado, ya asignado, etc.). */
 export class ViajeNoReclamableError extends Error {
@@ -113,6 +114,7 @@ async function reclamarViajeInner(opts: ReclamarViajeOptions): Promise<ReclamarV
       status: trips.status,
       originRegionCode: trips.originRegionCode,
       proposedPriceClp: trips.proposedPriceClp,
+      comisionPctAplicada: trips.comisionPctAplicada,
     })
     .from(trips)
     .where(eq(trips.id, tripId))
@@ -127,7 +129,13 @@ async function reclamarViajeInner(opts: ReclamarViajeOptions): Promise<ReclamarV
   if (!trip.originRegionCode) {
     throw new ViajeNoReclamableError(tripId, 'sin_region_origen');
   }
-  const precioCanonico = trip.proposedPriceClp;
+  // ADR-094, frente 3: el precio canónico del reclamo es lo que recibe el
+  // transportista (precio del viaje menos la comisión congelada). Sin tasa
+  // congelada, el precio publicado.
+  const precioCanonico = precioOfertaTransportista({
+    precioPublicadoClp: trip.proposedPriceClp,
+    comisionPctAplicada: trip.comisionPctAplicada,
+  });
   if (precioCanonico == null || precioCanonico <= 0) {
     throw new PrecioReclamoInvalidoError(tripId, precioCanonico);
   }

@@ -85,6 +85,7 @@ import { listarMensajesCortos, marcarMensajesLeidos } from '../services/mensajes
 import type { EmailSender } from '../services/notifications/email-sender.js';
 import { notifyCambioCarga } from '../services/notify-cambio-carga.js';
 import { obtenerTrazaCarga } from '../services/obtener-traza-carga.js';
+import { precioOfertaTransportista } from '../services/precio-oferta.js';
 import { INCIDENT_TYPES, reportarIncidente } from '../services/reportar-incidente.js';
 import {
   evidenciaEntregaPublica,
@@ -512,6 +513,7 @@ export function createAssignmentsRoutes(opts: {
         pickupWindowStart: trips.pickupWindowStart,
         pickupWindowEnd: trips.pickupWindowEnd,
         proposedPriceClp: trips.proposedPriceClp,
+        comisionPctAplicada: trips.comisionPctAplicada,
         // editar-anular-cargas §12-P4: datos libres que ve la transportista.
         consigneeName: trips.consigneeName,
         consigneeWhatsappE164: trips.consigneeWhatsappE164,
@@ -612,7 +614,13 @@ export function createAssignmentsRoutes(opts: {
         cargo_volume_m3: row.cargoVolumeM3,
         pickup_window_start: row.pickupWindowStart?.toISOString() ?? null,
         pickup_window_end: row.pickupWindowEnd?.toISOString() ?? null,
-        proposed_price_clp: row.proposedPriceClp,
+        // ADR-094, frente 3: en una carga con tasa congelada el precio
+        // publicado es el del viaje, que el transportista no ve. Va lo que
+        // él recibe; sin tasa congelada, el precio publicado.
+        proposed_price_clp: precioOfertaTransportista({
+          precioPublicadoClp: row.proposedPriceClp,
+          comisionPctAplicada: row.comisionPctAplicada,
+        }),
         shipper_legal_name: row.shipperLegalName,
         consignee: { name: row.consigneeName, phone_e164: row.consigneeWhatsappE164 },
         notes: row.notes,
