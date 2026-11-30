@@ -16,6 +16,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
 import { ChatPanel } from '../components/chat/ChatPanel.js';
 import { DocumentosViajeConductor } from '../components/conductor/DocumentosViajeConductor.js';
+import { MensajesCortosConductor } from '../components/conductor/MensajesCortosConductor.js';
 import { ResultadoViaje } from '../components/conductor/ResultadoViaje.js';
 import { WakeWordBanner } from '../components/conductor/WakeWordBanner.js';
 import { SugerenciaRutaCard } from '../components/eco-routing/SugerenciaRutaCard.js';
@@ -816,6 +817,7 @@ export function AssignmentCard({
   sugerenciasRuta = true,
   instruccionesRetiro = true,
   comprobarLlegada = true,
+  mensajesCortos = true,
   destacado = false,
   versionCarga,
 }: {
@@ -827,6 +829,8 @@ export function AssignmentCard({
   sugerenciasRuta?: boolean;
   /** viaje-por-fases §3.3: false en la preview pública; sin sesión no hay llegada que consultar. */
   comprobarLlegada?: boolean;
+  /** mensajes-cortos-conductor: false en la preview pública, que no tiene sesión. */
+  mensajesCortos?: boolean;
   /** instrucciones-retiro: false en la preview pública, que no tiene sesión ni viaje real. */
   instruccionesRetiro?: boolean;
   destacado?: boolean;
@@ -1023,6 +1027,12 @@ export function AssignmentCard({
             </div>
           ) : null}
         </HeroViaje>
+      ) : null}
+      {/* mensajes-cortos-conductor §5: lo que avisan quien envía y quien recibe. */}
+      {mensajesCortos && fase !== 'entregada' ? (
+        <div className="mb-4 empty:hidden">
+          <MensajesCortosConductor assignmentId={a.id} />
+        </div>
       ) : null}
       <div className="flex items-center justify-between gap-3">
         <div className="font-mono text-neutral-600 text-sm">{a.trip.tracking_code}</div>

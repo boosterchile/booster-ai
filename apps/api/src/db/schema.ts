@@ -3634,6 +3634,37 @@ export const invitacionesCorreoCuenta = pgTable(
 export type InvitacionCorreoCuentaRow = typeof invitacionesCorreoCuenta.$inferSelect;
 
 /**
+ * Mensajes cortos hacia quien conduce (`.specs/mensajes-cortos-conductor`,
+ * migración 0096). Guarda el código del catálogo de shared-schemas, nunca
+ * texto libre. `enviadoPor` es null para quien recibe (enlace público).
+ */
+export const mensajesCortosViaje = pgTable(
+  'mensajes_cortos_viaje',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    asignacionId: uuid('asignacion_id')
+      .notNull()
+      .references(() => assignments.id, { onDelete: 'restrict' }),
+    remitente: varchar('remitente', { length: 20 }).notNull(),
+    codigo: varchar('codigo', { length: 40 }).notNull(),
+    hora: varchar('hora', { length: 5 }),
+    enviadoPor: uuid('enviado_por').references(() => users.id, { onDelete: 'restrict' }),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+    leidoEn: timestamp('leido_en', { withTimezone: true }),
+  },
+  (table) => ({
+    asignacionFechaIdx: index('idx_mensajes_cortos_asignacion_fecha').on(
+      table.asignacionId,
+      table.creadoEn.desc(),
+    ),
+    remitenteCheck: check(
+      'chk_mensajes_cortos_remitente',
+      sql`${table.remitente} IN ('generador', 'destinatario')`,
+    ),
+  }),
+);
+
+/**
  * «Pedir a Booster» (migración 0091, `.specs/frente2-cierre` §3.4): una
  * empresa pide al personal de Booster una configuración que ya no edita ella
  * (hoy, la fuente CAN de combustible del vehículo). Una abierta por vehículo y

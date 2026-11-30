@@ -21,9 +21,17 @@
  */
 
 import type { Logger } from '@booster-ai/logger';
+import { enviarMensajeCortoBodySchema } from '@booster-ai/shared-schemas';
 import { Hono } from 'hono';
 import type { Db } from '../db/client.js';
-import { getPublicTracking } from '../services/get-public-tracking.js';
+import { zValidator } from '../lib/validation.js';
+import { getBusinessCounter } from '../observability/business-metrics.js';
+import { setResultAttributes, withBusinessSpan } from '../observability/business-span.js';
+import { getPublicTracking, resolverAsignacionPorToken } from '../services/get-public-tracking.js';
+import { enviarMensajeCorto } from '../services/mensajes-cortos.js';
+
+/** mensajes-cortos-conductor: mensajes enviados, por remitente y resultado. */
+const mensajesCortosCounter = getBusinessCounter('mensajes_cortos_total');
 
 export function createPublicTrackingRoutes(opts: {
   db: Db;
@@ -67,6 +75,56 @@ export function createPublicTrackingRoutes(opts: {
     c.header('Cache-Control', 'private, no-store');
 
     return c.json(result);
+  });
+
+  // ---------------------------------------------------------------------
+  // POST /:token/mensajes — quien recibe le avisa algo a quien conduce
+  // (`.specs/mensajes-cortos-conductor`). Solo un código del catálogo
+  // cerrado; sin texto libre. No devuelve nada del conductor: ni respuesta
+  // ni si el mensaje fue leído. Token inválido o vencido: 404 neutro.
+  // ---------------------------------------------------------------------
+  app.post('/:token/mensajes', zValidator('json', enviarMensajeCortoBodySchema), async (c) => {
+    c.header('X-Robots-Tag', 'noindex, nofollow');
+    c.header('Referrer-Policy', 'no-referrer');
+    c.header('Cache-Control', 'private, no-store');
+    const body = c.req.valid('json');
+    return await withBusinessSpan(
+      {
+        name: 'public_tracking.mensaje_corto',
+        attributes: { 'booster.mensaje_corto.codigo': body.codigo },
+      },
+      async (span) => {
+        const asignacion = await resolverAsignacionPorToken({
+          db: opts.db,
+          token: c.req.param('token'),
+        });
+        if (!asignacion) {
+          setResultAttributes(span, { 'booster.mensaje_corto.resultado': 'not_found' });
+          return c.json({ error: 'not_found' }, 404);
+        }
+        const resultado = await enviarMensajeCorto({
+          db: opts.db,
+          assignmentId: asignacion.assignmentId,
+          remitente: 'destinatario',
+          codigo: body.codigo,
+          hora: body.hora ?? null,
+          userId: null,
+        });
+        const code = resultado.ok ? 'enviado' : resultado.code;
+        setResultAttributes(span, { 'booster.mensaje_corto.resultado': code });
+        mensajesCortosCounter.add(1, { remitente: 'destinatario', resultado: code });
+        if (!resultado.ok) {
+          if (resultado.code === 'assignment_not_found') {
+            return c.json({ error: 'not_found' }, 404);
+          }
+          return c.json(
+            { error: resultado.code, code: resultado.code },
+            resultado.code === 'viaje_cerrado' ? 409 : 429,
+          );
+        }
+        return c.json({ ok: true }, 201);
+      },
+    );
   });
 
   return app;

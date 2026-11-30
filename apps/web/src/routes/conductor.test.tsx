@@ -130,6 +130,13 @@ vi.mock('../hooks/use-llegada-destino.js', async (importOriginal) => ({
   useLlegadaDestino: () => llegadaState,
 }));
 
+// Los mensajes cortos consultan al api con react-query; su test es propio.
+vi.mock('../components/conductor/MensajesCortosConductor.js', () => ({
+  MensajesCortosConductor: ({ assignmentId }: { assignmentId: string }) => (
+    <div data-testid="mensajes-cortos-stub" data-assignment={assignmentId} />
+  ),
+}));
+
 vi.mock('../hooks/use-assignment-eco-route.js', () => ({
   useAssignmentEcoRoute: () => ecoRouteState,
 }));
