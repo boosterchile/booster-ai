@@ -214,6 +214,22 @@ export const apiEnvSchema = commonEnvSchema
      *     tras el commit.
      * Ambos OFF por default. Cualquiera ON exige la URL (invariante abajo).
      */
+    /**
+     * ADR-095 — formas de asignar que el generador puede elegir al publicar,
+     * además de la automática, separadas por coma (`elijo_yo`). Vacío por
+     * defecto: el PO enciende cada forma (decisión 1 de
+     * `.specs/asignacion-el-generador-elige` §9).
+     */
+    ASIGNACION_FORMAS_ACTIVAS: z
+      .string()
+      .default('')
+      .transform((s) =>
+        s
+          .split(',')
+          .map((x) => x.trim())
+          .filter(Boolean),
+      )
+      .pipe(z.array(z.enum(['elijo_yo', 'pido_ofertas', 'directa']))),
     MATCHING_ENGINE_URL: z.string().url().optional(),
     MATCHING_VIA_MICROSERVICE: booleanFlag(false),
     MATCHING_SHADOW: booleanFlag(false),

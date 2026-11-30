@@ -51,7 +51,9 @@ import { procesarMensajesNoLeidos } from '../services/chat-whatsapp-fallback.js'
 import { cobrarMembershipsMensual } from '../services/cobrar-memberships-mensual.js';
 import { cobrarSuscripcionesUf } from '../services/cobrar-suscripciones-uf.js';
 import { leerConfiguracionPublicada } from '../services/configuracion-comercial.js';
+import { cerrarPlazosDeEleccion } from '../services/eleccion-transportista.js';
 import { conciliarMandatoCobro } from '../services/mandato-cobro/eventos-pago.js';
+import { runMatching } from '../services/matching.js';
 import {
   type MembershipPaymentGateway,
   noopMembershipPaymentGateway,
@@ -361,15 +363,40 @@ export function createAdminJobsRoutes(opts: {
   app.post('/cerrar-plazos-asignacion', async (c) => {
     return withBusinessSpan({ name: 'asignacion.cerrar_plazos' }, async (span) => {
       const r = await cerrarCargasSinTransportista({ db: opts.db, logger: opts.logger });
+      // «Elijo yo»: plazo para elegir vencido (ADR-095, decisión 2).
+      const plazos = await cerrarPlazosDeEleccion({ db: opts.db, logger: opts.logger });
+      // Las programadas que nadie eligió vuelven a ofertarse. Un matching que
+      // falla deja la carga en `esperando_match` y no corta a las demás.
+      let reofertadas = 0;
+      for (const tripId of plazos.reabiertas) {
+        try {
+          await runMatching({ db: opts.db, logger: opts.logger, tripId });
+          reofertadas += 1;
+        } catch (err) {
+          opts.logger.error({ err, tripId }, 'matching tras plazo de elección vencido falló');
+        }
+      }
       setResultAttributes(span, {
-        'booster.cargas.expiradas': r.expiradas.length,
+        'booster.cargas.expiradas': r.expiradas.length + plazos.expiradas.length,
         'booster.ofertas.expiradas': r.ofertasExpiradas,
+        'booster.plazos.asignadas': plazos.asignadas.length,
+        'booster.plazos.reabiertas': plazos.reabiertas.length,
       });
       cargasExpiradasCounter.add(r.expiradas.length, { motivo: 'ventana_de_retiro_vencida' });
+      cargasExpiradasCounter.add(plazos.expiradas.length, { motivo: 'plazo_sin_postulantes' });
+      getBusinessCounter('asignacion_elecciones_total').add(plazos.asignadas.length, {
+        forma: 'elijo_yo',
+        origen: 'plazo_vencido',
+        resultado: 'asignada',
+      });
       return c.json({
         ok: true,
         cargas_expiradas: r.expiradas.length,
         ofertas_expiradas: r.ofertasExpiradas,
+        plazos_asignadas: plazos.asignadas.length,
+        plazos_reabiertas: plazos.reabiertas.length,
+        plazos_reofertadas: reofertadas,
+        plazos_expiradas: plazos.expiradas.length,
       });
     });
   });

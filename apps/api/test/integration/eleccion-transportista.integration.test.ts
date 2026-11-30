@@ -8,6 +8,7 @@ import {
   listarPostulantes,
   retirarPostulacion,
 } from '../../src/services/eleccion-transportista.js';
+import { runMatching } from '../../src/services/matching.js';
 import { acceptOffer } from '../../src/services/offer-actions.js';
 import { rutAleatorio } from '../helpers/rut-aleatorio.js';
 import { type TestDbHandle, createTestDb } from '../helpers/test-db.js';
@@ -442,6 +443,110 @@ describe('integration: «Elijo yo», el generador elige entre quienes postularon
       expect(tocadas).not.toContain(automatica.viaje.id);
       expect(await estadoViaje(vigente.viaje.id)).toBe('esperando_eleccion');
       expect(await estadoViaje(automatica.viaje.id)).toBe('ofertas_enviadas');
+    });
+  });
+
+  describe('a quién invita el matching', () => {
+    /** Región propia: las zonas de otras suites no aportan candidatas. */
+    async function regionLibre(): Promise<string> {
+      for (let intento = 0; intento < 64; intento++) {
+        const region = randomUUID().replace(/-/g, '').slice(0, 4).toUpperCase();
+        const ocupada = await handle.db
+          .select({ id: schema.zones.id })
+          .from(schema.zones)
+          .where(eq(schema.zones.regionCode, region))
+          .limit(1);
+        if (ocupada.length === 0) {
+          return region;
+        }
+      }
+      throw new Error('fixture: no hay regionCode libre');
+    }
+
+    /** `n` transportistas con zona en una región propia y un camión que sirve. */
+    async function regionCon(n: number): Promise<string> {
+      const region = await regionLibre();
+      for (let i = 0; i < n; i++) {
+        const t = await empresa(`invitable-${i}`, false);
+        await handle.db
+          .insert(schema.zones)
+          .values({ empresaId: t.id, regionCode: region, zoneType: 'recogida' });
+        await handle.db.insert(schema.vehicles).values({
+          empresaId: t.id,
+          plate: randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase(),
+          vehicleType: 'camion_mediano',
+          unitType: 'camion_rigido',
+          capacityKg: 10_000,
+        });
+      }
+      return region;
+    }
+
+    async function publicada(region: string, extra: Partial<typeof schema.trips.$inferInsert>) {
+      const ahora = Date.now();
+      return uno(
+        await handle.db
+          .insert(schema.trips)
+          .values({
+            trackingCode: randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase(),
+            generadorCargaEmpresaId: generadora.id,
+            createdByUserId: dueno.id,
+            originAddressRaw: 'A',
+            originRegionCode: region,
+            destinationAddressRaw: 'B',
+            cargoType: 'carga_seca',
+            cargoWeightKg: 1000,
+            pickupDateRaw: '2026-12-10',
+            pickupWindowStart: new Date(ahora + 72 * HORA),
+            pickupWindowEnd: new Date(ahora + 76 * HORA),
+            proposedPriceClp: 100_000,
+            status: 'esperando_match',
+            ...extra,
+          })
+          .returning(),
+      );
+    }
+    const ofertasDe = async (tripId: string) =>
+      await handle.db.select().from(schema.offers).where(eq(schema.offers.tripId, tripId));
+
+    test('automática: 5 invitaciones de 60 minutos, como siempre', async () => {
+      const region = await regionCon(7);
+      const viaje = await publicada(region, {});
+      const antes = Date.now();
+      await runMatching({ db: handle.db, logger, tripId: viaje.id, elegibilidad: 'vigente' });
+      const ofertas = await ofertasDe(viaje.id);
+      expect(ofertas).toHaveLength(5);
+      for (const o of ofertas) {
+        const minutos = (o.expiresAt.getTime() - antes) / 60_000;
+        expect(minutos).toBeGreaterThan(59);
+        expect(minutos).toBeLessThan(61);
+      }
+    });
+
+    test('«Elijo yo»: se invita a los que pidió el generador y la invitación dura el plazo', async () => {
+      const region = await regionCon(7);
+      const plazo = new Date(Date.now() + 20 * HORA);
+      const viaje = await publicada(region, {
+        formaAsignacion: 'elijo_yo',
+        plazoEleccionHasta: plazo,
+        invitadosMax: 2,
+      });
+      await runMatching({ db: handle.db, logger, tripId: viaje.id, elegibilidad: 'vigente' });
+      const ofertas = await ofertasDe(viaje.id);
+      expect(ofertas).toHaveLength(2);
+      expect(ofertas.map((o) => o.expiresAt.getTime())).toEqual([plazo.getTime(), plazo.getTime()]);
+      expect(await estadoViaje(viaje.id)).toBe('ofertas_enviadas');
+    });
+
+    test('«Elijo yo» con «todos»: se invita a todos los que cumplen', async () => {
+      const region = await regionCon(7);
+      const viaje = await publicada(region, {
+        formaAsignacion: 'elijo_yo',
+        plazoEleccionHasta: new Date(Date.now() + 20 * HORA),
+        invitadosMax: null,
+      });
+      await runMatching({ db: handle.db, logger, tripId: viaje.id, elegibilidad: 'vigente' });
+      expect(await ofertasDe(viaje.id)).toHaveLength(7);
     });
   });
 

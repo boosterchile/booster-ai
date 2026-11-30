@@ -123,6 +123,7 @@ async function reclamarViajeInner(opts: ReclamarViajeOptions): Promise<ReclamarV
       formaAsignacion: trips.formaAsignacion,
       plazoEleccionHasta: trips.plazoEleccionHasta,
     })
+    // rls-allowlist: el viaje no es de la transportista que reclama; su acceso se valida abajo por zona de recogida en la región de origen (BARH-23).
     .from(trips)
     .where(eq(trips.id, tripId))
     .limit(1);

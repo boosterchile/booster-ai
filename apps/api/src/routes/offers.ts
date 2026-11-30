@@ -8,11 +8,13 @@ import { config } from '../config.js';
 import type { Db } from '../db/client.js';
 import { offers, trips, vehicles } from '../db/schema.js';
 import { zValidator } from '../lib/validation.js';
+import { getBusinessCounter } from '../observability/business-metrics.js';
 import {
   OfferForbiddenForPreviewError,
   OfferNotFoundForPreviewError,
   generarEcoPreview,
 } from '../services/eco-route-preview.js';
+import { retirarPostulacion } from '../services/eleccion-transportista.js';
 import type { NotifyTrackingLinkEmailDeps } from '../services/notify-tracking-link-email.js';
 import {
   OfferExpiredError,
@@ -76,6 +78,10 @@ export function createOfferRoutes(opts: {
       'rechazada',
       'expirada',
       'reemplazada',
+      // ADR-095: las postulaciones del transportista y su desenlace.
+      'postulada',
+      'elegida',
+      'retirada',
     ] as const;
     type OfferStatus = (typeof allowedStatus)[number];
     const status: OfferStatus =
@@ -121,6 +127,10 @@ export function createOfferRoutes(opts: {
           cargo_weight_kg: r.trip.cargoWeightKg,
           pickup_window_start: r.trip.pickupWindowStart,
           pickup_window_end: r.trip.pickupWindowEnd,
+          // ADR-095: en «Elijo yo» aceptar es postular; el generador elige
+          // antes de este plazo.
+          forma_asignacion: r.trip.formaAsignacion,
+          plazo_eleccion_hasta: r.trip.plazoEleccionHasta,
         },
         anticipo_huella: anticipoHuella({
           tieneTeltonika: r.vehiculoId ? Boolean(r.teltonikaImei || r.teltonikaImeiEspejo) : null,
@@ -163,6 +173,10 @@ export function createOfferRoutes(opts: {
           : {}),
       });
       if (result.postulada) {
+        getBusinessCounter('asignacion_postulaciones_total').add(1, {
+          accion: 'postular',
+          resultado: 'postulada',
+        });
         // ADR-095 §2: en «Elijo yo» no hay asignación hasta que el generador elige.
         return c.json(
           {
@@ -295,6 +309,47 @@ export function createOfferRoutes(opts: {
       opts.logger.error({ err, offerId }, 'unexpected error in /offers/:id/eco-preview');
       throw err;
     }
+  });
+
+  // POST /offers/:id/retirar — ADR-095 §2: el transportista retira su
+  // postulación mientras el generador no la haya elegido.
+  app.post('/:id/retirar', async (c) => {
+    const userContext = c.get('userContext');
+    if (!userContext) {
+      return c.json({ error: 'internal_server_error' }, 500);
+    }
+    const active = userContext.activeMembership;
+    if (!active) {
+      return c.json({ error: 'no_active_empresa', code: 'no_active_empresa' }, 403);
+    }
+    if (!active.empresa.isTransportista) {
+      return c.json({ error: 'not_a_carrier', code: 'not_a_carrier' }, 403);
+    }
+    const sinOferta = denegarAceptarOferta(c, userContext);
+    if (sinOferta) {
+      return sinOferta;
+    }
+    const r = await retirarPostulacion({
+      db: opts.db,
+      logger: opts.logger,
+      offerId: c.req.param('id'),
+      empresaId: active.empresa.id,
+      userId: userContext.user.id,
+    });
+    getBusinessCounter('asignacion_postulaciones_total').add(1, {
+      accion: 'retirar',
+      resultado: r.ok ? 'retirada' : r.code,
+    });
+    if (r.ok) {
+      return c.json({ offer: { id: c.req.param('id'), status: 'retirada' } });
+    }
+    if (r.code === 'offer_not_found') {
+      return c.json({ error: r.code, code: r.code }, 404);
+    }
+    if (r.code === 'no_postulada') {
+      return c.json({ error: r.code, code: r.code, status: r.status }, 409);
+    }
+    return c.json({ error: r.code, code: r.code }, 403);
   });
 
   // POST /offers/:id/reject
