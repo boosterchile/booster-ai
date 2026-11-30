@@ -16,7 +16,7 @@ Que publicar una carga parta por los lugares que la empresa ya tiene: sus sucurs
 
 ## Salidas
 
-1. **Lugares usados** (API, solo generador): `GET /trip-requests-v2/lugares-usados` responde `{ lugares: [...] }`. Cada lugar: `address_raw`, `region_code`, `comuna_code`, `latitude`, `longitude`, `retiros`, `entregas` y `ultimo_uso`. Salen de las últimas 200 cargas de la empresa activa, sin contar las anuladas antes de tener transportista. Dos cargas comparten lugar cuando coinciden la dirección (sin distinguir mayúsculas ni espacios de más) y la región. Las coordenadas y la comuna son las de la carga más reciente que las tenga. Orden: más usados primero y, a igual uso, el más reciente. Tope: 20.
+1. **Lugares usados** (API, solo generador): `GET /trip-requests-v2/lugares-usados` responde `{ lugares: [...] }`. Cada lugar: `address_raw`, `region_code`, `comuna_code`, `latitude`, `longitude`, `retiros`, `entregas` y `ultimo_uso`. Salen de las últimas 200 cargas de la empresa activa, sin contar las canceladas ni los borradores. Dos cargas comparten lugar cuando coinciden la dirección (sin distinguir mayúsculas ni espacios de más) y la región. Las coordenadas y la comuna son las de la carga más reciente que las tenga. Orden: más usados primero y, a igual uso, el más reciente. Tope: 20.
 2. **El detalle de la carga trae sus coordenadas** (`GET /trip-requests-v2/:id`): `origin_latitude`, `origin_longitude`, `destination_latitude` y `destination_longitude`, numéricas o nulas. Solo agrega campos.
 3. **Publicar parte por los lugares** (`/app/cargas/nueva`): el formulario queda en tres pasos, «1 · Desde y hasta», «2 · Qué y cuándo» y «3 · Quién recibe».
    - En **Retiro** se ofrecen primero las sucursales y después los lugares donde ya se retiró. En **Entrega**, primero los lugares donde ya se entregó y después las sucursales. Cada opción muestra su nombre o dirección y cuántas veces se usó.
@@ -38,7 +38,7 @@ Publicar sigue usando `POST /trip-requests-v2` sin cambios: repetir no agrega un
 2. `GET /trip-requests-v2/lugares-usados` responde solo con lugares de la empresa activa y exige una empresa generadora.
 3. Con una sucursal y un destino ya usado, se publica una carga eligiendo los dos de la lista: el campo de dirección no aparece en pantalla durante todo el flujo, y la carga creada queda con la dirección, la región y las coordenadas de la sucursal y del destino usado.
 4. Desde una carga entregada, «Repetir esta carga» abre el formulario completo; cambiando solo la fecha del retiro se publica, y la carga nueva tiene el mismo origen, destino, tipo, peso y precio que la original, otro código y otra fecha.
-5. Una prueba E2E (`apps/web/e2e-conductor/publicar-y-repetir.spec.ts`) comprueba 3 y 4 con una generadora sembrada: una sucursal y una carga entregada.
+5. Una prueba E2E (`apps/web/e2e-conductor/publicar-y-repetir.spec.ts`) comprueba 3 y 4 con una generadora sembrada: una sucursal y una carga entregada. Registra además todo lo que se teclea al publicar: solo el peso y las fechas.
 6. El Inicio del generador muestra «Repetir una carga» cuando hay entregas, y el enlace lleva a `?repetir=` con la carga más reciente de ese recorrido.
 
 ## Fuera de alcance
