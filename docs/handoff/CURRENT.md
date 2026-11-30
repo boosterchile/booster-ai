@@ -110,8 +110,8 @@ Las 56 maquetas, el plan en diez frentes y el mapa verificado contra el código 
 
 **En servicio desde el 2026-11-24** ([ADR-083](../adr/083-staging-gemelo-y-extraccion-con-shadow.md), proyecto `booster-ai-stg-494222`, state en `booster-ai-tfstate-stg-494222`): los 8 servicios de Cloud Run sirven, y `api.staging.boosterchile.com` y `app.staging.boosterchile.com` respondieron 200 ese día. «Deploy staging» corre en cada push a `main`; `STAGING_URL` existe y el E2E apunta a staging (`.specs/e2e-staging/`): el humo público y el rate limit corren siempre, y las pruebas con sesión usan dos empresas de prueba (transportista y generador) que siembra `scripts/db/seed-staging-e2e.sh` (#1079). El PO la sembró el 2026-11-30 y la corrida [46493036175](https://github.com/boosterchile/booster-ai/actions/runs/46493036175) sobre `da58cee4` terminó en verde (31 pasadas, 21 saltadas); las de sesión abren sesión solo en Chromium de escritorio (#1150). Detalle y hallazgos: `.specs/staging-preparacion-defectos/spec.md`; runbook: `docs/runbooks/staging.md`. Costo: USD 150 a 250 al mes (`monthly_budget_usd = 250`).
 
-- **Cada deploy de staging termina en rojo** después de desplegar Cloud Run: `gke-deploy` no encuentra el namespace `telemetry`, porque el gateway de telemetría de staging nunca se instaló (runbook §7). El 2026-11-25 se anotó además que el deploy fallaba en el paso 32 de Cloud Build desde `c89cc91`, sin diagnosticar.
-- **Falta (PO):** instalar el gateway en el clúster de staging; y `resend-api-key`, opcional (con el placeholder, el correo falla).
+- **Gateway de telemetría instalado el 2026-11-30** (runbook §7): una réplica lista en el clúster de staging, solo por TCP porque staging no tiene cert-manager (`TLS_CERT_PATH` y `TLS_KEY_PATH` vacíos; el puerto 5027 acepta conexiones desde fuera). Con eso, «Deploy staging» [46512901199](https://github.com/boosterchile/booster-ai/actions/runs/46512901199) sobre `0351cc44` terminó en verde completo, el primero: antes fallaba en `gke-deploy` por el namespace que no existía. El permiso de Workload Identity del gateway quedó fuera de Terraform, como en prod. Sin probar: un dispositivo real y la llegada de un evento a Pub/Sub.
+- **Falta (PO):** `resend-api-key`, opcional (con el placeholder, el correo falla).
 - **App Check:** staging usa Fraud Defense; prod sigue con reCAPTCHA clásico hasta migrar (`.specs/app-check-fraud-defense/`).
 - **Sin probar:** el Terraform en un proyecto vacío. El `terraform untaint` de `google_bigquery_table.crash_events` queda como paso del runbook, sin causa registrada. Firebase y Maps de staging se configuraron fuera de Terraform, como en prod.
 
@@ -148,4 +148,4 @@ Observar/anotar E2–E8; **no** aprueba Environment `production` (ADR-076). `cur
 
 ## Riesgos
 
-Staging recibe deploys pero aún sin E2E ni gateway de telemetría. Matching `activa` aún sin observación real. SMS Twilio faltante. Certs solo secundarios.
+Staging recibe deploys, con E2E con sesión y gateway de telemetría solo por TCP. Matching `activa` aún sin observación real. SMS Twilio faltante. Certs solo secundarios.
