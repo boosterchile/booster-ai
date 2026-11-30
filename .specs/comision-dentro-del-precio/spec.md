@@ -20,7 +20,7 @@
 
 1. Con precio 100.000 y tasa 5 %: generador 119.000, comisión 5.000, IVA de la comisión 950, transportista 113.050 (95.000 netos).
 2. Para todo precio y tasa: `total generador = factura del transportista + factura de Booster`, en pesos enteros.
-3. El platform-admin publica cualquier par de tasas entre 0 y 100, incluidas tasas iguales y programada mayor que spot.
+3. El platform-admin publica cualquier par de tasas entre 0 y 50, incluidas tasas iguales y programada mayor que spot. El tope de 50 % es de ADR-095 §3 (`.specs/asignacion-el-generador-elige/`, frente 0); antes era 100.
 4. Un cambio de tasa no altera cargas ya publicadas.
 5. El generador ve dos facturas que suman exactamente lo que paga. Ninguna respuesta de API, notificación ni pantalla del transportista o del conductor incluye el precio del viaje o la comisión.
 6. Con el interruptor apagado, el comportamiento en producción no cambia.
