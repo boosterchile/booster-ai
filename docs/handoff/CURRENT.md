@@ -1,8 +1,8 @@
 # Estado actual del proyecto — Booster AI
 
 **Última actualización**: 2026-11-30 · America/Santiago (desviación de combustible confiable, entregas 1 a 3d en prod, `33951d07`; ver la sección siguiente).
-**Prod**: `33951d07` (Release on request [46406418757](https://github.com/boosterchile/booster-ai/actions/runs/46406418757) SUCCESS, terminó el 2026-11-30 a las 11:52Z, aprobado por el PO; lleva #1134; api `booster-ai-api-00512-zrz`; la corrida del análisis de las 09:07 de Santiago dio 4 camiones analizados, 0 fallidos y 0 confirmadas). Antes: `9419323d` (#1133, [46299246664](https://github.com/boosterchile/booster-ai/actions/runs/46299246664), 2026-11-29), `701148b3` (#1132), `61fd7d23` (#1131), `ec3ddf02` (#1129 y #1130, 2026-11-27) y `33b0a786` (#1125 y #1126 con la migración 0092, [45815282425](https://github.com/boosterchile/booster-ai/actions/runs/45815282425), 2026-11-26).  
-**`main`**: adelante de prod en #1136 (rediseño, frente 3, con la migración 0095; release pedido el 2026-11-30, ver «Rediseño, frente 3»). Terraform: lo único nuevo en `infrastructure/` desde `33b0a786` es `analisis-combustible.tf`, que el PO aplicó el 2026-11-29 con `-target` (1 alta, el Scheduler `analisis-combustible`). El último `apply` completo es del 2026-11-26 (4 altas, 2 cambios, 4 bajas, del observatorio por presentación); no se corrió un plan completo después.
+**Prod**: `6282d154` (Release on request [46426631802](https://github.com/boosterchile/booster-ai/actions/runs/46426631802) SUCCESS, terminó el 2026-11-30 a las 14:00Z, aprobado por el PO; lleva #1136 con la migración 0095; los 8 servicios en esa imagen al 100 %, api `booster-ai-api-00513-6m2` y web `booster-ai-web-00454-g5j`; sin ERROR ni 5xx). Antes: `33951d07` (#1134, [46406418757](https://github.com/boosterchile/booster-ai/actions/runs/46406418757), 2026-11-30 11:52Z).  
+**`main`**: adelante de prod en #1138, #1139, #1140 y los datos para la guía de despacho (ver «Rediseño, frente 3»); migración 0096 sin desplegar. Terraform con `apply` pendiente: el bucket `delivery-evidence` de #1138.
 **Contrato**: `CLAUDE.md`. Frentes: `docs/frentes-vivos.md`.
 
 ## Desviación de combustible confiable: entregas 1 a 3d (nov-2026)
@@ -34,14 +34,24 @@ Spec `.specs/desviacion-combustible-confiable/` (D1–D4 del PO) y `plan.md`. **
 
 ## Rediseño, frente 3: el viaje por fases
 
-**En `main` desde el 2026-11-30 (`a262e805`), release pedido** (#1136 y la solicitud `.github/release-requests/2026-11-30-frente3-viaje-por-fases.md`; espera la aprobación del PO en el Environment `production`) (spec `.specs/viaje-por-fases/`, goal del PO del 2026-11-30).
+**En prod desde el 2026-11-30** (`6282d154`, Release on request [46426631802](https://github.com/boosterchile/booster-ai/actions/runs/46426631802) SUCCESS a las 14:00Z, aprobado por el PO; los 8 servicios de Cloud Run en esa imagen al 100 %, api `booster-ai-api-00513-6m2`, web `booster-ai-web-00454-g5j`; `Drizzle migrate() complete` a las 13:29Z con la 0095; sin ERROR ni 5xx en la revisión nueva; la tabla no se consultó) (#1136, spec `.specs/viaje-por-fases/`, goal del PO del 2026-11-30).
 
-- **Evidencia de posición de la entrega**: al confirmar, el api compara la última posición del camión con el destino (`resolver-evidencia-entrega.ts`, radio `GEOFENCE_ENTREGA_RADIUS_M` = 300 m) y guarda `en_destino`, `lejos`, `sin_posicion` o `sin_destino` en `asignaciones` (migración 0095, expand-only). Solo `en_destino` es evidencia; el certificado declara «Entrega confirmada sin evidencia de posición.» cuando no la hay. La entrega nunca se rechaza por esto.
+- **Evidencia de posición de la entrega**: al confirmar, el api compara la última posición del camión con el destino (`resolver-evidencia-entrega.ts`, radio `GEOFENCE_ENTREGA_RADIUS_M` = 300 m) y guarda `en_destino`, `lejos`, `sin_posicion` o `sin_destino` en `asignaciones` (migración 0095). Solo `en_destino` es evidencia; el certificado declara «Entrega confirmada sin evidencia de posición.» cuando no la hay. La entrega nunca se rechaza por esto.
 - **La entrega se activa al llegar**: `POST /assignments/:id/llegada`; el teléfono manda su última posición en el cuerpo porque el reporte al servidor se espacia entre 10 y 25 s. Queda la salida «Entregar sin estar en el destino».
-- **Bloque por fase** (`BloqueFase`, `lib/fase-viaje.ts`): próximo, en camino y entregado en `/app/conductor`, `/app/asignaciones/$id`, `/app/cargas/$id` y `/tracking/$token`; el seguimiento público entregado muestra la huella con su sello y no publica quién recibió, la distancia ni coordenadas.
-- **Prueba**: `apps/web/e2e-conductor/viaje-por-fases.spec.ts` recorre un viaje con los cuatro usuarios y comprueba que el bloque de la fase es el primero visible y cambia en cada fase; un segundo viaje, entregado a unos 26 km del destino, queda sin evidencia de posición para los cuatro y en el API. El destino del seed T2 ahora tiene coordenadas.
-- **Fuera de este goal** (spec §4): el ahorro de la ruta y los paneles de carta de porte y guía de despacho (por el goal); los mensajes cortos hacia el conductor (`.specs/chat-destinatario-conductor/` sigue en borrador con siete decisiones del PO pendientes); la foto de la entrega (el conductor no tiene vía de subida); y el mapa único desde la posición real (depende del mapa común del frente 8).
-- **Sin ver**: nada de esto con sesión real ni con un camión con Teltonika en movimiento; lo cubre el E2E con el teléfono del conductor simulado.
+- **Bloque por fase** (`BloqueFase`, `lib/fase-viaje.ts`): próximo, en camino y entregado en `/app/conductor`, `/app/asignaciones/$id`, `/app/cargas/$id` y `/tracking/$token`.
+- **Prueba**: `apps/web/e2e-conductor/viaje-por-fases.spec.ts` (cuatro usuarios, tres fases, y una entrega a unos 26 km del destino sin evidencia de posición).
+
+**En `main`, sin desplegar** (pedido del PO del 2026-11-30, «resolver lo que no se construyó»):
+
+- **Mensajes cortos hacia quien conduce** (#1139, `98ceba4b`, spec `.specs/mensajes-cortos-conductor/`, migración 0096 `mensajes_cortos_viaje`): catálogo cerrado de cuatro frases, de una vía, desde el enlace público y desde el detalle de la carga; el teléfono del conductor las lee por audio. El chat de texto libre se mantiene (decisión del PO). `.specs/chat-destinatario-conductor/` queda como no perseguida.
+- **Un solo mapa por pantalla** (#1140, `4764bc0b`, spec `.specs/mapa-unico-viaje/`): la ruta se dibuja desde la posición del camión; el conductor conserva solo el mapa de «Cómo llegar» y el transportista ve la ruta sugerida o el recorrido real, nunca los dos. Sin ver con un mapa real (el entorno de pruebas no tiene clave de Maps).
+- **Foto de la entrega** (#1138, `87063290`, spec `.specs/foto-entrega/`, visto del PO en el PR): `POST /assignments/:id/evidencia-entrega/foto`; la imagen la entrega el api a transportista y generador. **Requiere `terraform apply` del PO**: bucket `delivery-evidence`, su permiso para la cuenta de ejecución y `DELIVERY_EVIDENCE_BUCKET` en el api. Hasta entonces subir responde 503 y la entrega se confirma sin foto; el Drift Check programado queda en rojo.
+- **Datos para la guía de despacho** (spec `.specs/datos-guia-despacho/`): el generador ve, con el viaje asignado, RUT del transportista, nombre y cédula de quien conduce, patente, origen, destino y fecha de salida, para copiar (Resolución Exenta SII N.º 144 de 2026). El PO pidió adelantarlo sin esperar la carta de porte.
+
+**No construido, con su motivo:**
+
+- **Ahorro de la ruta ecoeficiente**: lo que hoy se llama «ruta eco» es la ruta por defecto de Routes API; la ruta de menor consumo de Google no lista a Chile entre sus regiones (leído en su documentación, sin probar). Falta comprobar con rutas chilenas reales si Routes API entrega consumo por ruta alternativa antes de construirlo.
+- **Carta de porte**: es el frente 8 de `.specs/comision-dentro-del-precio/`, que depende del frente 3 de esa spec (la oferta todavía no descuenta la comisión) y de que el texto legal esté en `docs/legal/`.
 
 ## Rediseño, frente 2: el sello de huella en toda la web
 

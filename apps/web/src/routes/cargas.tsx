@@ -30,6 +30,7 @@ import {
   ContactoYNotasCard,
   type DatosLibresCarga,
 } from '../components/cargas/ContactoYNotasCard.js';
+import { type DatosGuia, DatosGuiaDespacho } from '../components/cargas/DatosGuiaDespacho.js';
 import { RecepcionYPagoCard } from '../components/comercial/RecepcionYPagoCard.js';
 import {
   DesgloseViaje,
@@ -208,6 +209,8 @@ interface TripMetrics {
 interface TripDetailResponse {
   trip_request: TripDetail;
   events: TripEvent[];
+  /** datos-guia-despacho: null sin asignación o con el viaje cancelado; ausente en un API anterior. */
+  datos_guia?: DatosGuia | null;
   assignment: TripAssignment | null;
   metrics: TripMetrics | null;
 }
@@ -1612,6 +1615,13 @@ function CargaDetallePage({ me }: { me: MeOnboarded }) {
             remitente="generador"
             enviar={(body) => api.post(`/trip-requests-v2/${trip.id}/mensajes-cortos`, body)}
           />
+        </div>
+      )}
+
+      {/* datos-guia-despacho: lo que la guía del generador debe decir del transporte. */}
+      {tripQ.data?.datos_guia && (
+        <div className="mb-6">
+          <DatosGuiaDespacho datos={tripQ.data.datos_guia} />
         </div>
       )}
 
