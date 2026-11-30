@@ -41,12 +41,12 @@ Spec `.specs/desviacion-combustible-confiable/` (D1–D4 del PO) y `plan.md`. **
 - **Bloque por fase** (`BloqueFase`, `lib/fase-viaje.ts`): próximo, en camino y entregado en `/app/conductor`, `/app/asignaciones/$id`, `/app/cargas/$id` y `/tracking/$token`.
 - **Prueba**: `apps/web/e2e-conductor/viaje-por-fases.spec.ts` (cuatro usuarios, tres fases, y una entrega a unos 26 km del destino sin evidencia de posición).
 
-**En `main`, sin desplegar** (pedido del PO del 2026-11-30, «resolver lo que no se construyó»):
+**En `main`, con release pedido el 2026-11-30** (`.github/release-requests/2026-11-30-frente3-pendientes.md`; espera la aprobación del PO en el Environment `production`; pedido del PO, «resolver lo que no se construyó»):
 
 - **Mensajes cortos hacia quien conduce** (#1139, `98ceba4b`, spec `.specs/mensajes-cortos-conductor/`, migración 0096 `mensajes_cortos_viaje`): catálogo cerrado de cuatro frases, de una vía, desde el enlace público y desde el detalle de la carga; el teléfono del conductor las lee por audio. El chat de texto libre se mantiene (decisión del PO). `.specs/chat-destinatario-conductor/` queda como no perseguida.
 - **Un solo mapa por pantalla** (#1140, `4764bc0b`, spec `.specs/mapa-unico-viaje/`): la ruta se dibuja desde la posición del camión; el conductor conserva solo el mapa de «Cómo llegar» y el transportista ve la ruta sugerida o el recorrido real, nunca los dos. Sin ver con un mapa real (el entorno de pruebas no tiene clave de Maps).
 - **Foto de la entrega** (#1138, `87063290`, spec `.specs/foto-entrega/`, visto del PO en el PR): `POST /assignments/:id/evidencia-entrega/foto`; la imagen la entrega el api a transportista y generador. **Requiere `terraform apply` del PO**: bucket `delivery-evidence`, su permiso para la cuenta de ejecución y `DELIVERY_EVIDENCE_BUCKET` en el api. Hasta entonces subir responde 503 y la entrega se confirma sin foto; el Drift Check programado queda en rojo.
-- **Datos para la guía de despacho** (spec `.specs/datos-guia-despacho/`): el generador ve, con el viaje asignado, RUT del transportista, nombre y cédula de quien conduce, patente, origen, destino y fecha de salida, para copiar (Resolución Exenta SII N.º 144 de 2026). El PO pidió adelantarlo sin esperar la carta de porte.
+- **Datos para la guía de despacho** (#1141, `5b88fe7a`, spec `.specs/datos-guia-despacho/`): el generador ve, con el viaje asignado, RUT del transportista, nombre y cédula de quien conduce, patente, origen, destino y fecha de salida, para copiar (Resolución Exenta SII N.º 144 de 2026). El PO pidió adelantarlo sin esperar la carta de porte.
 
 **No construido, con su motivo:**
 
