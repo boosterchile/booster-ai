@@ -49,6 +49,14 @@ vi.mock('../../src/services/cerrar-cargas-sin-transportista.js', () => ({
   cerrarCargasSinTransportista: vi.fn(),
 }));
 
+vi.mock('../../src/services/eleccion-transportista.js', () => ({
+  cerrarPlazosDeEleccion: vi.fn(),
+}));
+
+vi.mock('../../src/services/matching.js', () => ({
+  runMatching: vi.fn(),
+}));
+
 vi.mock('../../src/jobs/reap-inert-idp-accounts.js', () => ({
   reapInertIdpAccounts: vi.fn(),
   fetchReaperFacts: vi.fn(),
@@ -259,16 +267,36 @@ describe('POST /admin/jobs/analizar-combustible', () => {
 });
 
 describe('POST /admin/jobs/cerrar-plazos-asignacion', () => {
-  it('cierra las cargas sin transportista y devuelve los conteos', async () => {
+  it('cierra las cargas sin transportista y los plazos de elección, y vuelve a ofertar las reabiertas', async () => {
+    const { cerrarPlazosDeEleccion } = await import('../../src/services/eleccion-transportista.js');
+    const { runMatching } = await import('../../src/services/matching.js');
     (cerrarCargasSinTransportista as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       expiradas: ['v1', 'v2'],
       ofertasExpiradas: 3,
     });
+    vi.mocked(cerrarPlazosDeEleccion).mockResolvedValueOnce({
+      asignadas: ['v3'],
+      reabiertas: ['v4', 'v5'],
+      expiradas: ['v6'],
+    });
+    // El matching de una reabierta falla: no corta a la otra ni al trabajo.
+    vi.mocked(runMatching)
+      .mockRejectedValueOnce(new Error('sin candidatos'))
+      .mockResolvedValueOnce({} as never);
     const app = await buildApp();
     const res = await app.request('/admin/jobs/cerrar-plazos-asignacion', { method: 'POST' });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, cargas_expiradas: 2, ofertas_expiradas: 3 });
+    expect(await res.json()).toEqual({
+      ok: true,
+      cargas_expiradas: 2,
+      ofertas_expiradas: 3,
+      plazos_asignadas: 1,
+      plazos_reabiertas: 2,
+      plazos_reofertadas: 1,
+      plazos_expiradas: 1,
+    });
     expect(cerrarCargasSinTransportista).toHaveBeenCalledOnce();
+    expect(runMatching).toHaveBeenCalledTimes(2);
   });
 });
 

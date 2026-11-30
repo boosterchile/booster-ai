@@ -391,3 +391,43 @@ describe('OfferCard — anticipo de la huella (.specs/frente2-cierre D4)', () =>
     expect(screen.queryByTestId('oferta-anticipo-huella')).not.toBeInTheDocument();
   });
 });
+
+describe('OfferCard — carga en que el generador elige (ADR-095)', () => {
+  const elijoYo = () =>
+    makeOffer({
+      trip_request: {
+        ...makeOffer().trip_request,
+        forma_asignacion: 'elijo_yo',
+        plazo_eleccion_hasta: '2026-12-02T18:00:00.000Z',
+      },
+    });
+
+  it('ofrece «Postular» y explica que el generador elige y hasta cuándo', () => {
+    renderCard(elijoYo());
+    expect(screen.getByRole('button', { name: 'Postular' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Aceptar oferta' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('oferta-elige-generador')).toHaveTextContent(
+      /el generador elige entre quienes postulan, hasta el miércoles, 2 de diciembre, 15:00/,
+    );
+    expect(screen.getByText('lo que recibes si te eligen')).toBeInTheDocument();
+  });
+
+  it('postular no navega a una asignación: todavía no existe', async () => {
+    const post = vi.spyOn(api, 'post').mockResolvedValueOnce({
+      postulada: true,
+      offer: { id: 'o1', status: 'postulada', responded_at: '2026-12-01T12:00:00Z' },
+      assignment: null,
+      superseded_offer_ids: [],
+    });
+    renderCard(elijoYo());
+    fireEvent.click(screen.getByRole('button', { name: 'Postular' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/offers/o1/accept', {}));
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it('una carga automática sigue diciendo «Aceptar oferta»', () => {
+    renderCard();
+    expect(screen.getByRole('button', { name: 'Aceptar oferta' })).toBeInTheDocument();
+    expect(screen.queryByTestId('oferta-elige-generador')).not.toBeInTheDocument();
+  });
+});

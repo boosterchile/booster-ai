@@ -75,7 +75,8 @@ export function createMarketplaceReclamarRoutes(opts: {
         and(
           eq(offers.tripId, trips.id),
           eq(offers.empresaId, empresaId),
-          eq(offers.status, 'pendiente'),
+          // Tampoco se lista la carga a la que la empresa ya postuló.
+          inArray(offers.status, ['pendiente', 'postulada']),
         ),
       );
 
@@ -95,12 +96,16 @@ export function createMarketplaceReclamarRoutes(opts: {
         cargoWeightKg: trips.cargoWeightKg,
         pickupWindowStart: trips.pickupWindowStart,
         pickupWindowEnd: trips.pickupWindowEnd,
+        formaAsignacion: trips.formaAsignacion,
+        plazoEleccionHasta: trips.plazoEleccionHasta,
       })
       // rls-allowlist: marketplace por zona (regionCodes filtrados por empresaId)
       .from(trips)
       .where(
         and(
-          eq(trips.status, 'ofertas_enviadas'),
+          // ADR-095: una carga «Elijo yo» que ya espera la elección sigue
+          // abierta a postulaciones; una automática nunca está en ese estado.
+          inArray(trips.status, ['ofertas_enviadas', 'esperando_eleccion']),
           inArray(trips.originRegionCode, regionCodes),
           notExists(ofertaPropiaPendiente),
         ),
@@ -121,6 +126,8 @@ export function createMarketplaceReclamarRoutes(opts: {
         cargo_weight_kg: t.cargoWeightKg,
         pickup_window_start: t.pickupWindowStart,
         pickup_window_end: t.pickupWindowEnd,
+        forma_asignacion: t.formaAsignacion,
+        plazo_eleccion_hasta: t.plazoEleccionHasta,
       })),
     });
   });
@@ -155,9 +162,27 @@ export function createMarketplaceReclamarRoutes(opts: {
           ? { notifyTrackingLinkEmail: opts.notifyTrackingLinkEmail }
           : {}),
       });
+      if (result.postulada) {
+        // ADR-095 §2: en «Elijo yo» no hay asignación hasta que el generador elige.
+        return c.json(
+          {
+            origen: result.origen,
+            postulada: true,
+            offer: {
+              id: result.offer.id,
+              status: result.offer.status,
+              responded_at: result.offer.respondedAt,
+            },
+            assignment: null,
+            superseded_offer_ids: [],
+          },
+          200,
+        );
+      }
       return c.json(
         {
           origen: result.origen,
+          postulada: false,
           offer: {
             id: result.offer.id,
             status: result.offer.status,

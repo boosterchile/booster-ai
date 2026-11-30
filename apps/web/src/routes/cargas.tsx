@@ -14,7 +14,7 @@ import {
   Plus,
   Repeat,
 } from 'lucide-react';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { FormField, inputClass as fieldInputClass } from '../components/FormField.js';
 import { Layout } from '../components/Layout.js';
@@ -32,6 +32,7 @@ import {
   type DatosLibresCarga,
 } from '../components/cargas/ContactoYNotasCard.js';
 import { type DatosGuia, DatosGuiaDespacho } from '../components/cargas/DatosGuiaDespacho.js';
+import { ElegirTransportista } from '../components/cargas/ElegirTransportista.js';
 import { RecepcionYPagoCard } from '../components/comercial/RecepcionYPagoCard.js';
 import {
   DesgloseViaje,
@@ -140,6 +141,9 @@ interface TripDetail extends TripSummary {
   /** editar-anular-cargas §6.8: la propuesta del generador que espera respuesta. */
   cambio_pendiente?: CambioPendienteGeneradorDatos | null;
   modalidad_carga?: string;
+  /** ADR-095: forma de asignar y plazo para elegir. Ausentes en un API anterior. */
+  forma_asignacion?: string;
+  plazo_eleccion_hasta?: string | null;
   /** Carga anulada antes del match: quién y cuándo (editar-anular-cargas §8.8). */
   anulacion?: { en: string; por_nombre: string | null; razon: string | null } | null;
   /** Servicio cancelado después del match. */
@@ -782,6 +786,12 @@ interface TripFormValues {
   consignee_phone_e164: string;
   /** seguimiento-por-correo — el link también le llega por correo. */
   consignee_email: string;
+  /** ADR-095 §1 — forma de asignar. `automatica` no manda el bloque. */
+  asignacion_forma: 'automatica' | 'elijo_yo';
+  /** Minutos para elegir. Vacío = el plazo por defecto. */
+  asignacion_plazo_minutos: string;
+  /** Cuántos invitar: un número o `todos`. Vacío = por defecto. */
+  asignacion_invitados: string;
 }
 
 const EMPTY_FORM: TripFormValues = {
@@ -808,6 +818,9 @@ const EMPTY_FORM: TripFormValues = {
   consignee_name: '',
   consignee_phone_e164: '',
   consignee_email: '',
+  asignacion_forma: 'automatica',
+  asignacion_plazo_minutos: '',
+  asignacion_invitados: '',
 };
 
 /** Precio del form como entero CLP, o null si está vacío o no es válido. */
@@ -1002,6 +1015,25 @@ function tripFormToBody(v: TripFormValues): Record<string, unknown> {
       : {}),
     ...(v.notes.trim() ? { notes: v.notes.trim() } : {}),
     ...(v.reference.trim() ? { reference: v.reference.trim() } : {}),
+    // ADR-095 §1: sin el bloque la carga es automática, como siempre.
+    ...(v.asignacion_forma === 'elijo_yo'
+      ? {
+          asignacion: {
+            forma: v.asignacion_forma,
+            ...(v.asignacion_plazo_minutos
+              ? { plazo_minutos: Number.parseInt(v.asignacion_plazo_minutos, 10) }
+              : {}),
+            ...(v.asignacion_invitados
+              ? {
+                  invitados:
+                    v.asignacion_invitados === 'todos'
+                      ? 'todos'
+                      : Number.parseInt(v.asignacion_invitados, 10),
+                }
+              : {}),
+          },
+        }
+      : {}),
   };
 }
 
@@ -1182,6 +1214,7 @@ function CargaNuevaPage({ me }: { me: MeOnboarded }) {
             inicialRepetir ?? (sucursalDeSalida ? formDesdeSucursal(sucursalDeSalida) : EMPTY_FORM)
           }
           lugares={lugares}
+          eligeForma
           submitLabel="Publicar carga"
           onSubmit={(values) => {
             setError(null);
@@ -1205,6 +1238,161 @@ function formDesdeSucursal(lugar: LugarGuardado): TripFormValues {
     origin_latitude: lugar.latitude,
     origin_longitude: lugar.longitude,
   };
+}
+
+interface FormasAsignacionDto {
+  modalidad: 'inmediata' | 'programada';
+  formas: Array<'automatica' | 'elijo_yo' | 'pido_ofertas' | 'directa'>;
+  por_defecto: string;
+  plazo_por_defecto_minutos: number | null;
+  invitados_por_defecto: number;
+}
+
+const PLAZOS_MINUTOS: Array<{ minutos: number; texto: string }> = [
+  { minutos: 30, texto: '30 minutos' },
+  { minutos: 60, texto: '1 hora' },
+  { minutos: 120, texto: '2 horas' },
+  { minutos: 360, texto: '6 horas' },
+  { minutos: 720, texto: '12 horas' },
+  { minutos: 1440, texto: '24 horas' },
+  { minutos: 2880, texto: '2 días' },
+];
+
+function plazoEnTexto(minutos: number | null): string {
+  if (minutos === null) {
+    return 'el plazo por defecto';
+  }
+  const exacto = PLAZOS_MINUTOS.find((p) => p.minutos === minutos);
+  if (exacto) {
+    return exacto.texto;
+  }
+  return minutos < 120 ? `${minutos} minutos` : `${Math.round(minutos / 60)} horas`;
+}
+
+/**
+ * «Cómo se asigna» (ADR-095 §1; `.specs/asignacion-el-generador-elige`,
+ * frente 3). Solo aparece si el API ofrece más de una forma para esta carga.
+ */
+function ComoSeAsigna({
+  formas,
+  forma,
+  plazoMinutos,
+  invitados,
+  onForma,
+  onPlazo,
+  onInvitados,
+}: {
+  formas: FormasAsignacionDto | undefined;
+  forma: TripFormValues['asignacion_forma'];
+  plazoMinutos: string;
+  invitados: string;
+  onForma: (f: TripFormValues['asignacion_forma']) => void;
+  onPlazo: (minutos: string) => void;
+  onInvitados: (n: string) => void;
+}) {
+  if (!formas) {
+    return null;
+  }
+  const opciones: Array<{
+    valor: TripFormValues['asignacion_forma'];
+    titulo: string;
+    detalle: string;
+  }> = [
+    {
+      valor: 'automatica',
+      titulo: 'Automática',
+      detalle: 'Queda asignado el primer transportista que acepta tu precio.',
+    },
+    {
+      valor: 'elijo_yo',
+      titulo: 'Elijo yo',
+      detalle: 'Los transportistas postulan con tu precio y tú eliges a quién se la asignas.',
+    },
+  ];
+  const tope = formas.plazo_por_defecto_minutos;
+  return (
+    <section data-testid="como-se-asigna">
+      <fieldset className="min-w-0">
+        <legend className="font-medium text-neutral-900 text-sm">Cómo se asigna</legend>
+        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {opciones
+            .filter((o) => formas.formas.includes(o.valor))
+            .map((o) => (
+              <label
+                key={o.valor}
+                className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-md border p-3 text-sm focus-within:ring-2 focus-within:ring-primary-500 ${
+                  forma === o.valor
+                    ? 'border-primary-600 bg-primary-50'
+                    : 'border-neutral-300 bg-white hover:bg-neutral-50'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="asignacion_forma"
+                  value={o.valor}
+                  checked={forma === o.valor}
+                  onChange={() => onForma(o.valor)}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-primary-600"
+                />
+                <span>
+                  <span className="block font-medium text-neutral-900">
+                    {o.titulo}
+                    {formas.por_defecto === o.valor ? ' · sugerida' : ''}
+                  </span>
+                  <span className="block text-neutral-600 text-xs">{o.detalle}</span>
+                </span>
+              </label>
+            ))}
+        </div>
+      </fieldset>
+      {forma === 'elijo_yo' && (
+        <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FormField
+            label="Plazo para elegir"
+            hint={`Si no eliges a tiempo, ${
+              formas.modalidad === 'inmediata'
+                ? 'se asigna al primero de la lista'
+                : 'la carga vuelve a ofertarse y te avisamos'
+            }.`}
+            render={({ id, describedBy }) => (
+              <select
+                id={id}
+                aria-describedby={describedBy}
+                value={plazoMinutos}
+                onChange={(e) => onPlazo(e.target.value)}
+                className={fieldInputClass(false)}
+              >
+                <option value="">Por defecto: {plazoEnTexto(tope)}</option>
+                {PLAZOS_MINUTOS.filter((p) => tope === null || p.minutos <= tope).map((p) => (
+                  <option key={p.minutos} value={String(p.minutos)}>
+                    {p.texto}
+                  </option>
+                ))}
+              </select>
+            )}
+          />
+          <FormField
+            label="A cuántos transportistas invitar"
+            render={({ id, describedBy }) => (
+              <select
+                id={id}
+                aria-describedby={describedBy}
+                value={invitados}
+                onChange={(e) => onInvitados(e.target.value)}
+                className={fieldInputClass(false)}
+              >
+                <option value="">Por defecto: {formas.invitados_por_defecto}</option>
+                <option value="3">3</option>
+                <option value="10">10</option>
+                <option value="20">20</option>
+                <option value="todos">Todos los que cumplen</option>
+              </select>
+            )}
+          />
+        </div>
+      )}
+    </section>
+  );
 }
 
 /** Texto corto de un extremo para el resumen: la comuna si se reconoce. */
@@ -1297,6 +1485,7 @@ function TripForm({
   submitLabel,
   lugares = SIN_LUGARES,
   resumenTitulo = 'Antes de publicar',
+  eligeForma = false,
 }: {
   onSubmit: (v: TripFormValues) => void;
   submitting: boolean;
@@ -1308,6 +1497,8 @@ function TripForm({
   lugares?: LugaresDelFormulario;
   /** Título del resumen sobre el botón; la edición no publica. */
   resumenTitulo?: string;
+  /** ADR-095: la forma de asignar se fija al publicar; la edición no la ofrece. */
+  eligeForma?: boolean;
 }) {
   const {
     register,
@@ -1326,6 +1517,32 @@ function TripForm({
   const [mapasCaidos, setMapasCaidos] = useState(false);
   const mapasDisponibles = Boolean(env.VITE_GOOGLE_MAPS_API_KEY) && !mapasCaidos;
   const valores = watch();
+  // ADR-095 §1: qué formas de asignar se pueden elegir para esta carga. Con
+  // todo apagado el API responde solo `automatica` y el bloque no se muestra.
+  const inicioIso = aIsoLocal(valores.pickup_start_local);
+  const formasQ = useQuery({
+    queryKey: ['cargas', 'formas-asignacion', inicioIso],
+    queryFn: async () =>
+      await api.get<FormasAsignacionDto>(
+        `/trip-requests-v2/formas-asignacion?inicio=${encodeURIComponent(inicioIso)}`,
+      ),
+    enabled: eligeForma && inicioIso !== '',
+    staleTime: 60_000,
+  });
+  // Una respuesta sin la lista (un API anterior) cuenta como «solo automática».
+  const formasOfrecidas = Array.isArray(formasQ.data?.formas) ? formasQ.data : undefined;
+  const ofreceFormas = eligeForma && (formasOfrecidas?.formas.length ?? 0) > 1;
+  // Si cambia la fecha y la forma elegida deja de estar disponible, vuelve a automática.
+  useEffect(() => {
+    if (
+      valores.asignacion_forma !== 'automatica' &&
+      formasQ.isSuccess &&
+      !formasOfrecidas?.formas.includes(valores.asignacion_forma)
+    ) {
+      setValue('asignacion_forma', 'automatica');
+    }
+  }, [formasQ.isSuccess, formasOfrecidas, valores.asignacion_forma, setValue]);
+
   // «Otra dirección» elegida a mano o por haber escrito: el selector se queda.
   const [otraOrigen, setOtraOrigen] = useState(false);
   const [otraDestino, setOtraDestino] = useState(false);
@@ -1718,6 +1935,18 @@ function TripForm({
         </div>
       </section>
 
+      {ofreceFormas && (
+        <ComoSeAsigna
+          formas={formasOfrecidas}
+          forma={valores.asignacion_forma}
+          plazoMinutos={valores.asignacion_plazo_minutos}
+          invitados={valores.asignacion_invitados}
+          onForma={(f) => setValue('asignacion_forma', f, { shouldDirty: true })}
+          onPlazo={(m) => setValue('asignacion_plazo_minutos', m, { shouldDirty: true })}
+          onInvitados={(n) => setValue('asignacion_invitados', n, { shouldDirty: true })}
+        />
+      )}
+
       {/* ADR-079 §1 — costo del servicio para el generador (solo modelo v3). */}
       <SeccionComercial
         precioClp={precioDesdeTexto(watch('proposed_price_clp'))}
@@ -1939,6 +2168,15 @@ function CargaDetallePage({ me }: { me: MeOnboarded }) {
           <DatosGuiaDespacho datos={tripQ.data.datos_guia} />
         </div>
       )}
+
+      {/* ADR-095 §2: en «Elijo yo» el generador elige entre quienes postularon. */}
+      {trip &&
+        trip.forma_asignacion === 'elijo_yo' &&
+        (trip.status === 'ofertas_enviadas' || trip.status === 'esperando_eleccion') && (
+          <div className="mb-6">
+            <ElegirTransportista tripId={trip.id} puedeElegir={flagsDe(me).publicarCarga} />
+          </div>
+        )}
 
       {/* frente6-publicar-repetir: la misma carga otra vez, cambiando la fecha. */}
       {trip?.status === 'entregado' && flagsDe(me).publicarCarga && (

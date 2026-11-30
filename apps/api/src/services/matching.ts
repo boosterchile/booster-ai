@@ -58,6 +58,9 @@ export interface MatchingResult {
   offers: OfferRow[];
 }
 
+/** «Todos los que cumplen» en «Elijo yo»: tope de invitaciones por carga. */
+export const INVITADOS_TODOS_TOPE = 50;
+
 export class TripRequestNotFoundError extends Error {
   constructor(public readonly tripId: string) {
     super(`Trip ${tripId} not found`);
@@ -316,6 +319,13 @@ async function runMatchingInner(opts: RunMatchingOptions): Promise<MatchingResul
         return await finalizeNoCandidates(tx, trip.id, 'no_vehicle_with_capacity');
       }
 
+      // ADR-095: en «Elijo yo» el generador decide a cuántos se invita (NULL =
+      // todos los que cumplen) y la invitación dura lo que el plazo para elegir.
+      const eligeGenerador = trip.formaAsignacion === 'elijo_yo';
+      const maxOfertas = eligeGenerador
+        ? (trip.invitadosMax ?? INVITADOS_TODOS_TOPE)
+        : MATCHING_CONFIG.MAX_OFFERS_PER_REQUEST;
+
       // 4. Ranking (scoring + top-N): en proceso o en matching-engine (T10-21).
       const solicitud: SolicitudRanking =
         algorithmVersion === 'v2' && v2Weights
@@ -323,20 +333,23 @@ async function runMatchingInner(opts: RunMatchingOptions): Promise<MatchingResul
               algoritmo: 'v2',
               cargoWeightKg: cargoWeight,
               originRegionCode: trip.originRegionCode,
-              maxOfertas: MATCHING_CONFIG.MAX_OFFERS_PER_REQUEST,
+              maxOfertas,
               pesos: v2Weights,
               candidatos: candidatosV2,
             }
           : {
               algoritmo: 'v1',
               cargoWeightKg: cargoWeight,
-              maxOfertas: MATCHING_CONFIG.MAX_OFFERS_PER_REQUEST,
+              maxOfertas,
               candidatos: candidatosV1,
             };
       const resultado = await ranking.rankear(solicitud);
       rankeo = { solicitud, resultado };
 
-      const expiresAt = new Date(Date.now() + MATCHING_CONFIG.OFFER_TTL_MINUTES * 60_000);
+      const expiresAt =
+        eligeGenerador && trip.plazoEleccionHasta
+          ? trip.plazoEleccionHasta
+          : new Date(Date.now() + MATCHING_CONFIG.OFFER_TTL_MINUTES * 60_000);
       // ADR-094, frente 3: la oferta lleva lo que recibe el transportista
       // (precio del viaje menos la comisión congelada), nunca el precio del
       // viaje. Sin tasa congelada, el precio publicado pasa sin cambio.
@@ -353,6 +366,11 @@ async function runMatchingInner(opts: RunMatchingOptions): Promise<MatchingResul
         status: 'pendiente' as const,
         proposedPriceClp: proposedPrice,
         expiresAt,
+        // El generador lo ve al elegir (ADR-095, decisión 4). Solo v2 lo sabe.
+        retornoConCarga:
+          'backhaulSignal' in c && typeof c.backhaulSignal === 'string'
+            ? c.backhaulSignal !== 'no_signal'
+            : null,
       }));
 
       // 5. Crear offers.

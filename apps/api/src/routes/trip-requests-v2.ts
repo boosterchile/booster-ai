@@ -3,6 +3,7 @@ import type { Logger } from '@booster-ai/logger';
 import {
   MENSAJES,
   abrirDisputaSchema,
+  anticipoHuella,
   cambioPropuestoSchema,
   datosLibresInputSchema,
   enviarMensajeCortoBodySchema,
@@ -44,6 +45,10 @@ import { issuesPublicos, zValidator } from '../lib/validation.js';
 import { getBusinessCounter } from '../observability/business-metrics.js';
 import { setResultAttributes, withBusinessSpan } from '../observability/business-span.js';
 import { leerFotoEntrega } from '../services/almacen-evidencia-entrega.js';
+import {
+  formasParaPublicar,
+  resolverAsignacionAlPublicar,
+} from '../services/asignacion-al-publicar.js';
 import { desglosePropuesto, leerComercialViaje } from '../services/cambio-carga-comercial.js';
 import { cambiaComercial } from '../services/cambio-carga-valores.js';
 import { cancelarCarga } from '../services/cancelar-carga.js';
@@ -64,6 +69,7 @@ import {
 import { armarDatosGuia } from '../services/datos-guia-despacho.js';
 import { editarCargaPreMatch } from '../services/editar-carga.js';
 import { editarDatosLibres } from '../services/editar-datos-libres.js';
+import { elegirPostulante, listarPostulantes } from '../services/eleccion-transportista.js';
 import type { EmitirCertificadoConfig } from '../services/emitir-certificado-viaje.js';
 import { estimarHuellaDeRuta } from '../services/estimar-huella-de-ruta.js';
 import { geocodificarOrigen } from '../services/geocodificar-origen.js';
@@ -211,6 +217,8 @@ function pagoParaGenerador(pago: PagoViajeVista): Omit<PagoViajeVista, 'eventos'
   const { eventos: _eventos, ...resto } = pago;
   return resto;
 }
+
+const elegirBodySchema = z.object({ oferta_id: z.string().uuid() });
 
 /** Cuántas cargas recientes se miran para armar los lugares usados. */
 const CARGAS_PARA_LUGARES = 200;
@@ -406,6 +414,17 @@ export function createTripRequestsV2Routes(opts: {
       };
     }
 
+    // ADR-095 §1 — forma de asignar. Sin pedido, automática, como siempre.
+    const asignacion = resolverAsignacionAlPublicar({
+      pedido: input.asignacion,
+      publicadaEn: new Date(),
+      inicioVentana: new Date(input.pickup_window.start_at),
+      formasActivas: appConfig.ASIGNACION_FORMAS_ACTIVAS,
+    });
+    if (!asignacion.ok) {
+      return c.json({ error: asignacion.code, code: asignacion.code }, 422);
+    }
+
     const origenPunto = puntoNumerico(input.origin.latitude, input.origin.longitude);
 
     const [trip] = await opts.db
@@ -416,6 +435,7 @@ export function createTripRequestsV2Routes(opts: {
         createdByUserId: auth.userContext.user.id,
         // editar-anular-cargas §6.1: el mismo mapeo que usa la edición (PUT).
         ...valoresViajeDesdeInput(input),
+        ...asignacion.valores,
         ...(congelado
           ? {
               comisionPctAplicada: congelado.comisionPct.toFixed(2),
@@ -585,6 +605,29 @@ export function createTripRequestsV2Routes(opts: {
     return c.json({
       trip_requests: filasListaUnicas(rows).map((row) => serializarFilaLista(row)),
     });
+  });
+
+  // ---------------------------------------------------------------------
+  // GET /formas-asignacion?inicio=<ISO> — qué formas de asignar puede elegir
+  // el generador para una carga con ese inicio de retiro (ADR-095 §1). Con
+  // todo apagado responde solo `automatica`.
+  // ---------------------------------------------------------------------
+  app.get('/formas-asignacion', async (c) => {
+    const auth = requireShipperAuth(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const inicio = z.string().datetime().safeParse(c.req.query('inicio'));
+    if (!inicio.success) {
+      return c.json({ error: 'invalid_query', code: 'invalid_query' }, 400);
+    }
+    return c.json(
+      formasParaPublicar({
+        ahora: new Date(),
+        inicioVentana: new Date(inicio.data),
+        formasActivas: appConfig.ASIGNACION_FORMAS_ACTIVAS,
+      }),
+    );
   });
 
   // ---------------------------------------------------------------------
@@ -1354,6 +1397,91 @@ export function createTripRequestsV2Routes(opts: {
   });
 
   // ---------------------------------------------------------------------
+  // GET /:id/postulantes — quiénes postularon a una carga «Elijo yo», en el
+  // orden del matching (ADR-095 §2 y decisión 4).
+  // ---------------------------------------------------------------------
+  app.get('/:id/postulantes', async (c) => {
+    const auth = requireShipperAuth(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const r = await listarPostulantes({
+      db: opts.db,
+      tripId: c.req.param('id'),
+      generadorEmpresaId: auth.activeMembership.empresa.id,
+    });
+    if (!r.ok) {
+      return c.json({ error: r.code, code: r.code }, 404);
+    }
+    return c.json({
+      estado: r.viaje.estado,
+      forma_asignacion: r.viaje.forma,
+      plazo_eleccion_hasta: r.viaje.plazoHasta,
+      postulantes: r.postulantes.map((p, indice) => ({
+        oferta_id: p.ofertaId,
+        empresa_id: p.empresaId,
+        empresa_nombre: p.empresaNombre,
+        orden: indice + 1,
+        viajes_en_booster: p.viajesEnBooster,
+        desistimientos_tardios: p.desistimientosTardios,
+        retorno_con_carga: p.retornoConCarga,
+        anticipo_huella: anticipoHuella({ tieneTeltonika: p.camionConTeltonika }),
+        postulado_en: p.postuladoEn,
+      })),
+    });
+  });
+
+  // ---------------------------------------------------------------------
+  // POST /:id/elegir — el generador elige a un postulante y el viaje queda
+  // asignado (ADR-095 §2). Dueño, administrador o despachador (§5).
+  // ---------------------------------------------------------------------
+  app.post('/:id/elegir', zValidator('json', elegirBodySchema), async (c) => {
+    const auth = requireShipperAuth(c, { requireActive: true });
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const sinPermiso = denegarPublicarCarga(c, auth.userContext);
+    if (sinPermiso) {
+      return sinPermiso;
+    }
+    const r = await elegirPostulante({
+      db: opts.db,
+      logger: opts.logger,
+      tripId: c.req.param('id'),
+      generadorEmpresaId: auth.activeMembership.empresa.id,
+      offerId: c.req.valid('json').oferta_id,
+      userId: auth.userContext.user.id,
+      origen: 'generador',
+      ...(opts.notifyTrackingLink ? { notifyTrackingLink: opts.notifyTrackingLink } : {}),
+      ...(opts.notifyTrackingLinkEmail
+        ? { notifyTrackingLinkEmail: opts.notifyTrackingLinkEmail }
+        : {}),
+    });
+    getBusinessCounter('asignacion_elecciones_total').add(1, {
+      forma: 'elijo_yo',
+      origen: 'generador',
+      resultado: r.ok ? 'asignada' : r.code,
+    });
+    if (!r.ok) {
+      const status = r.code === 'trip_not_found' ? 404 : 409;
+      return c.json({ error: r.code, code: r.code }, status);
+    }
+    return c.json(
+      {
+        assignment: {
+          id: r.assignment.id,
+          trip_request_id: r.assignment.tripId,
+          empresa_id: r.assignment.empresaId,
+          status: r.assignment.status,
+          accepted_at: r.assignment.acceptedAt,
+        },
+        postulaciones_sin_efecto: r.reemplazadas.length,
+      },
+      201,
+    );
+  });
+
+  // ---------------------------------------------------------------------
   // PUT /:id — edición total antes del match (editar-anular-cargas §6.1).
   // La lógica vive en services/editar-carga.ts; post-commit, igual que el
   // POST: geocodificar el origen y correr el matching.
@@ -1760,6 +1888,9 @@ function serializeTripDetail(
     pickup_window_end: row.pickupWindowEnd,
     proposed_price_clp: row.proposedPriceClp,
     modalidad_carga: row.modalidadCarga,
+    // ADR-095: forma de asignar y plazo para elegir.
+    forma_asignacion: row.formaAsignacion,
+    plazo_eleccion_hasta: row.plazoEleccionHasta,
     // editar-anular-cargas: datos libres (el generador los ve y los edita).
     consignee: {
       name: row.consigneeName,

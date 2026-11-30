@@ -19,6 +19,10 @@ export interface OfferTripRequestPayload {
   cargo_weight_kg: number | null;
   pickup_window_start: string | null;
   pickup_window_end: string | null;
+  /** ADR-095: en `elijo_yo` aceptar es postular. Ausente en un API anterior. */
+  forma_asignacion?: string;
+  /** Hasta cuándo elige el generador. */
+  plazo_eleccion_hasta?: string | null;
 }
 
 export type { OfferStatus } from '../lib/estados-carga.js';
@@ -47,6 +51,8 @@ interface OffersListResponse {
 }
 
 interface AcceptResponse {
+  /** ADR-095: true cuando la oferta quedó postulada y no hay asignación todavía. */
+  postulada?: boolean;
   offer: { id: string; status: string; responded_at: string };
   assignment: {
     id: string;
@@ -54,7 +60,7 @@ interface AcceptResponse {
     status: string;
     agreed_price_clp: number;
     accepted_at: string;
-  };
+  } | null;
   superseded_offer_ids: string[];
 }
 
@@ -154,6 +160,17 @@ export function useRejectOfferMutation() {
   return useMutation<RejectResponse, ApiError, { offerId: string; reason?: string }>({
     mutationFn: ({ offerId, reason }) =>
       api.post<RejectResponse>(`/offers/${offerId}/reject`, reason ? { reason } : {}),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['offers'] });
+    },
+  });
+}
+
+/** ADR-095 §2: retirar una postulación que el generador todavía no eligió. */
+export function useRetirarPostulacionMutation() {
+  const queryClient = useQueryClient();
+  return useMutation<{ offer: { id: string; status: string } }, ApiError, { offerId: string }>({
+    mutationFn: ({ offerId }) => api.post(`/offers/${offerId}/retirar`, {}),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['offers'] });
     },

@@ -687,6 +687,13 @@
       "when": 1782432000420,
       "tag": "0097_asignacion_el_generador_elige",
       "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1782518400420,
+      "tag": "0098_postulaciones",
+      "breakpoints": true
     }
   ]
 }

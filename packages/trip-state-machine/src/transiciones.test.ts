@@ -7,6 +7,7 @@ import {
   TRANSICIONES,
   TransicionViajeInvalidaError,
   aceptaDatosLibres,
+  aceptaPostulacion,
   aceptaSolicitudCambio,
   assertTransicion,
   esAceptableOferta,
@@ -195,6 +196,10 @@ describe('guards semánticos ≡ sets históricos de los services (T4)', () => {
 
   it('ADR-095: se elige solo en esperando_eleccion y se desiste solo de asignado', () => {
     expect(ESTADOS_VIAJE.filter(esElegiblePorGenerador)).toEqual(['esperando_eleccion']);
+    expect(ESTADOS_VIAJE.filter(aceptaPostulacion)).toEqual([
+      'ofertas_enviadas',
+      'esperando_eleccion',
+    ]);
     expect(ESTADOS_VIAJE.filter(esDesistiblePorTransportista)).toEqual(['asignado']);
   });
 

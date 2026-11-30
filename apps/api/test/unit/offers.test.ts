@@ -63,6 +63,10 @@ vi.mock('../../src/services/offer-actions.js', () => {
   };
 });
 
+vi.mock('../../src/services/eleccion-transportista.js', () => ({
+  retirarPostulacion: vi.fn(),
+}));
+
 const noop = (): void => undefined;
 const noopLogger = {
   trace: noop,
@@ -414,6 +418,74 @@ describe('POST /offers/:id/accept', () => {
       error: 'trip_already_assigned',
       code: 'trip_already_assigned',
     });
+  });
+});
+
+describe('ADR-095: postular y retirar', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+  const post = async (ruta: string, role = 'dueno') => {
+    const app = await buildAppWith({
+      db: makeStubDbForList([]),
+      userContext: buildUserContext({ role }),
+    });
+    return app.request(ruta, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+  };
+
+  it('aceptar en una carga «Elijo yo» responde 200 postulada, sin asignación', async () => {
+    const actions = await import('../../src/services/offer-actions.js');
+    vi.mocked(actions.acceptOffer).mockResolvedValueOnce({
+      postulada: true,
+      tripId: 'trip-1',
+      offer: {
+        id: 'off-1',
+        status: 'postulada',
+        respondedAt: new Date('2026-12-01T12:30:00Z'),
+      } as Awaited<ReturnType<typeof actions.acceptOffer>>['offer'],
+    });
+    const res = await post('/offers/off-1/accept');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      postulada: true,
+      offer: { id: 'off-1', status: 'postulada' },
+      assignment: null,
+      superseded_offer_ids: [],
+    });
+  });
+
+  it('retirar: 200 cuando se retira, con la empresa y el usuario de la sesión', async () => {
+    const eleccion = await import('../../src/services/eleccion-transportista.js');
+    vi.mocked(eleccion.retirarPostulacion).mockResolvedValueOnce({ ok: true });
+    const res = await post('/offers/off-1/retirar');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ offer: { id: 'off-1', status: 'retirada' } });
+    expect(eleccion.retirarPostulacion).toHaveBeenCalledWith(
+      expect.objectContaining({ offerId: 'off-1', empresaId: 'emp-carrier-1', userId: 'user-1' }),
+    );
+  });
+
+  it.each([
+    [{ ok: false, code: 'offer_not_found' }, 404],
+    [{ ok: false, code: 'offer_forbidden' }, 403],
+    [{ ok: false, code: 'no_postulada', status: 'elegida' }, 409],
+  ] as const)('retirar: %j → %i', async (resultado, status) => {
+    const eleccion = await import('../../src/services/eleccion-transportista.js');
+    vi.mocked(eleccion.retirarPostulacion).mockResolvedValueOnce(resultado);
+    const res = await post('/offers/off-1/retirar');
+    expect(res.status).toBe(status);
+    expect(await res.json()).toMatchObject({ code: resultado.code });
+  });
+
+  it('un conductor no puede retirar (ADR-095 §5)', async () => {
+    const eleccion = await import('../../src/services/eleccion-transportista.js');
+    const res = await post('/offers/off-1/retirar', 'conductor');
+    expect(res.status).toBe(403);
+    expect(eleccion.retirarPostulacion).not.toHaveBeenCalled();
   });
 });
 
