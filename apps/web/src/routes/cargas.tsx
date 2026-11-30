@@ -765,6 +765,7 @@ function CargaEditarPage({ me }: { me: MeOnboarded }) {
         <TripForm
           initialValues={inicial}
           submitLabel="Guardar cambios"
+          resumenTitulo="Antes de guardar"
           onSubmit={(values) => {
             setError(null);
             if (trip.status === 'ofertas_enviadas' && cambiaAlgoMaterial(inicial, values)) {
@@ -1275,7 +1276,7 @@ export function ventanaEnPalabras(desdeLocal: string, hastaLocal: string): strin
  * Lo que se va a publicar, antes del botón (`.specs/frente6-publicar-repetir`
  * §Salidas 4). Sale de lo que el formulario tiene: no pide nada al API.
  */
-function ResumenAntesDePublicar({ valores }: { valores: TripFormValues }) {
+function ResumenAntesDePublicar({ valores, titulo }: { valores: TripFormValues; titulo: string }) {
   const desde = lugarCorto(valores.origin_address_raw);
   const hasta = lugarCorto(valores.destination_address_raw);
   if (desde.length === 0 || hasta.length === 0) {
@@ -1291,7 +1292,7 @@ function ResumenAntesDePublicar({ valores }: { valores: TripFormValues }) {
       data-testid="antes-de-publicar"
     >
       <h2 id="antes-de-publicar" className="font-semibold text-lg text-neutral-900">
-        Antes de publicar
+        {titulo}
       </h2>
       <p className="mt-1 font-medium text-neutral-900">
         {desde} → {hasta}
@@ -1332,6 +1333,7 @@ function TripForm({
   initialValues = EMPTY_FORM,
   submitLabel,
   lugares = SIN_LUGARES,
+  resumenTitulo = 'Antes de publicar',
 }: {
   onSubmit: (v: TripFormValues) => void;
   submitting: boolean;
@@ -1341,6 +1343,8 @@ function TripForm({
   submitLabel?: string;
   /** frente6-publicar-repetir: sucursales y lugares ya usados, si los hay. */
   lugares?: LugaresDelFormulario;
+  /** Título del resumen sobre el botón; la edición no publica. */
+  resumenTitulo?: string;
 }) {
   const {
     register,
@@ -1816,7 +1820,7 @@ function TripForm({
         </div>
       </section>
 
-      <ResumenAntesDePublicar valores={valores} />
+      <ResumenAntesDePublicar valores={valores} titulo={resumenTitulo} />
 
       {error && (
         <div className="rounded-md border border-danger-200 bg-danger-50 p-3 text-danger-700 text-sm">
