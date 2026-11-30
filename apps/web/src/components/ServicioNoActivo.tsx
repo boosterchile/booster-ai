@@ -8,7 +8,7 @@ type MeOnboarded = Extract<MeResponse, { needs_onboarding: false }>;
 
 /**
  * servicios-por-empresa: pantalla de un servicio que la empresa no tiene
- * activo (hoy, las ofertas de carga). El menú no lleva hasta acá; esto
+ * contratado (hoy, Booster Spot). El menú no lleva hasta acá; esto
  * responde a una URL directa.
  */
 export function ServicioNoActivo({ me, titulo }: { me: MeOnboarded; titulo: string }) {
@@ -17,8 +17,8 @@ export function ServicioNoActivo({ me, titulo }: { me: MeOnboarded; titulo: stri
       <div data-testid="servicio-no-activo" className="mx-auto w-full max-w-2xl">
         <EmptyState
           icon={<PowerOff className="h-8 w-8" aria-hidden />}
-          title="Tu empresa no tiene activo el servicio de ofertas de carga"
-          description="Tu flota, tus conductores y tus viajes propios siguen disponibles. Si quieres recibir ofertas de carga, escríbenos."
+          title="Tu empresa no tiene contratado Booster Spot"
+          description="Tu flota, tus conductores y tus viajes propios siguen disponibles. Con Booster Spot recibes ofertas de carga para tus retornos. Si quieres sumarlo, escríbenos."
           action={
             <Link to="/app" className={emptyStateActionClass}>
               Volver al inicio

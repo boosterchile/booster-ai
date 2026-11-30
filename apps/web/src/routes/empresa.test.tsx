@@ -155,6 +155,54 @@ describe('/app/empresa', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('servicio completo: Booster Fleet y Booster Spot contratados', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      id: 'e1',
+      legal_name: 'Transportes X',
+      carbon_measurement_enabled: true,
+    });
+    render(<EmpresaRoute />);
+    await screen.findByRole('switch', { name: /Mide la huella/i });
+    expect(screen.getByTestId('servicio-fleet')).toHaveTextContent('Contratado');
+    expect(screen.getByTestId('servicio-spot')).toHaveAttribute('data-contratado', 'true');
+    expect(screen.queryByText(/Escríbenos para sumarlo/)).not.toBeInTheDocument();
+  });
+
+  it('Booster Fleet solo: Booster Spot aparece como invitación', async () => {
+    const me = makeMe();
+    const empresa = me.active_membership?.empresa;
+    if (!empresa) {
+      throw new Error('el fixture trae empresa');
+    }
+    empresa.is_generador_carga = false;
+    empresa.recibe_ofertas_carga = false;
+    providedContext = { kind: 'onboarded', me };
+    vi.spyOn(api, 'get').mockResolvedValue({
+      id: 'e1',
+      legal_name: 'Transportes X',
+      carbon_measurement_enabled: true,
+    });
+    render(<EmpresaRoute />);
+    await screen.findByRole('switch', { name: /Mide la huella/i });
+    const spot = screen.getByTestId('servicio-spot');
+    expect(spot).toHaveAttribute('data-contratado', 'false');
+    expect(within(spot).getByRole('link', { name: /Escríbenos para sumarlo/ })).toBeInTheDocument();
+    expect(screen.getByTestId('servicio-fleet')).toHaveAttribute('data-contratado', 'true');
+  });
+
+  it('generadora pura: solo Booster Spot', async () => {
+    providedContext = { kind: 'onboarded', me: makeMe({ transportista: false }) };
+    vi.spyOn(api, 'get').mockResolvedValue({
+      id: 'e1',
+      legal_name: 'Transportes X',
+      carbon_measurement_enabled: true,
+    });
+    render(<EmpresaRoute />);
+    await screen.findByRole('switch', { name: /Mide la huella/i });
+    expect(screen.queryByTestId('servicio-fleet')).not.toBeInTheDocument();
+    expect(screen.getByTestId('servicio-spot')).toHaveAttribute('data-contratado', 'true');
+  });
+
   it('despachador no gestiona el opt-in', async () => {
     providedContext = { kind: 'onboarded', me: makeMe({ role: 'despachador' }) };
     const getSpy = vi.spyOn(api, 'get');

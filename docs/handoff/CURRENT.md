@@ -5,6 +5,17 @@
 **`main`**: igual a prod (`91eeca41`) salvo documentación. Terraform sin `apply` pendiente: el PO aplicó `infrastructure/` el 2026-11-30 a las 15:23Z desde un worktree limpio de `91eeca41` (2 altas, 1 cambio, 0 bajas: el bucket `delivery-evidence`, su permiso para la cuenta de ejecución y `DELIVERY_EVIDENCE_BUCKET` en el api; plan revisado antes y compuerta de secretos en verde).
 **Contrato**: `CLAUDE.md`. Frentes: `docs/frentes-vivos.md`.
 
+## Rediseño, frente 5: dos servicios, una aplicación
+
+**En `main`, con solicitud de release a la espera del PO** (spec `.specs/frente5-dos-servicios/`, goal del PO del 2026-11-30). Solo web; sin API, migración ni Terraform.
+
+- **Menú por servicio**: Booster Fleet solo ve Inicio · Flota · Viajes propios · Empresa; el servicio completo, Inicio · Flota · Viajes · Ofertas · Empresa. Ya lo armaba `navGroupsForMe` (frente 8); ahora lo comprueba una prueba.
+- **Cambio de empresa**: el menú de cuenta va al Inicio, cambia y vuelve al Inicio. `useSwitchCompany` deja activa de inmediato la membresía nueva (`conEmpresaActiva`) y después la confirma con `/me`. Sin eso, al salir de una empresa con Booster Fleet solo el Inicio redirigía al panel de flota con la empresa anterior todavía en caché.
+- **Empresa** muestra «Servicios contratados»; lo no contratado aparece ahí como invitación («Escríbenos para sumarlo», a ventas).
+- **Booster Spot** es el nombre del servicio de carga en la aplicación: Ofertas («Ofertas de Booster Spot»), el aviso de servicio no contratado, Zonas y la sección del panel que lo habilita por empresa. «Match de Carga» no aparecía en el código; el contrato (`recibe_ofertas_carga`, rutas) no cambia.
+- **Prueba**: `apps/web/e2e-conductor/dos-servicios.spec.ts`, con una dueña de tres empresas (`seed:dos-servicios-e2e`): menú de cada servicio y diez cambios de empresa desde pantallas que la otra no tiene, ninguno en «Sin permisos».
+- **Fuera**: Cobra hoy no se construye; el dato de retornos vacíos y kilómetros vacíos evitados no existe (la invitación sale sin dato propio); los Términos no se tocaron.
+
 ## Desviación de combustible confiable: entregas 1 a 3d (nov-2026)
 
 Spec `.specs/desviacion-combustible-confiable/` (D1–D4 del PO) y `plan.md`. **En prod desde el 2026-11-27** (`ec3ddf02`, run 46068818281): #1129, el paquete puro `packages/fuel-deviation` con su prueba retrospectiva (0 desviaciones al cliente en 30 días en los seis camiones con CAN; la regla vigente daba 28 en 17 días en JLKT54), y #1130, el registro de cargas (migración 0093 `cargas_combustible`, `/vehiculos/:id/cargas-combustible` y la sección en la ficha del vehículo). Prod corregido por SQL el 2026-11-27 (pedido del PO): KFKW23 `83` + 560 L, PLFL57 `83`, LFGR63 200→560 L, KZXB64 600→500 L.

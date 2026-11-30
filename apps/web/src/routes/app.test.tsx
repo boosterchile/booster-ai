@@ -23,6 +23,8 @@ vi.mock('../components/ProtectedRoute.js', () => ({
 }));
 
 vi.mock('@tanstack/react-router', () => ({
+  // El menú de cuenta vuelve al Inicio al cambiar de empresa.
+  useNavigate: () => async () => undefined,
   Link: ({ children, to, ...props }: { children: ReactNode; to?: string }) => (
     <a href={to} {...props}>
       {children}

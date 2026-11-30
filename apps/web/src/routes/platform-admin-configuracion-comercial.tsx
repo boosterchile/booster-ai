@@ -366,12 +366,12 @@ function Pagina() {
       />
 
       <BanderaPorEmpresa
-        titulo="Ofertas de carga"
-        descripcion="Servicio de matching con generadores de carga. Una empresa transportista deshabilitada no recibe ofertas ni ve Ofertas, Cobra hoy, Liquidaciones ni Zonas de matching: opera con Booster Fleet y sus viajes propios."
+        titulo="Booster Spot"
+        descripcion="Servicio de carga: ofertas de generadores para la flota. Una empresa transportista deshabilitada no recibe ofertas ni ve Ofertas, Cobra hoy, Liquidaciones ni Zonas de matching: opera con Booster Fleet y sus viajes propios."
         ruta="/admin/configuracion-comercial/ofertas-carga"
         claveLista="transportistas"
         claveFila="transportista"
-        nombre="servicio de ofertas de carga"
+        nombre="servicio Booster Spot"
         vacio="No hay empresas transportistas."
       />
 

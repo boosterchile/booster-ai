@@ -31,7 +31,7 @@ export function OfertasRoute() {
         // servicios-por-empresa: transportista sin ofertas de carga.
         const empresa = ctx.me.active_membership?.empresa;
         if (empresa?.is_transportista && !flagsDe(ctx.me).ofertasCarga) {
-          return <ServicioNoActivo me={ctx.me} titulo="Ofertas activas" />;
+          return <ServicioNoActivo me={ctx.me} titulo="Ofertas de Booster Spot" />;
         }
         return <OfertasPage me={ctx.me} />;
       }}
@@ -51,7 +51,7 @@ function OfertasPage({ me }: { me: MeOnboarded }) {
   const abiertosQuery = useViajesAbiertos({ enabled: isCarrier && flags.aceptarOferta });
 
   return (
-    <Layout me={me} title="Ofertas activas">
+    <Layout me={me} title="Ofertas de Booster Spot">
       {/* Header de página: en mobile stack vertical (título arriba,
           descripción debajo, botones full-width). En sm+ vuelve al
           layout horizontal compacto. Antes era flex row fijo y
@@ -59,7 +59,7 @@ function OfertasPage({ me }: { me: MeOnboarded }) {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <h1 className="font-bold text-2xl text-neutral-900 tracking-tight sm:text-3xl">
-            Ofertas activas
+            Ofertas de Booster Spot
           </h1>
           <p className="mt-1 text-neutral-600 text-sm">
             Cargas disponibles para tu empresa. Las ofertas expiran en 1 hora. También puedes

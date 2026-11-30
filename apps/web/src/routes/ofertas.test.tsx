@@ -21,6 +21,8 @@ vi.mock('../components/ProtectedRoute.js', () => ({
 }));
 
 vi.mock('@tanstack/react-router', () => ({
+  // El menú de cuenta vuelve al Inicio al cambiar de empresa.
+  useNavigate: () => async () => undefined,
   Link: ({ children, to, ...props }: { children: ReactNode; to?: string }) => (
     <a href={to} {...props}>
       {children}
@@ -244,7 +246,7 @@ describe('OfertasRoute', () => {
     Object.assign(me.active_membership?.empresa ?? {}, { recibe_ofertas_carga: false });
     providedContext = { kind: 'onboarded', me };
     renderWithQueryClient(<OfertasRoute />);
-    expect(screen.getByTestId('servicio-no-activo')).toHaveTextContent('Ofertas activas');
+    expect(screen.getByTestId('servicio-no-activo')).toHaveTextContent('Ofertas de Booster Spot');
     expect(useOffersMineMock).not.toHaveBeenCalled();
   });
 });
