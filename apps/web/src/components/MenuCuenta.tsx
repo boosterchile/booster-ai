@@ -50,9 +50,24 @@ export function MenuCuenta({ me }: { me: MeOnboarded }) {
   // vez después: el Inicio de la empresa anterior puede haber redirigido (el
   // de Booster Fleet solo lleva al panel de flota) y cada empresa tiene el suyo.
   async function cambiarEmpresa(empresaId: string) {
-    await navigate({ to: '/app' });
-    await switchTo(empresaId);
-    await navigate({ to: '/app' });
+    // Si la persona pulsa o teclea algo mientras se cambia la empresa, ya
+    // eligió a dónde ir: la segunda vuelta al Inicio no la saca de ahí.
+    let interactuo = false;
+    const marcar = () => {
+      interactuo = true;
+    };
+    document.addEventListener('pointerdown', marcar, true);
+    document.addEventListener('keydown', marcar, true);
+    try {
+      await navigate({ to: '/app' });
+      await switchTo(empresaId);
+      if (!interactuo) {
+        await navigate({ to: '/app' });
+      }
+    } finally {
+      document.removeEventListener('pointerdown', marcar, true);
+      document.removeEventListener('keydown', marcar, true);
+    }
   }
 
   // ADR-034: solo empresas comerciales; las organizaciones stakeholder no se cambian aquí.

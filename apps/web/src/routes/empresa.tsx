@@ -133,7 +133,7 @@ function EmpresaPage({ me }: { me: MeOnboarded }) {
           </div>
         </div>
 
-        {empresa ? <ServiciosContratados empresa={empresa} /> : null}
+        {empresa ? <ServiciosContratados empresa={empresa} administra={canManage} /> : null}
 
         <TarjetaZonas me={me} />
 
@@ -245,7 +245,10 @@ type EmpresaActiva = NonNullable<NonNullable<MeOnboarded['active_membership']>['
  * Qué servicios de Booster tiene la empresa (`.specs/frente5-dos-servicios`
  * §3). Lo no contratado aparece aquí como invitación; el menú no lo muestra.
  */
-function ServiciosContratados({ empresa }: { empresa: EmpresaActiva }) {
+function ServiciosContratados({
+  empresa,
+  administra,
+}: { empresa: EmpresaActiva; administra: boolean }) {
   const servicios: { nombre: string; descripcion: string; contratado: boolean }[] = [];
   if (empresa.is_transportista) {
     servicios.push({
@@ -281,6 +284,18 @@ function ServiciosContratados({ empresa }: { empresa: EmpresaActiva }) {
                 <div className="max-w-xl">
                   <p className="font-medium text-neutral-900 text-sm">{s.nombre}</p>
                   <p className="mt-1 text-neutral-600 text-sm">{s.descripcion}</p>
+                  {/* D2: Dispositivos salió del menú; se llega desde aquí. */}
+                  {s.nombre === 'Booster Fleet' && administra && (
+                    <p className="mt-1 text-sm">
+                      <Link
+                        to="/app/admin/dispositivos"
+                        data-testid="empresa-dispositivos"
+                        className="font-medium text-primary-700 underline"
+                      >
+                        Equipos instalados en tus camiones
+                      </Link>
+                    </p>
+                  )}
                   {!s.contratado && (
                     <p className="mt-1 text-neutral-700 text-sm">
                       Tu empresa no lo tiene contratado.{' '}

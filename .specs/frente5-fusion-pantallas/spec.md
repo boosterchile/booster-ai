@@ -112,7 +112,7 @@ Cada una es un PR que se puede liberar solo, en este orden:
 
 1. **Empresa** (Zonas y Equipo como tarjetas, redirecciones). La más chica; no toca la regresión visual. **Hecha** (2026-11-30): la entrada Empresa del menú la ve todo operador, porque Equipo, que todos veían, ahora vive ahí; el enlace a Dispositivos desde Empresa (D2) llega con la entrega de Flota, cuando Dispositivos salga del menú.
 2. **Viajes** (`/app/viajes` con sus vistas, Pagos dentro, Rutas como acción). **Hecha** (2026-11-30), con la ampliación del API de «Entradas». «Hoy» es lo que pide atención ahora (retiro de hoy o atrasado, lo ya retirado y lo cancelado hace poco); «Próximos», lo que se retira después de hoy en hora de Santiago. Servicios, Rutas, Cobra hoy y Liquidaciones siguen en `navSectionsForMe` como accesos del Inicio; el menú los deja dentro de Viajes.
-3. **Flota** (vistas, Vehículos y Conductores como listas, Dispositivos fuera del menú; regenera las referencias visuales).
+3. **Flota** (vistas, Vehículos y Conductores como listas, Dispositivos fuera del menú; regenera las referencias visuales). **Hecha** (2026-11-30). `/app/booster-fleet` no redirige para el dueño y el admin de una empresa con Booster Fleet solo: es su Inicio y muestra la misma pantalla en esa dirección, para que el menú distinga Inicio de Flota; para los demás redirige a `/app/flota`. Trayectos queda enlazado desde la pantalla hasta la entrega 4, que lo lleva a la ficha. Dispositivos se abre desde Empresa (D2).
 4. **Ficha única de camión** (fusiona las dos fichas y retira `/app/trayectos`). La más grande: `vehiculos.tsx` tiene 1.447 líneas.
 
 ## Decisiones del PO del 2026-11-30

@@ -172,6 +172,11 @@ describe('/app/empresa', () => {
     render(<EmpresaRoute />);
     await screen.findByRole('switch', { name: /Mide la huella/i });
     expect(screen.getByTestId('servicio-fleet')).toHaveTextContent('Contratado');
+    // D2: Dispositivos ya no está en el menú; quien administra llega desde aquí.
+    expect(screen.getByTestId('empresa-dispositivos')).toHaveAttribute(
+      'href',
+      '/app/admin/dispositivos',
+    );
     expect(screen.getByTestId('servicio-spot')).toHaveAttribute('data-contratado', 'true');
     expect(screen.queryByText(/Escríbenos para sumarlo/)).not.toBeInTheDocument();
   });

@@ -52,8 +52,8 @@ vi.mock('../../components/map/FleetMap.js', () => ({
 
 const { OfertasRoute } = await import('../../routes/ofertas.js');
 const { ViajesRoute } = await import('../../routes/viajes.js');
-const { CumplimientoRoute } = await import('../../routes/cumplimiento.js');
-const { FlotaRoute } = await import('../../routes/flota.js');
+const { PanelCumplimiento } = await import('../../routes/cumplimiento.js');
+const { MapaFlota } = await import('../../routes/flota.js');
 const { VehiculosListRoute } = await import('../../routes/vehiculos.js');
 const { ConductoresListRoute } = await import('../../routes/conductores.js');
 
@@ -296,12 +296,12 @@ describe('caché del inicio compatible con las pantallas dueñas', () => {
     expect(screen.getByText('Sin conductor asignado')).toBeInTheDocument();
     serviciosPagina.unmount();
 
-    const cumplimientoPagina = renderEn(client, <CumplimientoRoute />);
+    const cumplimientoPagina = renderEn(client, <PanelCumplimiento />);
     expect(await screen.findByText('Vencidos')).toBeInTheDocument();
-    expect(screen.getByText('Cumplimiento normativo')).toBeInTheDocument();
+    expect(screen.getByText('Documentos de la flota')).toBeInTheDocument();
     cumplimientoPagina.unmount();
 
-    const flotaPagina = renderEn(client, <FlotaRoute />);
+    const flotaPagina = renderEn(client, <MapaFlota />);
     expect(await screen.findByTestId('fleet-map')).toHaveAttribute('data-count', '1');
     expect(
       screen.getByTestId('fleet-map').querySelector('[data-marker-plate="ABCD12"]'),

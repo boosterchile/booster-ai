@@ -48,7 +48,15 @@ vi.mock('../components/Layout.js', () => ({
   Layout: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 
-const { BoosterFleetRoute } = await import('./booster-fleet.js');
+const { PanelFlota } = await import('../components/booster-fleet/panel-flota.js');
+const { puedeVerBoosterFleet } = await import('../components/booster-fleet/use-panel.js');
+
+/** El panel es la base de la pantalla Flota; aquí se monta en su vista de combustible. */
+function BoosterFleetRoute() {
+  return providedContext.kind === 'onboarded' && puedeVerBoosterFleet(providedContext.me) ? (
+    <PanelFlota vista="combustible" />
+  ) : null;
+}
 
 const VEHICULO = '11111111-1111-4111-8111-111111111111';
 const CONDUCTOR = '55555555-5555-4555-8555-555555555555';
@@ -332,12 +340,26 @@ describe('BoosterFleetRoute', () => {
     expect(screen.getByText('77,7')).toBeInTheDocument();
   });
 
-  it('un despachador ve que el control es del dueño', () => {
-    const get = vi.spyOn(api, 'get');
-    providedContext = { kind: 'onboarded', me: me('despachador') };
-    wrap(<BoosterFleetRoute />);
-    expect(screen.getByText(/control de flota del dueño/)).toBeInTheDocument();
-    expect(get).not.toHaveBeenCalled();
+  it('las vistas de mantenciones y de contenido propio reemplazan la grilla de combustible', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(panel());
+    providedContext = { kind: 'onboarded', me: me() };
+    const { unmount } = wrap(
+      <PanelFlota vista="mantenciones" selector={<nav aria-label="Vistas de Flota" />} />,
+    );
+    expect(await screen.findByTestId('flota-vista-mantenciones-contenido')).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Vistas de Flota' })).toBeInTheDocument();
+    // Las cifras de la cabecera siguen; la lista de combustible no.
+    expect(screen.getByTestId('flota-camiones')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Combustible ·/ })).not.toBeInTheDocument();
+    unmount();
+
+    wrap(
+      <PanelFlota vista="otra">
+        <p>contenido de la vista</p>
+      </PanelFlota>,
+    );
+    expect(await screen.findByText('contenido de la vista')).toBeInTheDocument();
+    expect(screen.queryByTestId('flota-vista-mantenciones-contenido')).not.toBeInTheDocument();
   });
 
   it('la primera oración nombra la patente y la desviación, con su hora, litros y lugar', async () => {
