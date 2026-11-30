@@ -45,6 +45,10 @@ vi.mock('../../src/services/analisis-combustible.js', () => ({
   depsAnalisisDb: vi.fn(() => ({ marca: 'deps-db' })),
 }));
 
+vi.mock('../../src/services/cerrar-cargas-sin-transportista.js', () => ({
+  cerrarCargasSinTransportista: vi.fn(),
+}));
+
 vi.mock('../../src/jobs/reap-inert-idp-accounts.js', () => ({
   reapInertIdpAccounts: vi.fn(),
   fetchReaperFacts: vi.fn(),
@@ -69,6 +73,9 @@ const { procesarCobranzaCobraHoy } = await import(
 const { purgarPosicionesMovil } = await import('../../src/services/purgar-posiciones-movil.js');
 const { analizarCombustibleFlota, depsAnalisisDb } = await import(
   '../../src/services/analisis-combustible.js'
+);
+const { cerrarCargasSinTransportista } = await import(
+  '../../src/services/cerrar-cargas-sin-transportista.js'
 );
 const { cobrarMembershipsMensual } = await import(
   '../../src/services/cobrar-memberships-mensual.js'
@@ -248,6 +255,20 @@ describe('POST /admin/jobs/analizar-combustible', () => {
     expect(analizarCombustibleFlota).toHaveBeenCalledWith(
       expect.objectContaining({ deps: { marca: 'deps-db' }, ahora: expect.any(Date) }),
     );
+  });
+});
+
+describe('POST /admin/jobs/cerrar-plazos-asignacion', () => {
+  it('cierra las cargas sin transportista y devuelve los conteos', async () => {
+    (cerrarCargasSinTransportista as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      expiradas: ['v1', 'v2'],
+      ofertasExpiradas: 3,
+    });
+    const app = await buildApp();
+    const res = await app.request('/admin/jobs/cerrar-plazos-asignacion', { method: 'POST' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, cargas_expiradas: 2, ofertas_expiradas: 3 });
+    expect(cerrarCargasSinTransportista).toHaveBeenCalledOnce();
   });
 });
 
