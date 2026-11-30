@@ -200,7 +200,16 @@ describe('evidenciaEntregaPublica', () => {
       distancia_m: 40,
       con_evidencia_posicion: true,
       receptor_nombre: 'Marta Rojas',
+      tiene_foto: false,
     });
+    expect(
+      evidenciaEntregaPublica({
+        deliveryPositionStatus: 'en_destino',
+        deliveryDistanceM: 40,
+        deliveryReceiverName: null,
+        deliveryEvidenceUrl: 'gs://b/entregas/a/x.jpg',
+      })?.tiene_foto,
+    ).toBe(true);
     expect(
       evidenciaEntregaPublica({
         deliveryPositionStatus: 'lejos',

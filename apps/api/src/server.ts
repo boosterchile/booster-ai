@@ -95,6 +95,7 @@ import { createTripRequestsRoutes } from './routes/trip-requests.js';
 import { createVehiculosRoutes } from './routes/vehiculos.js';
 import { createViajesPropiosRoutes } from './routes/viajes-propios.js';
 import { createMePushSubscriptionRoutes, createWebpushPublicRoutes } from './routes/webpush.js';
+import { bucketEvidenciaEfectivo } from './services/almacen-evidencia-entrega.js';
 import {
   cargarCandidatosBackfill,
   contarCandidatosBackfill,
@@ -592,6 +593,11 @@ export function createServer(opts: CreateServerOptions): Hono {
         logger,
         certConfig,
         documentClosePolicy,
+        // `.specs/foto-entrega`: el generador ve la foto de la entrega.
+        deliveryEvidenceBucket: bucketEvidenciaEfectivo(
+          config.NODE_ENV,
+          config.DELIVERY_EVIDENCE_BUCKET,
+        ),
         ...(opts.notify ? { notify: opts.notify } : {}),
         // Enlace de seguimiento vigente al destinatario cuando cambia su contacto.
         ...(opts.notifyTrackingLink ? { notifyTrackingLink: opts.notifyTrackingLink } : {}),
@@ -786,6 +792,11 @@ export function createServer(opts: CreateServerOptions): Hono {
       db: opts.db,
       logger,
       certConfig,
+      // `.specs/foto-entrega`: foto de la entrega del conductor.
+      deliveryEvidenceBucket: bucketEvidenciaEfectivo(
+        config.NODE_ENV,
+        config.DELIVERY_EVIDENCE_BUCKET,
+      ),
       // `.specs/frente2-cierre` D2: «Enviar al cliente» del certificado de un viaje propio.
       emailSender,
       // Cierre flexible documental (ADR-070, F4-4a) en el POD del carrier.

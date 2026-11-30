@@ -145,6 +145,23 @@ describe('textoEvidencia', () => {
   it('sin dato', () => {
     expect(textoEvidencia(null)).toBeNull();
   });
+  it('con foto lo dice, haya o no evidencia de posición', () => {
+    const base = { estado: 'en_destino', receptor_nombre: null, tiene_foto: true };
+    expect(textoEvidencia({ ...base, distancia_m: 40, con_evidencia_posicion: true })).toBe(
+      'Confirmada a 40 m del destino, con foto.',
+    );
+    expect(textoEvidencia({ ...base, distancia_m: null, con_evidencia_posicion: true })).toBe(
+      'Confirmada en el destino, con foto.',
+    );
+    expect(
+      textoEvidencia({
+        ...base,
+        estado: 'lejos',
+        distancia_m: 9000,
+        con_evidencia_posicion: false,
+      }),
+    ).toBe('Entrega sin evidencia de posición, con foto.');
+  });
 });
 
 describe('horas', () => {

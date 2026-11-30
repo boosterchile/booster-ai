@@ -477,6 +477,76 @@ resource "google_storage_bucket_iam_member" "chat_attachments_runtime" {
   member = "serviceAccount:${google_service_account.cloud_run_runtime.email}"
 }
 
+# =============================================================================
+# DELIVERY EVIDENCE — foto de la entrega (.specs/foto-entrega)
+# =============================================================================
+# Bucket privado para la foto que el conductor adjunta al confirmar una
+# entrega. El api escribe y lee el objeto y entrega la imagen él mismo, con la
+# autorización de cada lectura: no hay URL firmadas ni acceso desde el
+# navegador, por eso no lleva CORS. Es evidencia operacional de la entrega, no
+# un documento tributario: se borra a los 730 días.
+resource "google_storage_bucket" "delivery_evidence" {
+  name          = "${var.project_id}-delivery-evidence-${var.environment}"
+  project       = google_project.booster_ai.project_id
+  location      = var.region
+  storage_class = "STANDARD"
+
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+
+  # Trivy IaC AVD-GCP-0066: CMEK con la key operacional compartida. Las fotos
+  # pueden mostrar personas y patentes.
+  encryption {
+    default_kms_key_name = google_kms_crypto_key.storage_operational.id
+  }
+
+  # Trivy IaC AVD-GCP-0002: registros de acceso.
+  logging {
+    log_bucket        = google_storage_bucket.access_logs.name
+    log_object_prefix = "delivery-evidence/"
+  }
+
+  versioning {
+    enabled = true
+  }
+
+  # Versiones archivadas: 7 días más y se borran.
+  lifecycle_rule {
+    condition {
+      age        = 7
+      with_state = "ARCHIVED"
+    }
+    action {
+      type = "Delete"
+    }
+  }
+
+  lifecycle_rule {
+    condition {
+      age = 730
+    }
+    action {
+      type = "Delete"
+    }
+  }
+
+  labels = {
+    env        = var.environment
+    managed_by = "terraform"
+    purpose    = "delivery-evidence"
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
+# La cuenta de ejecución de Cloud Run escribe y lee las fotos. Permiso sobre
+# este bucket, no sobre el proyecto.
+resource "google_storage_bucket_iam_member" "delivery_evidence_runtime" {
+  bucket = google_storage_bucket.delivery_evidence.name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${google_service_account.cloud_run_runtime.email}"
+}
+
 # ADR-039 — Site Settings Runtime Configuration: write IAM para Site
 # Settings Editor sobre el bucket public_assets ya existente.
 #

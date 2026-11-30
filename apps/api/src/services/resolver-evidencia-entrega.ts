@@ -123,11 +123,14 @@ export function evidenciaEntregaPublica(row: {
   deliveryPositionStatus: string | null;
   deliveryDistanceM: number | null;
   deliveryReceiverName: string | null;
+  /** Ubicación de la foto de la entrega (`.specs/foto-entrega`); no sale, solo si existe. */
+  deliveryEvidenceUrl?: string | null;
 }): {
   estado: string;
   distancia_m: number | null;
   con_evidencia_posicion: boolean;
   receptor_nombre: string | null;
+  tiene_foto: boolean;
 } | null {
   if (!row.deliveryPositionStatus) {
     return null;
@@ -137,5 +140,6 @@ export function evidenciaEntregaPublica(row: {
     distancia_m: row.deliveryDistanceM,
     con_evidencia_posicion: row.deliveryPositionStatus === 'en_destino',
     receptor_nombre: row.deliveryReceiverName,
+    tiene_foto: Boolean(row.deliveryEvidenceUrl),
   };
 }

@@ -9,6 +9,7 @@ import {
 import { z } from 'zod';
 import { checkCertificateBackendInvariants } from './certificate-backend-invariants.js';
 import { checkGcpConfigInvariants } from './gcp-config-invariants.js';
+import { checkEvidenciaBucketInvariants } from './services/almacen-evidencia-entrega.js';
 
 // `booleanFlag` (anti-footgun de z.coerce.boolean) se importa de
 // `@booster-ai/config` — antes había una copia local byte-idéntica acá.
@@ -173,6 +174,15 @@ export const apiEnvSchema = commonEnvSchema
      *   el endpoint de subida devuelve 503 (sin GCS no se puede archivar).
      */
     TRANSPORT_DOCUMENTS_BUCKET: z.string().min(1).optional(),
+
+    /**
+     * Foto de la entrega (`.specs/foto-entrega`). Bucket GCS privado donde el
+     * api guarda la foto que el conductor adjunta al confirmar, bajo
+     * `entregas/{asignacionId}/{uuid}.{ext}`. En pruebas acepta `file:<dir>`
+     * (disco), vetado en producción. Optional: sin él, subir responde 503 y
+     * la entrega se confirma igual.
+     */
+    DELIVERY_EVIDENCE_BUCKET: z.string().min(1).optional(),
 
     /**
      * Instrucciones de retiro (spec instrucciones-retiro).
@@ -943,6 +953,11 @@ export const apiEnvSchema = commonEnvSchema
         nodeEnv: env.NODE_ENV,
         signingKeyId: env.CERTIFICATE_SIGNING_KEY_ID,
         certificatesBucket: env.CERTIFICATES_BUCKET,
+      }),
+      // Backend de disco de la foto de entrega (pruebas) vetado en producción.
+      ...checkEvidenciaBucketInvariants({
+        nodeEnv: env.NODE_ENV,
+        bucket: env.DELIVERY_EVIDENCE_BUCKET,
       }),
     ];
     for (const message of errors) {
