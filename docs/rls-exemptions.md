@@ -29,6 +29,7 @@ Al agregar una tabla sin `empresa_id`, se documenta aquí en el mismo PR. Una ta
 | `certificadosViaje` | `certificados_viaje` | Versiones del certificado de un viaje (HC-001 p3a). Igual que `tripMetrics`: se filtra por `trip_id`, ya validado contra el tenant; /verify es público por diseño (código de seguimiento). |
 | `tripChangeRequests` | `solicitudes_cambio_viaje` | Solicitudes de cambio de una carga asignada (editar-anular-cargas M3). Se leen y escriben bajo el lock de un viaje ya validado contra la empresa generadora, o por una asignación validada contra la transportista. |
 | `chatMessages` | `mensajes_chat` | Se filtra por `assignment_id`, validado en `resolveChatAccess`. |
+| `mensajesCortosViaje` | `mensajes_cortos_viaje` | Se filtra por `asignacion_id`, validado antes por cada ruta: generador dueño de la carga, conductor asignado o gestor de la transportista, o token público vigente del viaje. |
 | `pushSubscriptions` | `push_subscriptions` | Se filtra por `userId`. |
 | `telemetryPoints` | `telemetria_puntos` | Se filtra por `vehicleId` o IMEI de un vehículo ya validado contra el tenant. |
 | `posicionesMovilConductor` | `posiciones_movil_conductor` | Igual que `telemetryPoints`: por `vehicleId` validado. |

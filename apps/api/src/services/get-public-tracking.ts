@@ -230,6 +230,43 @@ function zona(comunaCode: string | null, regionCode: string | null): string {
   return comuna ? `${comuna}, ${region}` : region;
 }
 
+/**
+ * La asignación de un token público vigente, o null. Mismas reglas que el
+ * seguimiento: formato, existencia y vencimiento, sin decir cuál falló. La
+ * usan las acciones de quien recibe (`.specs/mensajes-cortos-conductor`).
+ */
+export async function resolverAsignacionPorToken(opts: {
+  db: Db;
+  token: string;
+  nowMs?: number;
+}): Promise<{ assignmentId: string } | null> {
+  if (!isUuidLike(opts.token)) {
+    return null;
+  }
+  // rls-allowlist: acceso público por token, sin tenant de sesión por diseño (igual que getPublicTracking).
+  const [row] = await opts.db
+    .select({
+      assignmentId: assignments.id,
+      acceptedAt: assignments.acceptedAt,
+      deliveredAt: assignments.deliveredAt,
+      cancelledAt: assignments.cancelledAt,
+      tokenExpiresAt: assignments.trackingTokenExpiresAt,
+    })
+    .from(assignments)
+    .where(eq(assignments.publicTrackingToken, opts.token))
+    .limit(1);
+  if (!row) {
+    return null;
+  }
+  const vence = computeTokenExpiry({
+    acceptedAtMs: row.acceptedAt.getTime(),
+    deliveredAtMs: row.deliveredAt ? row.deliveredAt.getTime() : null,
+    cancelledAtMs: row.cancelledAt ? row.cancelledAt.getTime() : null,
+    overrideMs: row.tokenExpiresAt ? row.tokenExpiresAt.getTime() : null,
+  });
+  return (opts.nowMs ?? Date.now()) > vence ? null : { assignmentId: row.assignmentId };
+}
+
 export async function getPublicTracking(opts: {
   db: Db;
   logger: Logger;
