@@ -12,7 +12,7 @@ import {
   Settings,
   Truck,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
 import { ChatPanel } from '../components/chat/ChatPanel.js';
 import { DocumentosViajeConductor } from '../components/conductor/DocumentosViajeConductor.js';
@@ -23,19 +23,21 @@ import { comunaDesdeDireccion } from '../components/inicio-transportista/modelo.
 import { partesCuando } from '../components/inicio/cuando.js';
 import { INICIO_LICENCIA_CONDUCTOR_ACTIVA } from '../components/inicio/flags.js';
 import { IncidentePanel } from '../components/inicio/incidente-panel.js';
-import { TripHeroCard } from '../components/inicio/trip-hero-card.js';
 import { InstruccionesRetiroConductor } from '../components/instrucciones-retiro/InstruccionesRetiroConductor.js';
 import { EcoRouteMapPreview } from '../components/offers/EcoRouteMapPreview.js';
 import { AssignmentEcoRouteCard } from '../components/scoring/AssignmentEcoRouteCard.js';
+import { BloqueFase } from '../components/viaje/BloqueFase.js';
 import { DatosLibresViaje } from '../components/viaje/DatosLibresViaje.js';
 import { useAssignmentEcoRoute } from '../hooks/use-assignment-eco-route.js';
 import { useConfirmarRecogida } from '../hooks/use-confirmar-recogida.js';
 import { useDriverPositionReporter } from '../hooks/use-driver-position-reporter.js';
 import { useFeatureFlags } from '../hooks/use-feature-flags.js';
+import { entregaActiva, useLlegadaDestino } from '../hooks/use-llegada-destino.js';
 import type { MeResponse } from '../hooks/use-me.js';
 import { ApiError, api } from '../lib/api-client.js';
 import { flagsDe } from '../lib/capacidades.js';
 import { respuestaDesdeUrl } from '../lib/eco-routing.js';
+import { type EvidenciaEntrega, type FaseViaje, textoFase } from '../lib/fase-viaje.js';
 import { type LatLng, decodePolyline } from '../lib/polyline.js';
 import {
   type PermissionStatus,
@@ -59,7 +61,7 @@ type MeOnboarded = Extract<MeResponse, { needs_onboarding: false }>;
  *
  *   2. **Próximo servicio asignado** — el viaje que tienes que ejecutar
  *      ahora (origen → destino, carga, ventana de recogida, vehículo), con
- *      UNA acción principal según la fase: «Iniciar viaje» confirma la
+ *      UNA acción principal según la fase: «Confirmar retiro» confirma la
  *      recogida y después sigue «Confirmar entrega». La posición no es un botón: si el vehículo no tiene
  *      Teltonika, el teléfono reporta solo desde la recogida hasta la
  *      entrega; si lo tiene, el camión reporta y la tarjeta lo dice.
@@ -136,6 +138,8 @@ export interface DriverAssignment {
   /** Ruta a la que pertenece la carga; ausente en respuestas anteriores a las rutas. */
   ruta_id?: string | null;
   status: string;
+  /** Instante del retiro confirmado; ausente en respuestas anteriores. */
+  picked_up_at?: string | null;
   trip: {
     id: string;
     tracking_code: string;
@@ -182,10 +186,14 @@ function ConductorDashboardPage({ me }: { me: MeOnboarded }) {
     <div className="flex min-h-screen flex-col bg-neutral-50">
       <ConductorHeader fullName={me.user.full_name} />
       <main className="mx-auto w-full max-w-2xl flex-1 px-4 py-4 sm:px-6 sm:py-6">
-        <WhatsAppSafetyBanner />
-        <WakeWordActiveBanner />
-        <OyeBoosterCard />
+        {/* viaje-por-fases §3.4: el viaje abre la pantalla; el aviso de
+            seguridad y la voz siguen presentes, debajo. */}
         <AssignmentsSection />
+        <div className="mt-6">
+          <WhatsAppSafetyBanner />
+          <WakeWordActiveBanner />
+          <OyeBoosterCard />
+        </div>
       </main>
     </div>
   );
@@ -364,7 +372,7 @@ function AssignmentsSection() {
 
   if (loading) {
     return (
-      <section className="mt-6">
+      <section>
         <div className="rounded-lg border border-neutral-200 bg-white p-6 text-center text-neutral-500 text-sm">
           Cargando tus servicios…
         </div>
@@ -374,7 +382,7 @@ function AssignmentsSection() {
 
   if (error) {
     return (
-      <section className="mt-6 space-y-3">
+      <section className="space-y-3">
         {/* Este SÍ es un alert: acaba de pasar algo que el conductor tiene que
             saber ahora. */}
         <div
@@ -398,7 +406,7 @@ function AssignmentsSection() {
 
   if (assignments.length === 0) {
     return (
-      <section className="mt-6">
+      <section>
         <div className="rounded-lg border border-neutral-200 bg-white p-8 text-center">
           <Inbox className="mx-auto h-12 w-12 text-neutral-300" aria-hidden />
           <h2 className="mt-3 font-semibold text-base text-neutral-900">
@@ -431,7 +439,7 @@ function AssignmentsSection() {
   }
 
   return (
-    <section className="mt-6 space-y-4">
+    <section className="space-y-4">
       {hojas.map((hoja) => (
         <HojaDeRuta key={hoja.id} hoja={hoja} />
       ))}
@@ -726,10 +734,12 @@ function ConfirmacionInline({
   pregunta,
   onConfirmar,
   onCancelar,
+  children,
 }: {
   pregunta: string;
   onConfirmar: () => void;
   onCancelar: () => void;
+  children?: ReactNode;
 }) {
   return (
     <section
@@ -738,6 +748,7 @@ function ConfirmacionInline({
       className="space-y-3 rounded-md border border-primary-300 bg-primary-50 p-3"
     >
       <p className="font-medium text-neutral-900 text-sm">{pregunta}</p>
+      {children ? <div>{children}</div> : null}
       <div className="grid grid-cols-2 gap-2">
         <Button variant="primary" onClick={onConfirmar} className="text-base">
           Sí, confirmar
@@ -798,6 +809,7 @@ export function AssignmentCard({
   geoPermission,
   sugerenciasRuta = true,
   instruccionesRetiro = true,
+  comprobarLlegada = true,
   destacado = false,
   versionCarga,
 }: {
@@ -807,6 +819,8 @@ export function AssignmentCard({
   versionCarga?: number;
   /** T10-23: false en la preview pública (`/apariencia-conductor`), que no tiene sesión ni viaje real. */
   sugerenciasRuta?: boolean;
+  /** viaje-por-fases §3.3: false en la preview pública; sin sesión no hay llegada que consultar. */
+  comprobarLlegada?: boolean;
   /** instrucciones-retiro: false en la preview pública, que no tiene sesión ni viaje real. */
   instruccionesRetiro?: boolean;
   destacado?: boolean;
@@ -825,7 +839,15 @@ export function AssignmentCard({
   // accidental con el celular en el bolsillo. La confirmación es una franja
   // dentro de la tarjeta, no un diálogo del navegador: en la PWA de iOS ese
   // diálogo sale como alerta del sistema, sin estilo y sin devolver el foco.
-  const [confirmando, setConfirmando] = useState<'recogida' | 'entrega' | null>(null);
+  const [confirmando, setConfirmando] = useState<'recogida' | 'entrega' | 'entrega_lejos' | null>(
+    null,
+  );
+  // viaje-por-fases §3.1: quién recibe (opcional), propuesto desde el
+  // destinatario que fijó el generador.
+  const [receptor, setReceptor] = useState(a.trip.consignee?.name ?? '');
+  const [retiradoEn, setRetiradoEn] = useState<string | null>(a.picked_up_at ?? null);
+  const [entregadoEn, setEntregadoEn] = useState<string | null>(null);
+  const [evidencia, setEvidencia] = useState<EvidenciaEntrega | null>(null);
   const [senalRuta, setSenalRuta] = useState(0);
   const [documentosAbiertos, setDocumentosAbiertos] = useState(false);
   const [incidenteAbierto, setIncidenteAbierto] = useState(false);
@@ -847,6 +869,24 @@ export function AssignmentCard({
     : recogida.recogida
       ? 'en_ruta'
       : 'por_recoger';
+
+  // La hora del retiro para el bloque «En camino»: la del API si ya venía
+  // retirado; si se confirma en esta pantalla, el momento en que cambió la fase.
+  useEffect(() => {
+    if (recogida.recogida) {
+      setRetiradoEn((previo) => previo ?? new Date().toISOString());
+    }
+  }, [recogida.recogida]);
+
+  // viaje-por-fases §3.3: la entrega se activa al llegar con el camión detenido.
+  const consultaLlegada = useLlegadaDestino(
+    a.id,
+    comprobarLlegada && fase === 'en_ruta',
+    hasTeltonika ? null : reporter.lastPosition,
+  );
+  const llegada = comprobarLlegada
+    ? entregaActiva(consultaLlegada)
+    : { activa: true, comprobando: false };
 
   // Extremos de la ruta eco = coordenadas reales de origen y destino para los
   // enlaces de navegación (ver mapsHref). Sin ruta, cae al texto.
@@ -893,7 +933,7 @@ export function AssignmentCard({
     setConfirmando(null);
     if (accion === 'recogida') {
       await recogida.confirmar();
-    } else if (accion === 'entrega') {
+    } else if (accion === 'entrega' || accion === 'entrega_lejos') {
       await entregar();
     }
   }
@@ -909,7 +949,26 @@ export function AssignmentCard({
         // flush() está acotado (8 s): si no alcanza, se confirma igual.
         await reporter.flush();
       }
-      await api.patch(`/assignments/${a.id}/confirmar-entrega`);
+      // La posición del teléfono va como respaldo de la que el servidor ya
+      // tiene; con ella decide si la entrega tiene evidencia de posición.
+      const ultima = hasTeltonika ? null : reporter.lastPosition;
+      const nombre = receptor.trim();
+      const respuesta = await api.patch<{ delivered_at?: string }>(
+        `/assignments/${a.id}/confirmar-entrega`,
+        {
+          ...(ultima
+            ? {
+                posicion: {
+                  latitude: ultima.latitude,
+                  longitude: ultima.longitude,
+                  timestamp_device: ultima.timestamp,
+                },
+              }
+            : {}),
+          ...(nombre ? { receptor_nombre: nombre } : {}),
+        },
+      );
+      setEntregadoEn(respuesta?.delivered_at ?? new Date().toISOString());
       setEntregada(true);
       if (!hasTeltonika) {
         // La ventana de medición cierra con la entrega: el teléfono deja de
@@ -929,7 +988,28 @@ export function AssignmentCard({
       className="rounded-lg border border-neutral-200 bg-white p-4 shadow-sm"
       data-testid={`assignment-card-${a.id}`}
     >
-      {destacado ? <HeroViaje assignment={a} /> : null}
+      {destacado ? (
+        <HeroViaje
+          assignment={a}
+          fase={fase === 'entregada' ? 'entregado' : fase === 'en_ruta' ? 'en_camino' : 'proximo'}
+          retiradoEn={retiradoEn}
+          entregadoEn={entregadoEn}
+          evidencia={evidencia}
+        >
+          {fase === 'entregada' ? (
+            // Al entregar, el resultado ocupa el lugar del viaje.
+            <div className="space-y-2 text-neutral-900">
+              <output className="block rounded-md border border-success-200 bg-success-50 p-2 text-sm text-success-800">
+                Entrega confirmada. ¡Gracias!
+              </output>
+              <ResultadoViaje
+                assignmentId={a.id}
+                onResultado={(r) => setEvidencia(r.assignment.evidencia_entrega ?? null)}
+              />
+            </div>
+          ) : null}
+        </HeroViaje>
+      ) : null}
       <div className="flex items-center justify-between gap-3">
         <div className="font-mono text-neutral-600 text-sm">{a.trip.tracking_code}</div>
         {a.vehicle?.plate && (
@@ -1109,7 +1189,7 @@ export function AssignmentCard({
                 className="w-full text-base"
               >
                 <PackageCheck className="h-4 w-4" aria-hidden />
-                {recogida.recogiendo ? 'Registrando…' : 'Iniciar viaje'}
+                {recogida.recogiendo ? 'Registrando…' : 'Confirmar retiro'}
               </Button>
             )}
             {destacado ? (
@@ -1173,7 +1253,7 @@ export function AssignmentCard({
         {fase === 'en_ruta' && (
           <>
             <output className="block rounded-md border border-neutral-200 bg-neutral-50 p-2 text-neutral-700 text-sm">
-              Carga recogida. Cuando llegues a destino, confirma la entrega.
+              Retiro confirmado. Cuando llegues a destino, confirma la entrega.
             </output>
             {/* T10-23: sugerencia de eco-routing ante congestión (push + sondeo). */}
             {sugerenciasRuta && (
@@ -1185,24 +1265,74 @@ export function AssignmentCard({
               />
             )}
             {!soloConductorAsignado &&
-              (confirmando === 'entrega' ? (
+              (confirmando === 'entrega' || confirmando === 'entrega_lejos' ? (
                 <ConfirmacionInline
-                  pregunta="¿Confirmas que entregaste esta carga?"
+                  pregunta={
+                    confirmando === 'entrega_lejos'
+                      ? '¿Confirmas la entrega sin estar en el destino? Quedará sin evidencia de posición.'
+                      : '¿Confirmas que entregaste esta carga?'
+                  }
                   onConfirmar={() => void ejecutarConfirmacion()}
                   onCancelar={() => setConfirmando(null)}
-                />
-              ) : (
-                <Button
-                  variant="primary"
-                  onClick={() => setConfirmando('entrega')}
-                  disabled={entregando}
-                  data-testid="confirmar-entrega"
-                  className="w-full text-base"
                 >
-                  <CheckCircle2 className="h-4 w-4" aria-hidden />
-                  {entregando ? 'Confirmando…' : 'Confirmar entrega'}
-                </Button>
+                  <label className="block text-neutral-700 text-sm" htmlFor={`receptor-${a.id}`}>
+                    Quién recibe (opcional)
+                  </label>
+                  <input
+                    id={`receptor-${a.id}`}
+                    data-testid="receptor-entrega"
+                    type="text"
+                    maxLength={120}
+                    autoComplete="off"
+                    value={receptor}
+                    onChange={(event) => setReceptor(event.target.value)}
+                    className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-2 py-2 text-base text-neutral-900"
+                  />
+                </ConfirmacionInline>
+              ) : (
+                <>
+                  <Button
+                    variant="primary"
+                    onClick={() => setConfirmando('entrega')}
+                    disabled={entregando || !llegada.activa}
+                    data-testid="confirmar-entrega"
+                    className="w-full text-base"
+                  >
+                    <CheckCircle2 className="h-4 w-4" aria-hidden />
+                    {entregando ? 'Confirmando…' : 'Confirmar entrega'}
+                  </Button>
+                  {!llegada.activa && (
+                    <>
+                      <p data-testid="entrega-espera-llegada" className="text-neutral-700 text-sm">
+                        {llegada.comprobando
+                          ? 'Comprobando si ya llegaste…'
+                          : 'Se activa cuando llegues y el camión esté detenido.'}
+                      </p>
+                      <Button
+                        variant="ghost"
+                        onClick={() => setConfirmando('entrega_lejos')}
+                        disabled={entregando}
+                        data-testid="entregar-sin-destino"
+                        className="w-full"
+                      >
+                        Entregar sin estar en el destino
+                      </Button>
+                    </>
+                  )}
+                </>
               ))}
+            {destacado ? (
+              // «Incidente» sigue disponible durante todo el trayecto.
+              <AccionesViaje
+                onRuta={() => setSenalRuta((valor) => valor + 1)}
+                documentosAbiertos={documentosAbiertos}
+                onDocumentos={() => setDocumentosAbiertos((valor) => !valor)}
+                incidenteAbierto={incidenteAbierto}
+                onIncidente={() => setIncidenteAbierto((valor) => !valor)}
+                assignmentId={a.id}
+                tripId={a.trip.id}
+              />
+            ) : null}
             <NavegacionEnPantalla
               etiqueta="Ir al destino"
               testId="navegar-destino"
@@ -1226,9 +1356,10 @@ export function AssignmentCard({
             {entregaError}
           </div>
         )}
-        {fase === 'entregada' && (
+        {fase === 'entregada' && !destacado && (
           // <output> ya tiene role=status implícito: el lector de pantalla
-          // anuncia el cierre sin que haya que declararlo a mano.
+          // anuncia el cierre sin que haya que declararlo a mano. En la
+          // tarjeta destacada el resultado va arriba, en el bloque de la fase.
           <>
             <output className="block rounded-md border border-success-200 bg-success-50 p-2 text-sm text-success-800">
               Entrega confirmada. ¡Gracias!
@@ -1246,7 +1377,26 @@ export function AssignmentCard({
 // Helpers
 // ---------------------------------------------------------------------------
 
-function HeroViaje({ assignment }: { assignment: DriverAssignment }) {
+/**
+ * Bloque superior del viaje destacado (`.specs/viaje-por-fases/` §3.4): cambia
+ * con la fase. Próximo viaje y en camino muestran el retiro y la entrega; al
+ * entregar, el resultado (`children`) ocupa ese lugar.
+ */
+function HeroViaje({
+  assignment,
+  fase,
+  retiradoEn,
+  entregadoEn,
+  evidencia,
+  children,
+}: {
+  assignment: DriverAssignment;
+  fase: FaseViaje;
+  retiradoEn: string | null;
+  entregadoEn: string | null;
+  evidencia: EvidenciaEntrega | null;
+  children?: ReactNode;
+}) {
   const origen =
     comunaDesdeDireccion(assignment.trip.origin.address_raw) ?? assignment.trip.origin.address_raw;
   const destino =
@@ -1254,19 +1404,33 @@ function HeroViaje({ assignment }: { assignment: DriverAssignment }) {
     assignment.trip.destination.address_raw;
   const inicio = assignment.trip.pickup_window_start;
   const cuando = inicio ? partesCuando(inicio, new Date()) : null;
+  const ventana = inicio
+    ? `Ventana ${formatPickupWindow(inicio, assignment.trip.pickup_window_end)}${cuando ? ` · ${cuando.dia} ${cuando.hora}` : ''}`
+    : null;
+  const texto = textoFase('conductor', fase, {
+    origen,
+    destino,
+    retiradoEn,
+    entregadoEn,
+    evidencia,
+  });
   return (
     <div className="mb-4">
-      <TripHeroCard
-        cuando="Tu próximo viaje"
-        ruta={`${origen} → ${destino}`}
-        retiro={{
-          lugar: origen,
-          detalle: inicio
-            ? `Ventana ${formatPickupWindow(inicio, assignment.trip.pickup_window_end)}${cuando ? ` · ${cuando.dia} ${cuando.hora}` : ''}`
-            : null,
-        }}
-        entrega={{ lugar: destino, detalle: null }}
-      />
+      <BloqueFase fase={fase} texto={texto}>
+        {fase === 'entregado' ? (
+          children
+        ) : (
+          <ol className="space-y-3">
+            <li>
+              <p className="font-semibold text-sm">Retiro · {origen}</p>
+              <p className="text-primary-100 text-sm">{fase === 'en_camino' ? 'Listo' : ventana}</p>
+            </li>
+            <li>
+              <p className="font-semibold text-sm">Entrega · {destino}</p>
+            </li>
+          </ol>
+        )}
+      </BloqueFase>
     </div>
   );
 }

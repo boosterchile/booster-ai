@@ -666,6 +666,13 @@
       "when": 1782172800420,
       "tag": "0094_analisis_combustible",
       "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1782259200420,
+      "tag": "0095_asignaciones_evidencia_entrega",
+      "breakpoints": true
     }
   ]
 }

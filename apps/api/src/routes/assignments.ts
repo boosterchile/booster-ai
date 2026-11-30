@@ -81,6 +81,10 @@ import type { EmailSender } from '../services/notifications/email-sender.js';
 import { notifyCambioCarga } from '../services/notify-cambio-carga.js';
 import { obtenerTrazaCarga } from '../services/obtener-traza-carga.js';
 import { INCIDENT_TYPES, reportarIncidente } from '../services/reportar-incidente.js';
+import {
+  evidenciaEntregaPublica,
+  resolverEvidenciaEntrega,
+} from '../services/resolver-evidencia-entrega.js';
 import { resumenCertificados } from '../services/resumen-certificados.js';
 import { rutaCompartidaDelViaje } from '../services/ruta-compartida.js';
 import { safeIsoString } from '../services/safe-iso-string.js';
@@ -104,6 +108,8 @@ const ENLACE_CLIENTE_SEGUNDOS = 7 * 24 * 3600;
  * idempotente, distinguible para no inflar el conteo de recogidas nuevas).
  */
 const recogidasConfirmadasCounter = getBusinessCounter('recogidas_confirmadas_total');
+/** viaje-por-fases §3.3: consultas de llegada al destino, por estado. */
+const llegadasConsultadasCounter = getBusinessCounter('llegadas_destino_consultadas_total');
 /** editar-anular-cargas §6: respuestas del transportista a un cambio de carga. */
 const solicitudCambioCounter = getBusinessCounter('solicitud_cambio_total');
 /** Ids de las rutas de solicitudes: un id mal formado es un recurso que no existe (404). */
@@ -129,6 +135,39 @@ const trazaCargaQuerySchema = z.object({
 const confirmarRecogidaBodySchema = z.object({
   picked_up_at: z.string().datetime({ offset: true }).optional(),
 });
+
+/**
+ * Body opcional de `PATCH /:id/confirmar-entrega` (viaje-por-fases §3.1): la
+ * posición del teléfono al confirmar, como respaldo de la que el servidor ya
+ * tiene, y el nombre de quien recibió. Sin body, la entrega se confirma igual.
+ */
+const posicionTelefonoSchema = z.object({
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  timestamp_device: z.string().datetime({ offset: true }),
+  speed_kmh: z.number().min(0).max(300).nullable().optional(),
+});
+
+const confirmarEntregaBodySchema = z
+  .object({
+    posicion: posicionTelefonoSchema.optional(),
+    receptor_nombre: z.string().trim().max(120).optional(),
+  })
+  .optional();
+
+/** Body de `POST /:id/llegada`: la última posición que conoce el teléfono, si la hay. */
+const llegadaBodySchema = z.object({ posicion: posicionTelefonoSchema.optional() });
+
+function posicionDelTelefono(p: z.infer<typeof posicionTelefonoSchema> | undefined) {
+  return p
+    ? {
+        lat: p.latitude,
+        lng: p.longitude,
+        timestamp: new Date(p.timestamp_device),
+        speedKmh: p.speed_kmh ?? null,
+      }
+    : null;
+}
 
 export function createAssignmentsRoutes(opts: {
   db: Db;
@@ -430,6 +469,9 @@ export function createAssignmentsRoutes(opts: {
         acceptedAt: assignments.acceptedAt,
         pickedUpAt: assignments.pickedUpAt,
         deliveredAt: assignments.deliveredAt,
+        deliveryPositionStatus: assignments.deliveryPositionStatus,
+        deliveryDistanceM: assignments.deliveryDistanceM,
+        deliveryReceiverName: assignments.deliveryReceiverName,
         cancelledAt: assignments.cancelledAt,
         cancelledByActor: assignments.cancelledByActor,
         cancellationReason: assignments.cancellationReason,
@@ -571,6 +613,8 @@ export function createAssignmentsRoutes(opts: {
         accepted_at: row.acceptedAt?.toISOString() ?? null,
         picked_up_at: row.pickedUpAt?.toISOString() ?? null,
         delivered_at: row.deliveredAt?.toISOString() ?? null,
+        // viaje-por-fases §3.5: evidencia de posición de la entrega.
+        evidencia_entrega: evidenciaEntregaPublica(row),
         cancelled_at: row.cancelledAt?.toISOString() ?? null,
         // Quién canceló y por qué: el banner de la transportista (editar-anular-cargas §9).
         cancelled_by_actor: row.cancelledByActor ?? null,
@@ -779,6 +823,23 @@ export function createAssignmentsRoutes(opts: {
       return auth.response;
     }
     const assignmentId = c.req.param('id');
+    // El body es opcional y los clientes anteriores no lo mandan: sin
+    // Content-Type o sin cuerpo se confirma igual (no pasa por zValidator,
+    // que rechaza un PATCH sin cuerpo).
+    let cuerpo: z.infer<typeof confirmarEntregaBodySchema>;
+    try {
+      const texto = await c.req.text();
+      const parsed = confirmarEntregaBodySchema.safeParse(
+        texto.trim() === '' ? undefined : JSON.parse(texto),
+      );
+      if (!parsed.success) {
+        return c.json({ error: 'invalid_body', code: 'invalid_body' }, 400);
+      }
+      cuerpo = parsed.data;
+    } catch (err) {
+      opts.logger.warn({ err, assignmentId }, 'confirmar-entrega: cuerpo que no es JSON');
+      return c.json({ error: 'invalid_body', code: 'invalid_body' }, 400);
+    }
 
     // Resolver tripId desde assignmentId. El servicio toma tripId como
     // identificador canónico — esto es el shim para que el carrier no
@@ -820,6 +881,8 @@ export function createAssignmentsRoutes(opts: {
       },
       config: opts.certConfig ?? {},
       ...(opts.documentClosePolicy ? { documentClosePolicy: opts.documentClosePolicy } : {}),
+      posicionCliente: posicionDelTelefono(cuerpo?.posicion),
+      receptorNombre: cuerpo?.receptor_nombre ?? null,
     });
 
     if (!result.ok && result.code === 'cambio_pendiente') {
@@ -850,6 +913,62 @@ export function createAssignmentsRoutes(opts: {
       already_delivered: result.alreadyDelivered,
       delivered_at: result.deliveredAt.toISOString(),
     });
+  });
+
+  // ---------------------------------------------------------------------
+  // POST /:id/llegada — viaje-por-fases §3.3
+  //
+  // ¿Llegó el camión al destino y está detenido? La PWA del conductor lo
+  // consulta en camino para activar «Confirmar entrega». Misma regla y misma
+  // posición que la evidencia que se guarda al confirmar. Es POST porque el
+  // teléfono manda su última posición en el cuerpo (el reporte se espacia y
+  // la pantalla ya conoce el punto siguiente); una coordenada no va en la
+  // URL. Solo el conductor asignado. No escribe nada.
+  // ---------------------------------------------------------------------
+  app.post('/:id/llegada', zValidator('json', llegadaBodySchema), async (c) => {
+    const auth = requireCarrierAuth(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const assignmentId = c.req.param('id');
+    return await withBusinessSpan(
+      { name: 'assignments.llegada', attributes: { 'booster.assignment_id': assignmentId } },
+      async (span) => {
+        // rls-allowlist: el permiso es por conductor asignado (driverUserId), verificado abajo; no por empresa.
+        const rows = await opts.db
+          .select({ tripId: assignments.tripId, driverUserId: conductorDeAsignacion })
+          .from(assignments)
+          .where(eq(assignments.id, assignmentId))
+          .limit(1);
+        const row = rows[0];
+        if (!row) {
+          return c.json({ error: 'assignment_not_found', code: 'assignment_not_found' }, 404);
+        }
+        if (row.driverUserId !== auth.userContext.user.id) {
+          return c.json({ error: 'not_assigned_driver', code: 'not_assigned_driver' }, 403);
+        }
+        const { evidencia, detenido } = await resolverEvidenciaEntrega({
+          db: opts.db,
+          tripId: row.tripId,
+          posicionCliente: posicionDelTelefono(c.req.valid('json').posicion),
+        });
+        // Sin posición o sin destino no hay con qué comprobar la llegada: el
+        // botón queda activo y la entrega saldrá declarada sin evidencia.
+        const comprobable = evidencia.estado === 'en_destino' || evidencia.estado === 'lejos';
+        const puedeConfirmar = !comprobable || (evidencia.estado === 'en_destino' && detenido);
+        setResultAttributes(span, {
+          'booster.llegada.estado': evidencia.estado,
+          'booster.llegada.puede_confirmar': puedeConfirmar,
+        });
+        llegadasConsultadasCounter.add(1, { estado: evidencia.estado });
+        return c.json({
+          estado: evidencia.estado,
+          distancia_m: evidencia.distanciaM,
+          detenido,
+          puede_confirmar: puedeConfirmar,
+        });
+      },
+    );
   });
 
   // ---------------------------------------------------------------------
@@ -921,6 +1040,9 @@ export function createAssignmentsRoutes(opts: {
         empresaId: assignments.empresaId,
         pickedUpAt: assignments.pickedUpAt,
         deliveredAt: assignments.deliveredAt,
+        deliveryPositionStatus: assignments.deliveryPositionStatus,
+        deliveryDistanceM: assignments.deliveryDistanceM,
+        deliveryReceiverName: assignments.deliveryReceiverName,
         tripId: trips.id,
         trackingCode: trips.trackingCode,
         cargoWeightKg: trips.cargoWeightKg,
@@ -1034,6 +1156,7 @@ export function createAssignmentsRoutes(opts: {
         status: row.assignmentStatus,
         picked_up_at: toIso(row.pickedUpAt),
         delivered_at: toIso(row.deliveredAt),
+        evidencia_entrega: evidenciaEntregaPublica(row),
       },
       trip: { id: row.tripId, tracking_code: row.trackingCode },
       metrics: row.metricsTripId

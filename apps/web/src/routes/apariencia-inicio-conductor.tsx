@@ -21,7 +21,7 @@ export function AparienciaInicioConductorRoute() {
           entrega={{ lugar: 'Puerto San Antonio', detalle: 'Ventana 19:00–20:00' }}
         >
           <Button variant="secondary" className="w-full">
-            Iniciar viaje
+            Confirmar retiro
           </Button>
         </TripHeroCard>
       </div>

@@ -39,9 +39,11 @@ import {
 } from '../components/comercial/SeccionComercial.js';
 import { CifraHuella } from '../components/huella/CifraHuella.js';
 import { TablaMedicion } from '../components/huella/TablaMedicion.js';
+import { comunaDesdeDireccion } from '../components/inicio-transportista/modelo.js';
 import { type LugarDetallado, SelectorLugar } from '../components/lugar/SelectorLugar.js';
 import { VehicleMap } from '../components/map/VehicleMap.js';
 import { PublicTrackingShare } from '../components/public-tracking-share.js';
+import { BloqueFase } from '../components/viaje/BloqueFase.js';
 import type { MeResponse } from '../hooks/use-me.js';
 import { useScrollToFirstError } from '../hooks/use-scroll-to-first-error.js';
 import { ApiError, api } from '../lib/api-client.js';
@@ -60,6 +62,7 @@ import {
   etiquetaEvento,
   regionLabel,
 } from '../lib/etiquetas-carga.js';
+import { type EvidenciaEntrega, faseDeViaje, textoFase } from '../lib/fase-viaje.js';
 import { publicTrackingShareUrl } from '../lib/live-tracking.js';
 import { logger } from '../lib/logger.js';
 import type { Medicion, PresentacionHuella } from '../lib/presentacion-huella.js';
@@ -145,6 +148,8 @@ interface TripAssignment {
   accepted_at: string;
   picked_up_at: string | null;
   delivered_at: string | null;
+  /** viaje-por-fases §3.5: evidencia de posición de la entrega. */
+  evidencia_entrega?: EvidenciaEntrega | null;
   cancelled_at: string | null;
   empresa_id: string | null;
   empresa_legal_name: string | null;
@@ -1538,6 +1543,7 @@ function CargaDetallePage({ me }: { me: MeOnboarded }) {
         ? 'cancelar'
         : null
     : null;
+  const faseCarga = trip ? faseDeViaje(trip.status) : null;
   const shareUrl = publicTrackingShareUrl(
     tripQ.data?.assignment?.public_tracking_token,
     trip?.status,
@@ -1572,6 +1578,23 @@ function CargaDetallePage({ me }: { me: MeOnboarded }) {
 
       {tripQ.isLoading && <p className="text-neutral-500">Cargando…</p>}
       {tripQ.error && <p className="text-danger-700">Error al cargar la carga.</p>}
+
+      {/* viaje-por-fases §3.4: el bloque de la fase abre el contenido. */}
+      {trip && faseCarga && tripQ.data?.assignment && (
+        <div className="mb-6">
+          <BloqueFase
+            fase={faseCarga}
+            texto={textoFase('generador', faseCarga, {
+              origen: comunaDesdeDireccion(trip.origin_address_raw) ?? trip.origin_address_raw,
+              destino:
+                comunaDesdeDireccion(trip.destination_address_raw) ?? trip.destination_address_raw,
+              retiradoEn: tripQ.data.assignment.picked_up_at,
+              entregadoEn: tripQ.data.assignment.delivered_at,
+              evidencia: tripQ.data.assignment.evidencia_entrega ?? null,
+            })}
+          />
+        </div>
+      )}
 
       {trip?.acciones_permitidas?.editar && flagsDe(me).editarCarga && (
         <div className="mb-4">
@@ -1669,12 +1692,18 @@ function CargaDetallePage({ me }: { me: MeOnboarded }) {
                 <div className="text-neutral-600 text-sm">
                   <p>
                     Reportado por el dispositivo:{' '}
-                    <RelativeTime
-                      date={tripQ.data.assignment.ubicacion_actual?.timestamp_device ?? null}
-                      fallback="sin posición todavía"
-                    />
+                    {/* Sin posición, el texto va en gris legible (contraste AA);
+                        el gris tenue de RelativeTime no alcanza sobre blanco. */}
+                    {tripQ.data.assignment.ubicacion_actual?.timestamp_device ? (
+                      <RelativeTime
+                        date={tripQ.data.assignment.ubicacion_actual.timestamp_device}
+                        fallback="sin posición todavía"
+                      />
+                    ) : (
+                      <span>sin posición todavía</span>
+                    )}
                   </p>
-                  <p className="mt-0.5 text-neutral-400 text-xs">
+                  <p className="mt-0.5 text-neutral-600 text-xs">
                     Esta vista se refresca cada 30 segundos. La frecuencia de reporte del
                     dispositivo depende del vehículo.
                   </p>
@@ -1866,7 +1895,7 @@ function CargaDetallePage({ me }: { me: MeOnboarded }) {
                   <div className="sm:col-span-2">
                     <DescargarCertificadoButton tripId={tripQ.data.trip_request.id} />
                     {tripQ.data.metrics.certificate_sha256 && (
-                      <p className="mt-2 break-all font-mono text-neutral-400 text-xs">
+                      <p className="mt-2 break-all font-mono text-neutral-600 text-xs">
                         SHA-256: {tripQ.data.metrics.certificate_sha256}
                       </p>
                     )}

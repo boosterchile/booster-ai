@@ -8,7 +8,7 @@
  */
 import { Button } from '@booster-ai/ui-components';
 import { Download, Leaf, Loader2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   type MotivoCoberturaCero,
   type ResultadoAsignacion,
@@ -119,7 +119,17 @@ export function textoMotivoCobertura(
   return base;
 }
 
-export function ResultadoViaje({ assignmentId }: { assignmentId: string }) {
+export function ResultadoViaje({
+  assignmentId,
+  onResultado,
+}: {
+  assignmentId: string;
+  /** Avisa cada resultado leído (la tarjeta del conductor toma de ahí la evidencia de entrega). */
+  onResultado?: (resultado: ResultadoAsignacion) => void;
+}) {
+  // En un ref: una función nueva en cada render no reinicia la consulta.
+  const avisar = useRef(onResultado);
+  avisar.current = onResultado;
   const [resultado, setResultado] = useState<ResultadoAsignacion | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [descargaError, setDescargaError] = useState<string | null>(null);
@@ -136,6 +146,7 @@ export function ResultadoViaje({ assignmentId }: { assignmentId: string }) {
           return;
         }
         setResultado(r);
+        avisar.current?.(r);
         setError(null);
         intentos += 1;
         if (!r.certificate && intentos < MAX_REINTENTOS) {

@@ -35,6 +35,12 @@ export interface DatosViajeCertificado {
    * (`.specs/reemision-certificado/` §8-2).
    */
   version?: VersionCertificado;
+  /**
+   * Evidencia de posición de la entrega (`.specs/viaje-por-fases/` §3.2).
+   * Ausente = sin dato: el certificado no afirma ni niega. Con
+   * `conEvidenciaPosicion: false` declara «sin evidencia de posición».
+   */
+  evidenciaEntrega?: { conEvidenciaPosicion: boolean; distanciaM: number | null };
 }
 
 /**
