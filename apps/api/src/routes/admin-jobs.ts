@@ -46,6 +46,7 @@ import {
 } from '../jobs/reap-orphan-onboarding-firebase.js';
 import { getBusinessCounter } from '../observability/business-metrics.js';
 import { setResultAttributes, withBusinessSpan } from '../observability/business-span.js';
+import { cerrarCargasSinTransportista } from '../services/cerrar-cargas-sin-transportista.js';
 import { procesarMensajesNoLeidos } from '../services/chat-whatsapp-fallback.js';
 import { cobrarMembershipsMensual } from '../services/cobrar-memberships-mensual.js';
 import { cobrarSuscripcionesUf } from '../services/cobrar-suscripciones-uf.js';
@@ -84,6 +85,8 @@ const recordatorioCambioCounter = getBusinessCounter('solicitud_cambio_recordato
 const recordatorioVehiculoCounter = getBusinessCounter('vehiculo_pendiente_recordatorio_total');
 const combustibleAnalisisCounter = getBusinessCounter('combustible_analisis_total');
 const combustibleConfirmadaCounter = getBusinessCounter('combustible_desviacion_confirmada_total');
+/** asignacion-el-generador-elige §4.6: cargas que pasaron a `expirado`, por motivo. */
+const cargasExpiradasCounter = getBusinessCounter('cargas_expiradas_total');
 
 function adaptarPool(pool: pg.Pool): PoolLike & OrphanPoolLike {
   return {
@@ -346,6 +349,28 @@ export function createAdminJobsRoutes(opts: {
       combustibleAnalisisCounter.add(resultado.fallidos, { resultado: 'error' });
       combustibleConfirmadaCounter.add(resultado.confirmadas);
       return c.json({ ok: true, ...resultado });
+    });
+  });
+
+  /**
+   * `.specs/asignacion-el-generador-elige`, frente 1 — cada 5 minutos: las
+   * cargas en `ofertas_enviadas` cuya ventana de retiro terminó sin
+   * transportista pasan a `expirado`. Los plazos de elección de las formas
+   * nuevas de asignar se cerrarán en esta misma ruta.
+   */
+  app.post('/cerrar-plazos-asignacion', async (c) => {
+    return withBusinessSpan({ name: 'asignacion.cerrar_plazos' }, async (span) => {
+      const r = await cerrarCargasSinTransportista({ db: opts.db, logger: opts.logger });
+      setResultAttributes(span, {
+        'booster.cargas.expiradas': r.expiradas.length,
+        'booster.ofertas.expiradas': r.ofertasExpiradas,
+      });
+      cargasExpiradasCounter.add(r.expiradas.length, { motivo: 'ventana_de_retiro_vencida' });
+      return c.json({
+        ok: true,
+        cargas_expiradas: r.expiradas.length,
+        ofertas_expiradas: r.ofertasExpiradas,
+      });
     });
   });
 
