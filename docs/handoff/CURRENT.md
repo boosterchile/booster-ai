@@ -1,20 +1,23 @@
 # Estado actual del proyecto — Booster AI
 
-**Última actualización**: 2026-11-30 · America/Santiago (rediseño, frente 5 en prod, `951048b4`; ver «Rediseño, frente 5»).
+**Última actualización**: 2026-11-30 · America/Santiago (rediseño, frente 6 en `main` con release solicitado; ver «Rediseño, frente 6»).
 **Prod**: `951048b4` (Release on request [46473586264](https://github.com/boosterchile/booster-ai/actions/runs/46473586264) SUCCESS, terminó el 2026-11-30 a las 18:48Z, aprobado por el PO; lleva #1145 y #1146, sin migraciones; los 8 servicios en esa imagen al 100 % y en su última revisión, api `booster-ai-api-00516-ndk` y web `booster-ai-web-00456-7lf`; `Drizzle migrate() complete` a las 18:17Z; sin 5xx, y la única entrada ERROR es la conocida del gateway SMS al arrancar). Antes: `91eeca41` (frente 3 completo, #1138 a #1141 con la migración 0096, [46439069692](https://github.com/boosterchile/booster-ai/actions/runs/46439069692), 15:44Z, api `00515-st8`) y `6282d154` (#1136 con la migración 0095, [46426631802](https://github.com/boosterchile/booster-ai/actions/runs/46426631802), 14:00Z).  
-**`main`**: igual a prod (`951048b4`) salvo documentación. Terraform sin `apply` pendiente: el PO aplicó `infrastructure/` el 2026-11-30 a las 15:23Z desde un worktree limpio de `91eeca41` (2 altas, 1 cambio, 0 bajas: el bucket `delivery-evidence`, su permiso para la cuenta de ejecución y `DELIVERY_EVIDENCE_BUCKET` en el api; plan revisado antes y compuerta de secretos en verde).
+**`main`**: adelante de prod (`951048b4`) en el frente 6 (#1152), el E2E de staging (#1079, #1150) y documentación. Terraform sin `apply` pendiente: el PO aplicó `infrastructure/` el 2026-11-30 a las 15:23Z desde un worktree limpio de `91eeca41` (2 altas, 1 cambio, 0 bajas: el bucket `delivery-evidence`, su permiso para la cuenta de ejecución y `DELIVERY_EVIDENCE_BUCKET` en el api; plan revisado antes y compuerta de secretos en verde).
 **Contrato**: `CLAUDE.md`. Frentes: `docs/frentes-vivos.md`.
+
+## Rediseño, frente 6: publicar desde lugares guardados y repetir
+
+**En `main`, sin desplegar** (#1152, spec `.specs/frente6-publicar-repetir/`, goal del PO del 2026-11-30); solicitud de release `.github/release-requests/2026-11-30-frente6-publicar-repetir.md`, esperando la aprobación del PO. Sin migración ni Terraform; el matching no se toca. **Sin ver** con sesión real, ni el selector con sugerencias de Google (el E2E no tiene clave de Maps).
+
+- **Publicar** (`/app/cargas/nueva`, tres pasos): retiro y entrega se eligen entre las sucursales y las direcciones de cargas anteriores (`GET /trip-requests-v2/lugares-usados`, función pura `lugaresUsados`); «Otra dirección» abre el selector de siempre y sin lugares guardados queda como antes. Resumen «Antes de publicar»; el botón dice «Publicar carga». **Repetir**: `?repetir=<id>` copia todo salvo la referencia y propone el retiro para mañana a las mismas horas (el detalle trae las coordenadas); «Repetir esta carga» en la entregada, bloque en el Inicio del generador (no en el de la empresa mixta) y `?desde=<sucursal>` desde Sucursales.
+- **Prueba**: `e2e-conductor/publicar-y-repetir.spec.ts` (`seed:frente6-e2e`): publica sin que exista un campo de dirección en pantalla (lo tecleado: peso y fechas) y repite cambiando solo la fecha. La revisión de teclado (`a11y.ts`) cuenta un grupo de opciones nativo como una sola parada de Tab.
+- **Elegir transportista**: spec `.specs/asignacion-el-generador-elige/` (#1153) en **borrador, pendiente del PO**, con nueve preguntas en su §9; nada del matching se construye antes. **Fuera** del frente: mapa y huella esperada antes de publicar, carta de porte, Mis cargas con «qué pasa ahora» (va con ADR-095), lugares de entrega editables, borradores y el enlace de seguimiento desde el Inicio.
 
 ## Rediseño, frente 5: dos servicios, una aplicación
 
 **En prod desde el 2026-11-30** (`951048b4`, run [46473586264](https://github.com/boosterchile/booster-ai/actions/runs/46473586264), 18:48Z; #1146) (spec `.specs/frente5-dos-servicios/`, goal del PO del 2026-11-30). Solo web; sin API, migración ni Terraform. Tras el deploy, `app.boosterchile.com` responde 200 y sirve los chunks con «Ofertas de Booster Spot» y «Servicios contratados»; `api.boosterchile.com/health` responde ok. **Sin ver con sesión real**: el cambio de empresa y la tarjeta de Empresa (cubiertos por el E2E con datos sembrados).
 
-- **Menú por servicio**: Booster Fleet solo ve Inicio · Flota · Viajes propios · Empresa; el servicio completo, Inicio · Flota · Viajes · Ofertas · Empresa. Ya lo armaba `navGroupsForMe` (frente 8); ahora lo comprueba una prueba.
-- **Cambio de empresa**: el menú de cuenta va al Inicio, cambia y vuelve al Inicio. `useSwitchCompany` deja activa de inmediato la membresía nueva (`conEmpresaActiva`) y después la confirma con `/me`. Sin eso, al salir de una empresa con Booster Fleet solo el Inicio redirigía al panel de flota con la empresa anterior todavía en caché.
-- **Empresa** muestra «Servicios contratados»; lo no contratado aparece ahí como invitación («Escríbenos para sumarlo», a ventas).
-- **Booster Spot** es el nombre del servicio de carga en la aplicación: Ofertas («Ofertas de Booster Spot»), el aviso de servicio no contratado, Zonas y la sección del panel que lo habilita por empresa. «Match de Carga» no aparecía en el código; el contrato (`recibe_ofertas_carga`, rutas) no cambia.
-- **Prueba**: `apps/web/e2e-conductor/dos-servicios.spec.ts`, con una dueña de tres empresas (`seed:dos-servicios-e2e`): menú de cada servicio y diez cambios de empresa desde pantallas que la otra no tiene, ninguno en «Sin permisos».
-- **Fuera**: Cobra hoy no se construye; el dato de retornos vacíos y kilómetros vacíos evitados no existe (la invitación sale sin dato propio); los Términos no se tocaron.
+- Menú por servicio contratado (`navGroupsForMe`), cambio de empresa que vuelve siempre al Inicio (`useSwitchCompany` deja activa la membresía nueva antes de confirmar con `/me`), tarjeta «Servicios contratados» en Empresa y Booster Spot como nombre del servicio de carga. Prueba `e2e-conductor/dos-servicios.spec.ts` (`seed:dos-servicios-e2e`). Fuera: Cobra hoy, el dato de retornos vacíos y los Términos.
 
 ## Desviación de combustible confiable: entregas 1 a 3d (nov-2026)
 
