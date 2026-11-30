@@ -138,6 +138,8 @@ export async function armarDatosEmision(opts: {
     .select({
       empresaId: assignments.empresaId,
       vehicleId: vehiculoDeAsignacion,
+      deliveryPositionStatus: assignments.deliveryPositionStatus,
+      deliveryDistanceM: assignments.deliveryDistanceM,
     })
     .from(assignments)
     .where(eq(assignments.tripId, tripId))
@@ -274,6 +276,16 @@ export async function armarDatosEmision(opts: {
         // deliveredAt vive en assignments, no en trips. Si no hay
         // assignment, dejamos null (el PDF lo omite).
         deliveredAt: null,
+        // viaje-por-fases §3.2: sin dato (entrega anterior a la regla) el
+        // certificado no dice nada sobre la posición de la entrega.
+        ...(assignment?.deliveryPositionStatus
+          ? {
+              evidenciaEntrega: {
+                conEvidenciaPosicion: assignment.deliveryPositionStatus === 'en_destino',
+                distanciaM: assignment.deliveryDistanceM,
+              },
+            }
+          : {}),
       },
       metricas: {
         distanciaKmEstimated: numOrNull(metrics.distanceKmEstimated),

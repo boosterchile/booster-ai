@@ -1625,6 +1625,19 @@ export const assignments = pgTable(
     agreedPriceClp: integer('precio_acordado_clp').notNull(),
     pickupEvidenceUrl: text('evidencia_recogida_url'),
     deliveryEvidenceUrl: text('evidencia_entrega_url'),
+    /**
+     * Evidencia de posición al confirmar la entrega (migración 0095,
+     * `.specs/viaje-por-fases`): `en_destino` | `lejos` | `sin_posicion` |
+     * `sin_destino`. Solo `en_destino` es evidencia. NULL = sin dato (entrega
+     * anterior a la regla o viaje sin entregar).
+     */
+    deliveryPositionStatus: varchar('entrega_posicion_estado', { length: 20 }),
+    deliveryDistanceM: integer('entrega_distancia_m'),
+    deliveryLatitude: numeric('entrega_latitud', { precision: 10, scale: 7 }),
+    deliveryLongitude: numeric('entrega_longitud', { precision: 10, scale: 7 }),
+    deliveryPositionSource: varchar('entrega_posicion_fuente', { length: 20 }),
+    /** Quién recibió la carga, anotado por el conductor al confirmar (opcional). */
+    deliveryReceiverName: varchar('entrega_receptor_nombre', { length: 120 }),
     cancelledByActor: cancellationActorEnum('cancelado_por_actor'),
     cancellationReason: text('razon_cancelacion'),
     acceptedAt: timestamp('aceptado_en', { withTimezone: true }).notNull().defaultNow(),

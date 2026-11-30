@@ -90,6 +90,7 @@ import {
 import type { LivePositionSource } from '../services/posicion-en-vivo.js';
 import { presentacionDesdeMetricas } from '../services/presentacion-huella.js';
 import { resolverEnlaceMapa } from '../services/resolver-enlace-mapa.js';
+import { evidenciaEntregaPublica } from '../services/resolver-evidencia-entrega.js';
 import { contextoDeRuta } from '../services/ruta-en-seguimiento.js';
 import {
   type SolicitudVista,
@@ -663,6 +664,9 @@ export function createTripRequestsV2Routes(opts: {
         accepted_at: assignments.acceptedAt,
         picked_up_at: assignments.pickedUpAt,
         delivered_at: assignments.deliveredAt,
+        deliveryPositionStatus: assignments.deliveryPositionStatus,
+        deliveryDistanceM: assignments.deliveryDistanceM,
+        deliveryReceiverName: assignments.deliveryReceiverName,
         cancelled_at: assignments.cancelledAt,
         cancelled_by_actor: assignments.cancelledByActor,
         cancellation_reason: assignments.cancellationReason,
@@ -774,7 +778,16 @@ export function createTripRequestsV2Routes(opts: {
     let assignmentOut: Record<string, unknown> | null = null;
     if (assignmentRow) {
       // `ruta_id` no sale: el generador solo sabe si viaja con otras cargas (§4.6).
-      const { driver_phone, driver_whatsapp, ruta_id: _rutaId, ...resto } = assignmentRow;
+      // Las columnas de evidencia salen ya armadas en `evidencia_entrega`.
+      const {
+        driver_phone,
+        driver_whatsapp,
+        ruta_id: _rutaId,
+        deliveryPositionStatus: _estadoEntrega,
+        deliveryDistanceM: _distanciaEntrega,
+        deliveryReceiverName: _receptor,
+        ...resto
+      } = assignmentRow;
       // El teléfono del conductor solo mientras el viaje está activo (§12-P11).
       const telefono = driver_phone ?? driver_whatsapp ?? null;
       const viajeActivo = trip.status === 'asignado' || trip.status === 'en_proceso';
@@ -798,6 +811,8 @@ export function createTripRequestsV2Routes(opts: {
             ...assignmentOut,
             // Siempre presente (uuid o null). Un destinatario vacío no lo omite.
             public_tracking_token: assignmentRow.public_tracking_token ?? null,
+            // viaje-por-fases §3.5: evidencia de posición de la entrega.
+            evidencia_entrega: evidenciaEntregaPublica(assignmentRow),
             ubicacion_actual: ubicacionActual,
             position_source: positionSource,
             eta_minutes: etaMinutes,

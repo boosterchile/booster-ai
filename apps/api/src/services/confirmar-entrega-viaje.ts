@@ -58,6 +58,11 @@ import {
   type FlagsCierreDocumental,
   puedeCerrarConDocumentos,
 } from './puede-cerrar-con-documentos.js';
+import {
+  type EvidenciaResuelta,
+  type PosicionDelCliente,
+  resolverEvidenciaEntrega,
+} from './resolver-evidencia-entrega.js';
 import { rutaCompartidaDelViaje } from './ruta-compartida.js';
 import { sincronizarRutaDeAsignacion } from './sincronizar-ruta-de-asignacion.js';
 
@@ -105,6 +110,12 @@ export interface DocumentClosePolicy extends FlagsCierreDocumental {}
  */
 const viajesEntregadosCounter = getBusinessCounter('viajes_entregados_total');
 
+/**
+ * viaje-por-fases §3.1: +1 por entrega nueva, con el estado de su evidencia de
+ * posición (`en_destino` | `lejos` | `sin_posicion` | `sin_destino`).
+ */
+const entregasPorEvidenciaCounter = getBusinessCounter('entregas_evidencia_posicion_total');
+
 export async function confirmarEntregaViaje(opts: {
   db: Db;
   logger: Logger;
@@ -122,8 +133,34 @@ export async function confirmarEntregaViaje(opts: {
    * cerrar (según fecha de corte). Ausente → sin precondición documental.
    */
   documentClosePolicy?: DocumentClosePolicy;
+  /**
+   * viaje-por-fases §3.1 — posición que el teléfono del conductor manda al
+   * confirmar. Respaldo de la que el servidor ya tiene; nunca la reemplaza.
+   */
+  posicionCliente?: PosicionDelCliente | null;
+  /** Quién recibió la carga, si el conductor lo anotó. */
+  receptorNombre?: string | null;
 }): Promise<ConfirmarEntregaResult> {
   const { db, logger, tripId, source, actor, config, documentClosePolicy } = opts;
+
+  // Evidencia de posición (viaje-por-fases §3.1). Se lee antes de la
+  // transacción: la posición en vivo deja de responder con el viaje ya
+  // entregado. Si la lectura falla, la entrega sigue y queda declarada sin
+  // posición; el error va al log.
+  let evidencia: EvidenciaResuelta['evidencia'];
+  try {
+    evidencia = (
+      await resolverEvidenciaEntrega({
+        db,
+        tripId,
+        posicionCliente: opts.posicionCliente ?? null,
+      })
+    ).evidencia;
+  } catch (err) {
+    logger.error({ err, tripId }, 'no se pudo leer la posición para la evidencia de entrega');
+    evidencia = { estado: 'sin_posicion', distanciaM: null, posicion: null, fuente: null };
+  }
+  const receptorNombre = opts.receptorNombre?.trim() || null;
 
   // Tx de escritura — todo o nada para mantener consistencia.
   const txResult = await db.transaction(async (tx) => {
@@ -254,6 +291,7 @@ export async function confirmarEntregaViaje(opts: {
     const now = new Date();
     // CAS por estado: el invariante queda en el SQL (defensa si alguien
     // quita el FOR UPDATE) — mismo patrón que offer-actions.
+    // rls-allowlist: viaje bloqueado (FOR UPDATE) y validado arriba contra el actor (generador o transportista).
     const aEntregado = await tx
       .update(trips)
       .set({ status: 'entregado' })
@@ -267,6 +305,12 @@ export async function confirmarEntregaViaje(opts: {
       .set({
         status: 'entregado',
         deliveredAt: now,
+        deliveryPositionStatus: evidencia.estado,
+        deliveryDistanceM: evidencia.distanciaM,
+        deliveryLatitude: evidencia.posicion ? evidencia.posicion.lat.toFixed(7) : null,
+        deliveryLongitude: evidencia.posicion ? evidencia.posicion.lng.toFixed(7) : null,
+        deliveryPositionSource: evidencia.fuente,
+        deliveryReceiverName: receptorNombre,
       })
       .where(and(eq(assignments.id, assignment.id), eq(assignments.tripId, tripId)));
 
@@ -284,6 +328,11 @@ export async function confirmarEntregaViaje(opts: {
         confirmed_at: now.toISOString(),
         confirmed_via: source,
         assignment_id: assignment.id,
+        evidencia_posicion: {
+          estado: evidencia.estado,
+          distancia_m: evidencia.distanciaM,
+          fuente: evidencia.fuente,
+        },
       },
     });
 
@@ -313,6 +362,7 @@ export async function confirmarEntregaViaje(opts: {
       confirmed_via: source,
       estado_previo: txResult.estadoPrevio,
     });
+    entregasPorEvidenciaCounter.add(1, { estado: evidencia.estado, confirmed_via: source });
     // ADR-028 §5 — re-derivar nivel de certificación con telemetría real
     // ANTES de emitir el cert. Esto convierte un trip que se persistió
     // como secundario_modeled (al asignar) en primario_verificable o
