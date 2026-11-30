@@ -1,6 +1,6 @@
 # Frente 5 — Fusión de pantallas: Flota, Viajes y Empresa
 
-**Estado**: propuesta (pedida por el PO el 2026-11-30). Cambia contrato de interfaz —qué pantallas existen y en qué dirección—, así que se acepta con el visto del PO y sus respuestas a «Decisiones para el PO».
+**Estado**: aceptada (pedida por el PO el 2026-11-30; el mismo día aceptó las cinco recomendaciones, D1 a D5). Cambia contrato de interfaz: qué pantallas existen y en qué dirección.
 **Completa**: el frente 5 de `docs/design/rediseno-2026-11-25/FRENTES.md`, viñeta «Cumplimiento, Seguimiento de flota y Trayectos pasan a vivir dentro de Flota y del detalle de vehículo. Zonas pasa a Empresa. Pagos y Cobra hoy son pestañas de Viajes».
 **Se apoya en**: `.specs/frente5-dos-servicios/` (menú por servicio, en prod), `.specs/frente8-menu-superior/` (menú por grupos), `.specs/booster-fleet-rediseno/` (panel por severidad y detalle sobre eje de tiempo) y `.specs/una-sola-verdad-por-dato/` (una cifra, un cálculo).
 **Maquetas**: `capturas/TransportistaFlota.jpg`, `TransportistaVehiculo.jpg`, `TransportistaViajes.jpg`, `TransportistaPagos.jpg`, `TransportistaEmpresa.jpg`.
@@ -63,7 +63,7 @@ La ficha es el detalle sobre eje de tiempo de `booster-fleet-vehiculo.tsx`, con 
 
 - La vista `pagos` existe solo con `verFinanzas` y con Booster Spot contratado, igual que hoy la pestaña.
 - **Rutas** (con la bandera) es una acción de la lista —«Juntar en una ruta»— y conserva su pantalla `/app/rutas`; deja de ser pestaña.
-- **Cobra hoy** no se construye (decisión del PO). Su pantalla actual queda enlazada desde la vista `pagos` tal como está, sin pestaña propia. Ver decisión D3.
+- **Cobra hoy** no se construye (decisión del PO). Su pantalla actual queda enlazada desde la vista `pagos` tal como está, sin pestaña propia (D3).
 - «Nuevo viaje propio» es el botón principal de la pantalla.
 
 ### 4. Empresa: una pantalla (`/app/empresa`)
@@ -71,7 +71,7 @@ La ficha es el detalle sobre eje de tiempo de `booster-fleet-vehiculo.tsx`, con 
 Una página con tarjetas: Servicios (ya en prod), Huella, Zonas donde recibes ofertas, Datos de la empresa, Equipo y Avisos de combustible.
 
 - **Zonas** (aprobado por el PO el 2026-11-25): la tarjeta lista las zonas activas y «Cambiar zonas» abre el editor de hoy en un diálogo. Solo con Booster Spot contratado y para quien administra.
-- **Equipo**: la tarjeta lista a las personas con su rol y estado; «Agregar persona» y «Reenviar código» abren los diálogos de hoy. Ver decisión D1.
+- **Equipo**: la tarjeta lista a las personas con su rol y estado; «Agregar persona» y «Reenviar código» abren los diálogos de hoy (D1).
 - Quien no administra ve las tarjetas en solo lectura, como hoy ve Equipo.
 
 ### 5. Direcciones antiguas
@@ -115,13 +115,13 @@ Cada una es un PR que se puede liberar solo, en este orden:
 3. **Flota** (vistas, Vehículos y Conductores como listas, Dispositivos fuera del menú; regenera las referencias visuales).
 4. **Ficha única de camión** (fusiona las dos fichas y retira `/app/trayectos`). La más grande: `vehiculos.tsx` tiene 1.447 líneas.
 
-## Decisiones para el PO
+## Decisiones del PO del 2026-11-30
 
-- **D1 · Equipo dentro de Empresa.** El mapa del rediseño dice que Equipo «no tiene decisión». La maqueta lo dibuja como tarjeta. Recomiendo fusionarlo: es la misma pregunta («quién trabaja contigo») y la tarjeta ya cabe.
-- **D2 · Dispositivos fuera del menú.** Recomiendo sacarlo y dejarlo en la ficha del camión y en Empresa. La alternativa es una quinta vista en Flota.
-- **D3 · Cobra hoy.** Hoy tiene pestaña y pantalla. Recomiendo quitar la pestaña y dejar solo un enlace desde Pagos, visible con la misma condición de hoy, hasta que decidas si el módulo se activa. La alternativa es ocultarlo del todo.
-- **D4 · Dirección de Viajes.** Recomiendo `/app/viajes`, que es el nombre del menú, con `/app/servicios` redirigiendo. La alternativa es conservar `/app/servicios`.
-- **D5 · Lista de trayectos de toda la flota.** Al retirarla se pierde comparar trayectos entre camiones en una sola tabla. Recomiendo retirarla: la maqueta lleva la comparación a la ficha. Si la usas, queda como lista enlazada desde Flota.
+- **D1 · Equipo dentro de Empresa.** Se fusiona como tarjeta.
+- **D2 · Dispositivos.** Sale del menú; queda enlazado desde la ficha del camión y desde Empresa.
+- **D3 · Cobra hoy.** Pierde su pestaña; queda un enlace desde Pagos, visible con la misma condición de hoy, hasta que se decida si el módulo se activa.
+- **D4 · Dirección de Viajes.** `/app/viajes`; `/app/servicios` redirige.
+- **D5 · Lista de trayectos de toda la flota.** Se retira; los trayectos quedan en la ficha de cada camión. Se pierde la comparación entre camiones en una sola tabla, y el PO lo aceptó.
 
 ## Fuera de alcance
 
