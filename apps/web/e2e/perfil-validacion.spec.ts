@@ -4,6 +4,7 @@ import {
   expect,
   hayCredenciales,
   noEsChromiumDeEscritorio,
+  proyectoConSesion,
   test,
 } from './fixtures.js';
 
@@ -28,7 +29,10 @@ test.describe('transportista con sesión: inicio y perfil @bug', () => {
 
   let page: Page;
 
-  test.beforeAll(async ({ browser }) => {
+  test.beforeAll(async ({ browser }, testInfo) => {
+    if (!proyectoConSesion(testInfo.project.name)) {
+      return;
+    }
     page = await abrirSesion(browser, 'transportista');
   });
 

@@ -50,6 +50,16 @@ export function noEsChromiumDeEscritorio({
 }
 
 /**
+ * Guarda del `beforeAll` que abre sesión. Playwright corre los `beforeAll`
+ * aunque `test.skip` salte todas las pruebas del grupo, así que sin esta
+ * guarda cada rol entraría una vez por navegador y la corrida gastaría el
+ * límite de intentos.
+ */
+export function proyectoConSesion(nombreProyecto: string): boolean {
+  return nombreProyecto === 'chromium';
+}
+
+/**
  * URL del api del entorno bajo prueba. `E2E_API_URL` si viene; si no, la de
  * `BASE_URL` cambiando el primer `app.` del host por `api.`, que es la
  * convención de prod y de staging.
