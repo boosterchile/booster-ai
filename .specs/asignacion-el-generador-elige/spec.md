@@ -60,7 +60,7 @@ Del transportista:
 
 - `POST /offers/:id/accept` conserva su ruta. En `automatica` y `directa` asigna, como hoy. En `elijo_yo` deja la oferta en `postulada`. En `pido_ofertas` exige `precio_neto_clp`.
 - `POST /offers/:id/retirar`: retira una postulación que no ha sido elegida.
-- Reclamar una carga abierta (`/marketplace/reclamar`) en una carga que no es `automatica` crea una postulación en vez de una asignación.
+- Reclamar una carga abierta (`POST /marketplace/viajes/:viajeId/reclamar`) en una carga que no es `automatica` crea una postulación en vez de una asignación.
 - `POST /assignments/:id/desistir`, con causa opcional y evidencia dentro de 24 horas. Solo dueño, administrador o despachador (ADR-095 §5); el conductor no.
 
 Del sistema:
