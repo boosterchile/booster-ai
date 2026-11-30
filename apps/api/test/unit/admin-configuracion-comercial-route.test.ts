@@ -139,6 +139,19 @@ describe('admin configuración comercial (ADR-079 §3)', () => {
     expect(svc.publicarConfiguracionComercial).not.toHaveBeenCalled();
   });
 
+  it('ADR-095 §3: PUT con una comisión sobre 50 % → 422 y no publica', async () => {
+    const res = await buildApp(ADMIN).put({
+      config: {
+        ...CONFIGURACION_COMERCIAL_INICIAL,
+        comisiones: { spot_pct: 51, programada_pct: 10 },
+      },
+      nota_cambio: 'sobre el tope',
+    });
+    expect(res.status).toBe(422);
+    expect(JSON.stringify(await res.json())).toContain('La comisión no puede superar 50 %');
+    expect(svc.publicarConfiguracionComercial).not.toHaveBeenCalled();
+  });
+
   it('PUT sin nota de cambio (ausente o en blanco) → 422', async () => {
     const { put } = buildApp(ADMIN);
     expect((await put({ config: CONFIGURACION_COMERCIAL_INICIAL })).status).toBe(422);
