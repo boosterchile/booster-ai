@@ -1,6 +1,6 @@
 # Spec — Comisión dentro del precio del generador (ADR-094)
 
-**Estado**: en curso. Frentes 1 y 2 hechos; los demás sin empezar.
+**Estado**: en curso. Frentes 1, 2 y 3 hechos; los demás sin empezar.
 **ADR**: [ADR-094](../../docs/adr/094-comision-dentro-del-precio-del-generador.md)
 
 ## Entradas
@@ -44,11 +44,16 @@
 - Archivos: `apps/api/src/routes/trip-requests-v2.ts`, `apps/api/src/services/cotizacion-comercial.ts`, `packages/shared-schemas/src/configuracion-comercial.ts`, `apps/web/src/components/comercial/SeccionComercial.tsx`, `apps/web/src/routes/cargas.tsx`.
 - Evidencia: tests de `cotizacion-comercial`, `trip-requests-v2-comercial`, `SeccionComercial` y `configuracion-comercial`.
 
-### 3. Ofertas y asignación
+### 3. Ofertas y asignación — hecho
 
-- La oferta al transportista lleva lo que él recibe: `precio viaje − comisión`, con la tasa congelada de la carga.
-- `assignments.agreedPriceClp` queda como lo que recibe el transportista.
-- Archivos: `apps/api/src/services/matching.ts`, `reclamar-viaje.ts`, `offer-actions.ts`, `notify-offer.ts`.
+- `precioOfertaTransportista` (`apps/api/src/services/precio-oferta.ts`, función pura): en una carga con tasa congelada (`viajes.comision_pct_aplicada`) devuelve el precio del viaje menos la comisión, con el redondeo de `calcularLiquidacionV4`; sin tasa congelada devuelve el precio publicado sin cambio. Una tasa guardada ilegible lanza: no se crea una oferta con un monto equivocado.
+- La oferta lleva ese monto en los dos lugares donde nace: el matching (`matching.ts`) y la oferta sintética del reclamo de carga (`reclamar-viaje.ts`). El reclamo sigue rechazando un precio nulo o cero, ahora medido sobre lo que recibe el transportista.
+- `assignments.agreedPriceClp` queda como lo que recibe el transportista sin tocar `offer-actions.ts`: la asignación copia el precio de la oferta. Lo mismo `notify-offer.ts`, que toma el precio de la oferta.
+- `GET /assignments/:id` le entregaba al transportista `trip_request.proposed_price_clp` leído del viaje: con la regla nueva, el precio del viaje. Ahora pasa por `precioOfertaTransportista` (criterio 5).
+- Sin migración y sin interruptor propio. La tasa solo se congela con `PRICING_V3_ACTIVATED` encendido, que sigue apagado: en producción ninguna carga tiene tasa congelada y nada cambia (criterio 6).
+- Queda para el frente 4: `liquidarTripV3` todavía suma la comisión encima del precio del transportista, así que con el interruptor encendido el total que paga el generador no coincide con el cotizado; y la propuesta de cambio de carga, que el transportista ve con el precio propuesto del viaje (`solicitud-cambio-carga.ts`, `cambio-carga-comercial.ts`). El interruptor no se enciende hasta cerrar los frentes 4 y 5.
+- Sin revisar en este frente: `GET /me/assignments` le entrega `agreed_price_clp` al conductor, y las salidas de la spec dicen «para el conductor: ningún monto».
+- Evidencia: `precio-oferta.test.ts`; `matching-service.test.ts` (oferta con y sin tasa congelada); `reclamar-viaje.integration.test.ts` (220.000 con 5 % acuerda 209.000, en la oferta y en la asignación); `assignments-route.test.ts` (el detalle no contiene el precio del viaje).
 
 ### 4. Liquidación y cambios de carga
 
