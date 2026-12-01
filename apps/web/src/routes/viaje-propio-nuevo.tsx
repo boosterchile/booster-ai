@@ -84,13 +84,17 @@ const RUTA_ISSUE_A_CAMPO: Record<string, keyof ViajePropioFormValues> = {
   'cliente.correo': 'externo_correo',
 };
 
-function mensajeApi(err: unknown): string {
+/** El texto que ve quien registra el viaje cuando el API lo rechaza. */
+export function mensajeApi(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.code === 'capability_denied') {
       return 'Tu rol no puede dar de alta viajes propios.';
     }
     if (err.code === 'generador_not_found') {
       return 'No encontramos esa empresa generadora en Booster.';
+    }
+    if (err.code === 'generador_sin_vinculo') {
+      return 'Solo puedes registrar un viaje propio para un generador con el que ya hiciste un viaje en Booster. Si todavía no, regístralo como cliente externo.';
     }
     if (err.code === 'validation_error') {
       return 'Revisa los datos del formulario e intenta de nuevo.';
