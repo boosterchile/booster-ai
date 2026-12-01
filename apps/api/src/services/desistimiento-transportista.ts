@@ -688,6 +688,28 @@ export async function evidenciaDeDesistimiento(db: Db, id: string): Promise<stri
   return d?.ruta ?? null;
 }
 
+/** La empresa está suspendida ahora por desistimientos tardíos. */
+export async function empresaSuspendida(
+  db: Tx | Db,
+  empresaId: string,
+  ahora: Date = new Date(),
+): Promise<boolean> {
+  const [e] = await db
+    .select({ hasta: empresas.spotSuspendidaHasta })
+    .from(empresas)
+    .where(eq(empresas.id, empresaId))
+    .limit(1);
+  return Boolean(e?.hasta && e.hasta.getTime() > ahora.getTime());
+}
+
+/**
+ * Subconsulta para `notExists`: la empresa desistió de la carga de la fila
+ * (`viajes.id`). Para listados de cargas abiertas.
+ */
+export function desistioDeLaCarga(empresaId: string): SQL {
+  return sql`(select 1 from ${desistimientosTransportista} where ${desistimientosTransportista.tripId} = ${trips.id} and ${desistimientosTransportista.empresaId} = ${empresaId})`;
+}
+
 /** Empresas que desistieron de este viaje: el matching no las vuelve a invitar. */
 export async function empresasQueDesistieron(tx: Tx | Db, tripId: string): Promise<string[]> {
   // rls-allowlist: matching core, desistimientos del viaje ya bloqueado por quien llama.
