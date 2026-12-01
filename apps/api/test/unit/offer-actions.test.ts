@@ -9,6 +9,11 @@ import {
   rejectOffer,
 } from '../../src/services/offer-actions.js';
 
+// ADR-095 §4: enlace heredado tras un desistimiento. Sin efecto acá.
+vi.mock('../../src/services/enlace-de-seguimiento-heredado.js', () => ({
+  soltarEnlaceDeSeguimiento: vi.fn(async () => null),
+}));
+
 // Mock calcularMetricasEstimadas porque el accept hace fire-and-forget post-commit
 // que requiere su propia mock infra; no queremos que falle el test del accept.
 vi.mock('../../src/services/calcular-metricas-viaje.js', () => ({

@@ -50,6 +50,7 @@ import {
   formasParaPublicar,
   resolverAsignacionAlPublicar,
 } from '../services/asignacion-al-publicar.js';
+import { buscarReemplazo } from '../services/buscar-reemplazo.js';
 import { desglosePropuesto, leerComercialViaje } from '../services/cambio-carga-comercial.js';
 import { cambiaComercial } from '../services/cambio-carga-valores.js';
 import { cancelarCarga } from '../services/cancelar-carga.js';
@@ -68,6 +69,7 @@ import {
   tasaParaPublicacion,
 } from '../services/cotizacion-comercial.js';
 import { armarDatosGuia } from '../services/datos-guia-despacho.js';
+import { declararNoPresentacion } from '../services/desistimiento-transportista.js';
 import { editarCargaPreMatch } from '../services/editar-carga.js';
 import { editarDatosLibres } from '../services/editar-datos-libres.js';
 import { elegirPostulante, listarPostulantes } from '../services/eleccion-transportista.js';
@@ -1731,6 +1733,60 @@ export function createTripRequestsV2Routes(opts: {
       return c.json({ error: 'trip_not_found', code: 'trip_not_found' }, 404);
     }
     return c.json({ solicitudes });
+  });
+
+  // ---------------------------------------------------------------------
+  // POST /:id/no-presentacion — el generador declara que el transportista
+  // no se presentó (ADR-095 §4; decisión 8 de la spec). Solo con la ventana
+  // de retiro terminada y el viaje todavía asignado. La carga vuelve a buscar
+  // transportista y a la empresa le cuenta como dos desistimientos tardíos.
+  // Booster puede revertirlo en el panel.
+  // ---------------------------------------------------------------------
+  app.post('/:id/no-presentacion', async (c) => {
+    const auth = requireShipperAuth(c, { requireActive: true });
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const sinCarga = denegarPublicarCarga(c, auth.userContext);
+    if (sinCarga) {
+      return sinCarga;
+    }
+    const tripId = c.req.param('id');
+    return await withBusinessSpan(
+      { name: 'asignacion.no_presentacion', attributes: { 'booster.trip_id': tripId } },
+      async (span) => {
+        const r = await declararNoPresentacion(
+          { db: opts.db, logger: opts.logger },
+          {
+            tripId,
+            generadorEmpresaId: auth.activeMembership.empresa.id,
+            userId: auth.userContext.user.id,
+          },
+        );
+        if (!r.ok) {
+          setResultAttributes(span, { 'booster.no_presentacion.resultado': r.code });
+          return r.code === 'trip_not_found'
+            ? c.json({ error: r.code, code: r.code }, 404)
+            : c.json({ error: r.code, code: r.code, motivo: r.motivo, estado: r.estado }, 409);
+        }
+        setResultAttributes(span, { 'booster.no_presentacion.resultado': 'registrada' });
+        getBusinessCounter('asignacion_desistimientos_total').add(1, {
+          tipo: 'no_presentacion',
+          tardio: 'true',
+          con_causa: 'false',
+        });
+        const reemplazo = await buscarReemplazo({
+          db: opts.db,
+          logger: opts.logger,
+          tripId,
+          notify: opts.notify,
+        });
+        return c.json({
+          no_presentacion: { id: r.desistimiento.id, tracking_code: r.desistimiento.trackingCode },
+          reemplazo_ofertado_a: reemplazo?.ofertas ?? 0,
+        });
+      },
+    );
   });
 
   // ---------------------------------------------------------------------

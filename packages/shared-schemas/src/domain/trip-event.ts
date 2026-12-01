@@ -79,6 +79,9 @@ export const tripEventTypeSchema = z.enum([
   'postulacion_retirada',
   'transportista_elegido',
   'plazo_eleccion_vencido',
+  'transportista_desistio',
+  'no_presentacion_declarada',
+  'desistimiento_resuelto',
 ]);
 export type TripEventType = z.infer<typeof tripEventTypeSchema>;
 

@@ -40,7 +40,7 @@ import {
 } from '@booster-ai/notification-fan-out';
 import type { WhatsAppContentSender } from '@booster-ai/whatsapp-client';
 import { and, eq, isNull } from 'drizzle-orm';
-import { viajeDeLaAsignacion } from '../db/asignacion-del-viaje.js';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { assignments, trips, users } from '../db/schema.js';
 
@@ -90,7 +90,7 @@ export async function notifyTrackingLinkAtAssignment(
     })
     // rls-allowlist: notificador server-side, destinatario derivado del assignmentId ya validado (censo §2(3))
     .from(assignments)
-    .innerJoin(trips, viajeDeLaAsignacion())
+    .innerJoin(trips, asignacionDelViaje())
     .leftJoin(users, eq(users.id, trips.createdByUserId))
     .where(eq(assignments.id, assignmentId))
     .limit(1);
@@ -229,7 +229,7 @@ export async function reenviarTrackingLinkADestinatario(
     })
     // rls-allowlist: notificador server-side; assignmentId del viaje ya validado por el llamador.
     .from(assignments)
-    .innerJoin(trips, viajeDeLaAsignacion())
+    .innerJoin(trips, asignacionDelViaje())
     .where(eq(assignments.id, assignmentId))
     .limit(1);
   const row = rows[0];
