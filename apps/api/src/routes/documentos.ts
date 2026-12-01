@@ -1,11 +1,23 @@
 import type { Logger } from '@booster-ai/logger';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { conductores, documentosConductor, documentosVehiculo, vehicles } from '../db/schema.js';
 import { zValidator } from '../lib/validation.js';
+import { getBusinessCounter } from '../observability/business-metrics.js';
+import { setResultAttributes, withBusinessSpan } from '../observability/business-span.js';
+import {
+  type DuenoDocumento,
+  MAX_ARCHIVO_DOCUMENTO_BYTES,
+  borrarArchivoDocumento,
+  disposicionAdjunto,
+  esUbicacionGuardada,
+  guardarArchivoDocumento,
+  leerArchivoDocumento,
+  nombreDeUbicacion,
+} from '../services/almacen-documentos-flota.js';
 import { calcularEstadoDocumento } from '../services/compliance-estado.js';
 import { documentalDeEmpresa } from '../services/documental-flota.js';
 
@@ -24,6 +36,10 @@ import { documentalDeEmpresa } from '../services/documental-flota.js';
  *   DELETE /documentos/conductor/:id           → hard delete
  *
  *   GET    /cumplimiento                       → dashboard "qué vence pronto"
+ *
+ *   POST   /documentos/vehiculo-doc/:id/archivo  → sube el archivo (multipart `file`)
+ *   GET    /documentos/vehiculo-doc/:id/archivo  → descarga el archivo, como adjunto
+ *   (lo mismo con conductor-doc; `.specs/archivo-documentos-flota`)
  *
  * Auth: carrier write roles (dueño/admin/despachador). Reads sin filtro
  * de rol — toda persona del carrier ve docs (incluso conductor read-only).
@@ -53,11 +69,22 @@ const DRIVER_DOC_TYPES = [
   'otro',
 ] as const;
 
+/**
+ * Solo enlaces externos: una ubicación `gs:` o `file:` la escribe únicamente la
+ * subida del archivo, para que no se pueda apuntar al archivo de otro documento.
+ */
+const enlaceExterno = z
+  .string()
+  .url()
+  .refine((url) => /^https?:\/\//i.test(url), 'El enlace debe empezar con http:// o https://');
+
+const archivosDocumentosCounter = getBusinessCounter('archivos_documentos_flota_total');
+
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha debe ser ISO YYYY-MM-DD');
 
 const createVehicleDocSchema = z.object({
   tipo: z.enum(VEHICLE_DOC_TYPES),
-  archivo_url: z.string().url().nullable().optional(),
+  archivo_url: enlaceExterno.nullable().optional(),
   fecha_emision: isoDate.nullable().optional(),
   fecha_vencimiento: isoDate.nullable().optional(),
   notas: z.string().max(500).nullable().optional(),
@@ -67,7 +94,7 @@ const updateVehicleDocSchema = createVehicleDocSchema.partial();
 
 const createDriverDocSchema = z.object({
   tipo: z.enum(DRIVER_DOC_TYPES),
-  archivo_url: z.string().url().nullable().optional(),
+  archivo_url: enlaceExterno.nullable().optional(),
   fecha_emision: isoDate.nullable().optional(),
   fecha_vencimiento: isoDate.nullable().optional(),
   notas: z.string().max(500).nullable().optional(),
@@ -75,7 +102,12 @@ const createDriverDocSchema = z.object({
 
 const updateDriverDocSchema = createDriverDocSchema.partial();
 
-export function createDocumentosRoutes(opts: { db: Db; logger: Logger }) {
+export function createDocumentosRoutes(opts: {
+  db: Db;
+  logger: Logger;
+  /** `.specs/archivo-documentos-flota`: sin él, subir un archivo responde 503. */
+  documentosBucket?: string | undefined;
+}) {
   const app = new Hono();
 
   function requireAuth(c: Context) {
@@ -117,12 +149,26 @@ export function createDocumentosRoutes(opts: { db: Db; logger: Logger }) {
     return calcularEstadoDocumento(fecha ? new Date(`${fecha}T00:00:00.000Z`) : null);
   }
 
+  /**
+   * Un enlace externo sale tal cual; de un archivo guardado sale solo su
+   * nombre, nunca la ubicación en el almacén.
+   */
+  function archivoDe(url: string | null) {
+    if (esUbicacionGuardada(url)) {
+      return {
+        archivo_url: null,
+        archivo_subido: { nombre: nombreDeUbicacion(url ?? '') ?? 'archivo' },
+      };
+    }
+    return { archivo_url: url, archivo_subido: null };
+  }
+
   function serializeVehicleDoc(row: typeof documentosVehiculo.$inferSelect) {
     return {
       id: row.id,
       vehiculo_id: row.vehicleId,
       tipo: row.tipo,
-      archivo_url: row.archivoUrl,
+      ...archivoDe(row.archivoUrl),
       fecha_emision: row.fechaEmision,
       fecha_vencimiento: row.fechaVencimiento,
       estado: row.estado,
@@ -137,7 +183,7 @@ export function createDocumentosRoutes(opts: { db: Db; logger: Logger }) {
       id: row.id,
       conductor_id: row.conductorId,
       tipo: row.tipo,
-      archivo_url: row.archivoUrl,
+      ...archivoDe(row.archivoUrl),
       fecha_emision: row.fechaEmision,
       fecha_vencimiento: row.fechaVencimiento,
       estado: row.estado,
@@ -268,30 +314,7 @@ export function createDocumentosRoutes(opts: { db: Db; logger: Logger }) {
     return c.json({ documento: serializeVehicleDoc(row) });
   });
 
-  app.delete('/vehiculo-doc/:id', async (c) => {
-    const auth = requireWriteRole(c);
-    if (!auth.ok) {
-      return auth.response;
-    }
-    const id = c.req.param('id');
-    const empresaId = auth.activeMembership.empresa.id;
-
-    // Ownership check + delete en uno: usamos subquery con vehicle_id válido.
-    const ownVehicleIds = opts.db
-      .select({ id: vehicles.id })
-      .from(vehicles)
-      .where(eq(vehicles.empresaId, empresaId));
-    const deleted = await opts.db
-      .delete(documentosVehiculo)
-      .where(
-        and(eq(documentosVehiculo.id, id), inArray(documentosVehiculo.vehicleId, ownVehicleIds)),
-      )
-      .returning({ id: documentosVehiculo.id });
-    if (deleted.length === 0) {
-      return c.json({ error: 'documento_not_found' }, 404);
-    }
-    return c.json({ ok: true });
-  });
+  app.delete('/vehiculo-doc/:id', async (c) => await borrarDocumento(c, 'vehiculo'));
 
   // ---------------------------------------------------------------------
   // CONDUCTORES
@@ -429,31 +452,211 @@ export function createDocumentosRoutes(opts: { db: Db; logger: Logger }) {
     return c.json({ documento: serializeDriverDoc(row) });
   });
 
-  app.delete('/conductor-doc/:id', async (c) => {
+  app.delete('/conductor-doc/:id', async (c) => await borrarDocumento(c, 'conductor'));
+
+  // ---------------------------------------------------------------------
+  // ARCHIVOS (`.specs/archivo-documentos-flota`)
+  // ---------------------------------------------------------------------
+
+  /** El documento, si es de la empresa activa: id, ubicación del archivo y empresa. */
+  async function documentoPropio(
+    de: DuenoDocumento,
+    id: string,
+    empresaId: string,
+  ): Promise<{ id: string; archivoUrl: string | null } | null> {
+    if (de === 'vehiculo') {
+      const [row] = await opts.db
+        .select({ id: documentosVehiculo.id, archivoUrl: documentosVehiculo.archivoUrl })
+        .from(documentosVehiculo)
+        .innerJoin(vehicles, eq(vehicles.id, documentosVehiculo.vehicleId))
+        .where(and(eq(documentosVehiculo.id, id), eq(vehicles.empresaId, empresaId)))
+        .limit(1);
+      return row ?? null;
+    }
+    const [row] = await opts.db
+      .select({ id: documentosConductor.id, archivoUrl: documentosConductor.archivoUrl })
+      .from(documentosConductor)
+      .innerJoin(conductores, eq(conductores.id, documentosConductor.conductorId))
+      .where(and(eq(documentosConductor.id, id), eq(conductores.empresaId, empresaId)))
+      .limit(1);
+    return row ?? null;
+  }
+
+  async function guardarUbicacion(de: DuenoDocumento, id: string, archivoUrl: string | null) {
+    const tabla = de === 'vehiculo' ? documentosVehiculo : documentosConductor;
+    const [row] = await opts.db
+      .update(tabla)
+      .set({ archivoUrl, updatedAt: sql`now()` })
+      .where(eq(tabla.id, id))
+      .returning();
+    return row;
+  }
+
+  /**
+   * Borra el archivo guardado de un documento. Devuelve false si había uno y
+   * no hay almacén para borrarlo (el documento no se toca en ese caso).
+   */
+  async function quitarArchivo(
+    de: DuenoDocumento,
+    documentoId: string,
+    empresaId: string,
+    archivoUrl: string | null,
+  ): Promise<boolean> {
+    if (!esUbicacionGuardada(archivoUrl) || !archivoUrl) {
+      return true;
+    }
+    if (!opts.documentosBucket) {
+      return false;
+    }
+    const resultado = await borrarArchivoDocumento({
+      bucket: opts.documentosBucket,
+      uri: archivoUrl,
+      empresaId,
+      de,
+      documentoId,
+    });
+    if (resultado === 'ajeno') {
+      opts.logger.error(
+        { documentoId, de },
+        'documentos: la ubicación del archivo no corresponde al documento; no se borró',
+      );
+    }
+    return true;
+  }
+
+  async function borrarDocumento(c: Context, de: DuenoDocumento) {
     const auth = requireWriteRole(c);
     if (!auth.ok) {
       return auth.response;
     }
-    const id = c.req.param('id');
+    const id = c.req.param('id') ?? '';
     const empresaId = auth.activeMembership.empresa.id;
-    const ownConductorIds = opts.db
-      .select({ id: conductores.id })
-      .from(conductores)
-      .where(eq(conductores.empresaId, empresaId));
+    const doc = await documentoPropio(de, id, empresaId);
+    if (!doc) {
+      return c.json({ error: 'documento_not_found', code: 'documento_not_found' }, 404);
+    }
+    if (!(await quitarArchivo(de, doc.id, empresaId, doc.archivoUrl))) {
+      opts.logger.error(
+        { documentoId: doc.id },
+        'FLEET_DOCUMENTS_BUCKET ausente: documento no borrado',
+      );
+      return c.json({ error: 'storage_unavailable', code: 'storage_unavailable' }, 503);
+    }
+    const tabla = de === 'vehiculo' ? documentosVehiculo : documentosConductor;
     const deleted = await opts.db
-      .delete(documentosConductor)
-      .where(
-        and(
-          eq(documentosConductor.id, id),
-          inArray(documentosConductor.conductorId, ownConductorIds),
-        ),
-      )
-      .returning({ id: documentosConductor.id });
+      .delete(tabla)
+      .where(eq(tabla.id, doc.id))
+      .returning({ id: tabla.id });
     if (deleted.length === 0) {
-      return c.json({ error: 'documento_not_found' }, 404);
+      return c.json({ error: 'documento_not_found', code: 'documento_not_found' }, 404);
     }
     return c.json({ ok: true });
-  });
+  }
+
+  async function subirArchivo(c: Context, de: DuenoDocumento) {
+    const auth = requireWriteRole(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const id = c.req.param('id') ?? '';
+    const empresaId = auth.activeMembership.empresa.id;
+    return await withBusinessSpan(
+      {
+        name: 'documentos.archivo_subir',
+        attributes: { 'booster.documento_id': id, 'booster.documento_de': de },
+      },
+      async (span) => {
+        const responder = (
+          status: 201 | 400 | 404 | 413 | 503,
+          body: Record<string, unknown> & { code: string },
+        ) => {
+          setResultAttributes(span, { 'booster.archivo_documento.resultado': body.code });
+          archivosDocumentosCounter.add(1, { resultado: body.code, de });
+          return c.json(body, status);
+        };
+        const doc = await documentoPropio(de, id, empresaId);
+        if (!doc) {
+          return responder(404, { error: 'documento_not_found', code: 'documento_not_found' });
+        }
+        if (!opts.documentosBucket) {
+          opts.logger.error(
+            { documentoId: id },
+            'FLEET_DOCUMENTS_BUCKET ausente: archivo no guardado',
+          );
+          return responder(503, { error: 'storage_unavailable', code: 'storage_unavailable' });
+        }
+        const formData = await c.req.formData().catch(() => null);
+        const file = formData?.get('file');
+        if (!(file instanceof File) || file.size === 0) {
+          return responder(400, { error: 'file_missing', code: 'file_missing' });
+        }
+        if (file.size > MAX_ARCHIVO_DOCUMENTO_BYTES) {
+          return responder(413, {
+            error: 'file_too_large',
+            code: 'file_too_large',
+            max_bytes: MAX_ARCHIVO_DOCUMENTO_BYTES,
+          });
+        }
+        const ubicacion = await guardarArchivoDocumento({
+          bucket: opts.documentosBucket,
+          empresaId,
+          de,
+          documentoId: doc.id,
+          nombre: file.name,
+          buffer: Buffer.from(await file.arrayBuffer()),
+        });
+        const row = await guardarUbicacion(de, doc.id, ubicacion);
+        // El archivo anterior (si lo había) sale después: si algo falla antes,
+        // el documento sigue apuntando a un archivo que existe.
+        await quitarArchivo(de, doc.id, empresaId, doc.archivoUrl);
+        if (!row) {
+          return responder(404, { error: 'documento_not_found', code: 'documento_not_found' });
+        }
+        const documento =
+          de === 'vehiculo'
+            ? serializeVehicleDoc(row as typeof documentosVehiculo.$inferSelect)
+            : serializeDriverDoc(row as typeof documentosConductor.$inferSelect);
+        return responder(201, { code: 'guardado', documento });
+      },
+    );
+  }
+
+  async function descargarArchivo(c: Context, de: DuenoDocumento) {
+    const auth = requireWriteRole(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const id = c.req.param('id') ?? '';
+    const empresaId = auth.activeMembership.empresa.id;
+    const doc = await documentoPropio(de, id, empresaId);
+    const archivo =
+      doc?.archivoUrl && esUbicacionGuardada(doc.archivoUrl) && opts.documentosBucket
+        ? await leerArchivoDocumento({
+            bucket: opts.documentosBucket,
+            uri: doc.archivoUrl,
+            empresaId,
+            de,
+            documentoId: doc.id,
+          })
+        : null;
+    archivosDocumentosCounter.add(1, { resultado: archivo ? 'descargado' : 'no_encontrado', de });
+    if (!archivo) {
+      return c.json({ error: 'archivo_not_found', code: 'archivo_not_found' }, 404);
+    }
+    // Siempre como adjunto: un HTML o un SVG subido no corre como página de Booster.
+    return c.body(new Uint8Array(archivo.buffer), 200, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Disposition': disposicionAdjunto(archivo.nombre),
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "sandbox; default-src 'none'",
+      'Cache-Control': 'private, no-store',
+    });
+  }
+
+  app.post('/vehiculo-doc/:id/archivo', async (c) => await subirArchivo(c, 'vehiculo'));
+  app.post('/conductor-doc/:id/archivo', async (c) => await subirArchivo(c, 'conductor'));
+  app.get('/vehiculo-doc/:id/archivo', async (c) => await descargarArchivo(c, 'vehiculo'));
+  app.get('/conductor-doc/:id/archivo', async (c) => await descargarArchivo(c, 'conductor'));
 
   return app;
 }
