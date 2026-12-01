@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq, notExists } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { asignacionDelViaje } from '../../src/db/asignacion-del-viaje.js';
 import * as schema from '../../src/db/schema.js';
 import {
   declararNoPresentacion,
+  desistioDeLaCarga,
   desistirDeViaje,
+  empresaSuspendida,
   listarDesistimientosDeEmpresa,
   listarDesistimientosPlataforma,
   registrarEvidencia,
@@ -302,6 +304,18 @@ describe('integration: el transportista desiste y la carga vuelve a buscar trans
         userId: quien.usuario.id,
       }),
     ).rejects.toMatchObject({ name: 'ViajeNoReclamableError', reason: 'desistio_de_esta_carga' });
+
+    // Ni la ve entre las cargas abiertas; la otra empresa de la región, sí.
+    const abiertasPara = async (empresaId: string) =>
+      (
+        await handle.db
+          .select({ id: schema.trips.id })
+          .from(schema.trips)
+          .where(and(eq(schema.trips.id, viaje.id), notExists(desistioDeLaCarga(empresaId))))
+      ).length;
+    expect(await abiertasPara(quien.empresa.id)).toBe(0);
+    expect(await abiertasPara(generadora.id)).toBe(1);
+    expect(await empresaSuspendida(handle.db, quien.empresa.id)).toBe(false);
   });
 
   test('a menos de 2 horas es tardío: el primero es un aviso, el segundo suspende 7 días y el tercero 30', async () => {
@@ -502,6 +516,7 @@ describe('integration: el transportista desiste y la carga vuelve a buscar trans
     expect((await viajeAhora(viaje.id)).status).toBe('esperando_match');
     expect((await asignacionAhora(asignacion.id)).sustituidaEn).toBeInstanceOf(Date);
     expect((await empresaAhora(quien.empresa.id)).spotSuspendidaHasta).toBeInstanceOf(Date);
+    expect(await empresaSuspendida(handle.db, quien.empresa.id)).toBe(true);
 
     if (!r.ok) {
       throw new Error('fixture: no presentación no registrada');

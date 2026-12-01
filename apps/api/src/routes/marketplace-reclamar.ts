@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 import { denegarAceptarOferta } from '../auth/capacidades.js';
 import type { Db } from '../db/client.js';
 import { offers, trips, zones } from '../db/schema.js';
+import { desistioDeLaCarga, empresaSuspendida } from '../services/desistimiento-transportista.js';
 import type { NotifyTrackingLinkEmailDeps } from '../services/notify-tracking-link-email.js';
 import type { NotifyTrackingLinkDeps } from '../services/notify-tracking-link.js';
 import {
@@ -67,6 +68,10 @@ export function createMarketplaceReclamarRoutes(opts: {
     if (regionCodes.length === 0) {
       return c.json({ viajes: [] });
     }
+    // ADR-095 §4: suspendida por desistimientos tardíos, no ve cargas abiertas.
+    if (await empresaSuspendida(opts.db, empresaId)) {
+      return c.json({ viajes: [] });
+    }
 
     const ofertaPropiaPendiente = opts.db
       .select({ id: offers.id })
@@ -108,6 +113,8 @@ export function createMarketplaceReclamarRoutes(opts: {
           inArray(trips.status, ['ofertas_enviadas', 'esperando_eleccion']),
           inArray(trips.originRegionCode, regionCodes),
           notExists(ofertaPropiaPendiente),
+          // Tampoco la carga de la que la empresa desistió (ADR-095 §4).
+          notExists(desistioDeLaCarga(empresaId)),
         ),
       )
       .orderBy(sql`${trips.createdAt} desc`)
