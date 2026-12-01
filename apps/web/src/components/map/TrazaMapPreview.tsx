@@ -9,7 +9,7 @@ import {
 import { Map as MapIcon } from 'lucide-react';
 import { useEffect } from 'react';
 import { env } from '../../lib/env.js';
-import { type LatLng, boundsOf } from '../../lib/polyline.js';
+import { type LatLng, boundsOf, conEncuadreMinimo } from '../../lib/polyline.js';
 
 /**
  * Mapa del recorrido real de un vehículo/carga (capa 2, historial).
@@ -139,7 +139,7 @@ function TrazaLineas({ real, esperada }: { real: LatLng[]; esperada: LatLng[] })
         : null;
     lineaReal?.setMap(map);
 
-    const b = boundsOf([...esperada, ...real]);
+    const b = conEncuadreMinimo(boundsOf([...esperada, ...real]));
     if (b) {
       const bounds = new coreLib.LatLngBounds(
         { lat: b.south, lng: b.west },

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { boundsOf, decodePolyline, rutaDesdePosicion } from './polyline.js';
+import {
+  ENCUADRE_MINIMO_GRADOS,
+  boundsOf,
+  conEncuadreMinimo,
+  decodePolyline,
+  rutaDesdePosicion,
+} from './polyline.js';
 
 describe('decodePolyline', () => {
   it('empty string → empty array', () => {
@@ -90,5 +96,32 @@ describe('rutaDesdePosicion (mapa-unico-viaje §3)', () => {
   it('sin posición, o sin puntos, devuelve la ruta tal cual', () => {
     expect(rutaDesdePosicion(ruta, null)).toBe(ruta);
     expect(rutaDesdePosicion([], { lat: -33.4, lng: -70.6 })).toEqual([]);
+  });
+});
+
+describe('conEncuadreMinimo (.specs/mapa-zoom-trayecto-corto)', () => {
+  it('null → null', () => {
+    expect(conEncuadreMinimo(null)).toBeNull();
+  });
+
+  it('un solo punto (trayecto de 0,0 km) → 0,01° centrado en el punto', () => {
+    const r = conEncuadreMinimo({ north: -29.9, south: -29.9, east: -71.25, west: -71.25 });
+    expect(r).not.toBeNull();
+    expect((r?.north ?? 0) - (r?.south ?? 0)).toBeCloseTo(ENCUADRE_MINIMO_GRADOS, 10);
+    expect((r?.east ?? 0) - (r?.west ?? 0)).toBeCloseTo(ENCUADRE_MINIMO_GRADOS, 10);
+    expect(((r?.north ?? 0) + (r?.south ?? 0)) / 2).toBeCloseTo(-29.9, 10);
+    expect(((r?.east ?? 0) + (r?.west ?? 0)) / 2).toBeCloseTo(-71.25, 10);
+  });
+
+  it('rectángulo angosto → solo crece la dimensión angosta', () => {
+    const r = conEncuadreMinimo({ north: -29.8, south: -29.9, east: -71.25, west: -71.2501 });
+    expect(r?.north).toBe(-29.8);
+    expect(r?.south).toBe(-29.9);
+    expect((r?.east ?? 0) - (r?.west ?? 0)).toBeCloseTo(ENCUADRE_MINIMO_GRADOS, 10);
+  });
+
+  it('rectángulo de más de 0,01° → no cambia', () => {
+    const b = { north: -33.4, south: -33.5, east: -70.6, west: -70.62 };
+    expect(conEncuadreMinimo(b)).toEqual(b);
   });
 });
