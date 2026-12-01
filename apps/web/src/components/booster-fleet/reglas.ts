@@ -353,6 +353,8 @@ export interface HallazgoDocumental {
   de: 'vehiculo' | 'conductor';
   id: string;
   quien: string;
+  /** Tipo del documento tal como lo guarda el API (`soap`, `licencia_conducir`…). */
+  tipo: string;
   documento: string;
   estado: EstadoDocumento;
   texto: string;
@@ -382,6 +384,7 @@ export function hallazgosDocumentales(documental: Documental): HallazgoDocumenta
         de,
         id,
         quien,
+        tipo: doc.tipo,
         documento: NOMBRE_DOCUMENTO[doc.tipo] ?? doc.tipo,
         estado: doc.estado,
         texto:

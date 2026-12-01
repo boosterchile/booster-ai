@@ -8,6 +8,7 @@ import {
 import { RouteFallback } from './components/RouteFallback.js';
 import { RUTA_CONFIRMAR_ACCESO_BOOSTER } from './lib/confirmar-acceso-booster-url.js';
 import { reportError } from './lib/error-reporting.js';
+import { searchSubirDocumento } from './lib/subir-documento.js';
 import { searchFlota } from './lib/vistas-flota.js';
 import { searchViajes } from './lib/vistas-viajes.js';
 import { RootComponent } from './routes/__root.js';
@@ -192,6 +193,14 @@ const flotaRoute = createRoute({
   path: '/app/flota',
   validateSearch: searchFlota,
   component: lazyRouteComponent(() => import('./routes/flota.js'), 'FlotaRoute'),
+});
+
+// frente7-flota-diaria §1: el formulario que cierra un documento pendiente.
+const subirDocumentoRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/app/flota/documentos/subir',
+  validateSearch: searchSubirDocumento,
+  component: lazyRouteComponent(() => import('./routes/subir-documento.js'), 'SubirDocumentoRoute'),
 });
 
 const boosterFleetRoute = createRoute({
@@ -787,6 +796,7 @@ const routeTree = rootRoute.addChildren([
   vehiculoLiveRoute,
   vehiculoHistorialRoute,
   flotaRoute,
+  subirDocumentoRoute,
   boosterFleetRoute,
   boosterFleetVehiculoRoute,
   trayectosTeltonikaRoute,
