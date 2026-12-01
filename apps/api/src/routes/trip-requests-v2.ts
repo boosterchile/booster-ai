@@ -103,6 +103,10 @@ import {
   reenviarTrackingLinkADestinatario,
 } from '../services/notify-tracking-link.js';
 import type { LivePositionSource } from '../services/posicion-en-vivo.js';
+import {
+  eventosParaGenerador,
+  precioAcordadoParaGenerador,
+} from '../services/precio-para-generador.js';
 import { presentacionDesdeMetricas } from '../services/presentacion-huella.js';
 import { resolverEnlaceMapa } from '../services/resolver-enlace-mapa.js';
 import { evidenciaEntregaPublica } from '../services/resolver-evidencia-entrega.js';
@@ -979,7 +983,8 @@ export function createTripRequestsV2Routes(opts: {
         cancelacion,
         ofertas_pendientes: pendientes?.n ?? 0,
       },
-      events,
+      // ADR-095 §3: lo que recibe el transportista no sale hacia el generador.
+      events: eventosParaGenerador(events, trip.comisionPctAplicada),
       // datos-guia-despacho: lo que el generador copia en su guía (Res. Ex. SII 144/2026).
       datos_guia: assignmentRow
         ? armarDatosGuia({
@@ -999,6 +1004,13 @@ export function createTripRequestsV2Routes(opts: {
       assignment: assignmentRow
         ? {
             ...assignmentOut,
+            // ADR-095 §3: con tasa congelada el generador ve el precio del
+            // viaje, nunca lo que recibe el transportista.
+            agreed_price_clp: precioAcordadoParaGenerador({
+              comisionPctAplicada: trip.comisionPctAplicada,
+              precioViajeClp: trip.proposedPriceClp,
+              acordadoConTransportistaClp: assignmentRow.agreed_price_clp,
+            }),
             // Siempre presente (uuid o null). Un destinatario vacío no lo omite.
             public_tracking_token: assignmentRow.public_tracking_token ?? null,
             // viaje-por-fases §3.5: evidencia de posición de la entrega.

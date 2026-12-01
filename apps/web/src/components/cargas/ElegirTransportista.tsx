@@ -10,6 +10,10 @@ import { plazoEnPalabras } from '../../lib/postulacion.js';
  * `.specs/asignacion-el-generador-elige`, frente 3). El generador ve a quienes
  * postularon, en el orden del matching, con lo que le sirve para decidir, y
  * elige a uno. Elegir asigna el viaje: pide confirmar.
+ *
+ * En «Pido ofertas» (ADR-095 §3; frente 6) cada postulante trae el precio del
+ * viaje de su oferta, que es lo que pagaría el generador. El orden sigue
+ * siendo el del matching y la lista se puede ordenar por precio (decisión 4).
  */
 export interface PostulanteDto {
   oferta_id: string;
@@ -21,6 +25,12 @@ export interface PostulanteDto {
   retorno_con_carga: boolean | null;
   anticipo_huella: { presentacion: 'medido_teltonika' | 'estimado'; frase: string } | null;
   postulado_en: string | null;
+  /** Solo «Pido ofertas»: precio del viaje de esta oferta, sin IVA. */
+  precio_viaje_clp?: number;
+}
+
+function pesos(n: number): string {
+  return `$ ${n.toLocaleString('es-CL')}`;
 }
 
 interface PostulantesResponse {
@@ -57,6 +67,7 @@ export function ElegirTransportista({
   const queryClient = useQueryClient();
   const [porConfirmar, setPorConfirmar] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [porPrecio, setPorPrecio] = useState(false);
 
   const postulantesQ = useQuery({
     queryKey: ['cargas', tripId, 'postulantes'],
@@ -80,7 +91,17 @@ export function ElegirTransportista({
 
   const datos = postulantesQ.data;
   const plazo = plazoEnPalabras(datos?.plazo_eleccion_hasta);
-  const postulantes = datos?.postulantes ?? [];
+  const enOrden = datos?.postulantes ?? [];
+  const conPrecio = datos?.forma_asignacion === 'pido_ofertas';
+  // El más barato primero; a igual precio, el orden del matching.
+  const postulantes =
+    conPrecio && porPrecio
+      ? [...enOrden].sort(
+          (a, b) =>
+            (a.precio_viaje_clp ?? Number.POSITIVE_INFINITY) -
+              (b.precio_viaje_clp ?? Number.POSITIVE_INFINITY) || a.orden - b.orden,
+        )
+      : enOrden;
 
   return (
     <section
@@ -96,8 +117,12 @@ export function ElegirTransportista({
           <Hourglass className="mt-0.5 h-4 w-4 shrink-0 text-warning-700" aria-hidden />
           <span>
             {postulantes.length === 0
-              ? 'Todavía nadie postuló. Te mostramos aquí a cada transportista que acepte tu precio.'
-              : `${veces(postulantes.length, 'transportista postuló', 'transportistas postularon')}. Elige a quién le asignas la carga.`}
+              ? conPrecio
+                ? 'Todavía no llegan ofertas. Te mostramos aquí la de cada transportista, con su precio.'
+                : 'Todavía nadie postuló. Te mostramos aquí a cada transportista que acepte tu precio.'
+              : conPrecio
+                ? `${veces(postulantes.length, 'transportista hizo su oferta', 'transportistas hicieron su oferta')}. El precio de cada una es lo que pagas por el viaje, sin IVA. Elige a quién le asignas la carga.`
+                : `${veces(postulantes.length, 'transportista postuló', 'transportistas postularon')}. Elige a quién le asignas la carga.`}
             {plazo ? ` Puedes elegir hasta el ${plazo}.` : ''}
           </span>
         </p>
@@ -115,6 +140,18 @@ export function ElegirTransportista({
         </p>
       )}
 
+      {conPrecio && postulantes.length > 1 && (
+        <label className="mt-4 flex min-h-11 w-fit cursor-pointer items-center gap-2 text-neutral-800 text-sm">
+          <input
+            type="checkbox"
+            checked={porPrecio}
+            onChange={(e) => setPorPrecio(e.target.checked)}
+            className="h-4 w-4 accent-primary-600"
+          />
+          Ordenar por precio, el más bajo primero
+        </label>
+      )}
+
       {postulantes.length > 0 && (
         <ol className="mt-4 space-y-3">
           {postulantes.map((p) => (
@@ -129,6 +166,12 @@ export function ElegirTransportista({
                     <Truck className="h-4 w-4 shrink-0 text-neutral-500" aria-hidden />
                     <span className="break-words">{p.empresa_nombre}</span>
                   </p>
+                  {p.precio_viaje_clp != null && (
+                    <p className="mt-1 text-neutral-900" data-testid="postulante-precio">
+                      <span className="font-bold text-xl">{pesos(p.precio_viaje_clp)}</span>{' '}
+                      <span className="text-neutral-600 text-xs">precio del viaje, sin IVA</span>
+                    </p>
+                  )}
                   <ul className="mt-2 space-y-1 text-neutral-700 text-sm">
                     <li>
                       {p.viajes_en_booster === 0
@@ -158,8 +201,11 @@ export function ElegirTransportista({
                   (porConfirmar === p.oferta_id ? (
                     <div className="flex flex-col items-end gap-2">
                       <p className="max-w-xs text-right text-neutral-700 text-sm">
-                        Al elegir, el viaje queda asignado a {p.empresa_nombre} y las demás
-                        postulaciones quedan sin efecto.
+                        Al elegir, el viaje queda asignado a {p.empresa_nombre}
+                        {p.precio_viaje_clp != null
+                          ? ` por ${pesos(p.precio_viaje_clp)} más IVA`
+                          : ''}{' '}
+                        y las demás postulaciones quedan sin efecto.
                       </p>
                       <div className="flex gap-2">
                         <Button

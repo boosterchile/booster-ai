@@ -51,13 +51,20 @@ export function PostulacionCard({
             </span>
           </p>
         </div>
-        <p className="font-semibold text-neutral-900">
-          {new Intl.NumberFormat('es-CL', {
-            style: 'currency',
-            currency: 'CLP',
-            maximumFractionDigits: 0,
-          }).format(offer.proposed_price_clp)}
-        </p>
+        {offer.proposed_price_clp != null && (
+          <p className="text-right font-semibold text-neutral-900">
+            {new Intl.NumberFormat('es-CL', {
+              style: 'currency',
+              currency: 'CLP',
+              maximumFractionDigits: 0,
+            }).format(offer.proposed_price_clp)}
+            {offer.trip_request.forma_asignacion === 'pido_ofertas' && (
+              <span className="block font-normal text-neutral-500 text-xs">
+                lo que ofreciste recibir
+              </span>
+            )}
+          </p>
+        )}
       </div>
       <p className="mt-3 flex items-start gap-1.5 text-neutral-700 text-sm">
         <Hourglass className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning-700" aria-hidden />

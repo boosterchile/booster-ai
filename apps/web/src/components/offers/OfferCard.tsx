@@ -10,9 +10,15 @@ import {
   useRejectOfferMutation,
 } from '../../hooks/use-offers.js';
 import { ApiError } from '../../lib/api-client.js';
-import { esPostulacion, plazoEnPalabras } from '../../lib/postulacion.js';
+import {
+  esPostulacion,
+  leerPrecioNeto,
+  pideOfertas,
+  plazoEnPalabras,
+} from '../../lib/postulacion.js';
 import { CifraHuella } from '../huella/CifraHuella.js';
 import { EcoRouteMapPreview } from './EcoRouteMapPreview.js';
+import { PrecioQueQuieres } from './PrecioQueQuieres.js';
 
 const CARGO_LABELS: Record<string, string> = {
   carga_seca: 'Carga seca',
@@ -113,11 +119,29 @@ export function OfferCard({ offer, puedeDecidir }: OfferCardProps) {
   // ADR-095 §2: en «Elijo yo» aceptar es postular; el generador elige después.
   const postula = esPostulacion(offer.trip_request);
   const plazo = plazoEnPalabras(offer.trip_request.plazo_eleccion_hasta);
+  // ADR-095 §3: en «Pido ofertas» el transportista postula con su precio.
+  const conPrecio = pideOfertas(offer.trip_request);
+  const tope = offer.trip_request.maximo_a_recibir_clp ?? null;
+  const [precioTexto, setPrecioTexto] = useState('');
+  const [errorPrecio, setErrorPrecio] = useState<string | null>(null);
 
   async function handleAccept() {
     setError(null);
+    setErrorPrecio(null);
+    let precioNetoClp: number | undefined;
+    if (conPrecio) {
+      const leido = leerPrecioNeto(precioTexto, tope);
+      if (!leido.ok) {
+        setErrorPrecio(leido.mensaje);
+        return;
+      }
+      precioNetoClp = leido.valor;
+    }
     try {
-      const res = await acceptMutation.mutateAsync({ offerId: offer.id });
+      const res = await acceptMutation.mutateAsync({
+        offerId: offer.id,
+        ...(precioNetoClp !== undefined ? { precioNetoClp } : {}),
+      });
       // Aceptar crea la asignación con `conductor_id = NULL`. Si no llevamos
       // al despachador a asignarlo acá, la carga queda varada: el conductor no
       // la ve en su teléfono y `driver-position` rechaza el GPS. Medido en
@@ -171,14 +195,23 @@ export function OfferCard({ offer, puedeDecidir }: OfferCardProps) {
             {originLabel} → {destLabel}
           </h3>
         </div>
-        <div className="text-right">
-          <div className="font-bold text-2xl text-neutral-900">
-            {formatPriceClp(offer.proposed_price_clp)}
+        {offer.proposed_price_clp != null ? (
+          <div className="text-right">
+            <div className="font-bold text-2xl text-neutral-900">
+              {formatPriceClp(offer.proposed_price_clp)}
+            </div>
+            <div className="text-neutral-500 text-xs">
+              {postula ? 'lo que recibes si te eligen' : 'precio acordado'}
+            </div>
           </div>
-          <div className="text-neutral-500 text-xs">
-            {postula ? 'lo que recibes si te eligen' : 'precio acordado'}
+        ) : (
+          <div className="text-right" data-testid="oferta-sin-precio">
+            <div className="font-semibold text-neutral-900">Tú pones el precio</div>
+            <div className="text-neutral-500 text-xs">
+              {tope != null ? `hasta ${formatPriceClp(tope)}` : 'sin máximo'}
+            </div>
           </div>
-        </div>
+        )}
       </header>
 
       <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-sm md:grid-cols-3">
@@ -257,10 +290,31 @@ export function OfferCard({ offer, puedeDecidir }: OfferCardProps) {
           data-testid="oferta-elige-generador"
           className="mt-4 rounded-md border border-primary-200 bg-primary-50 p-3 text-primary-900 text-sm"
         >
-          En esta carga el generador elige entre quienes postulan
+          {conPrecio
+            ? 'En esta carga el generador pide ofertas de precio y elige entre ellas'
+            : 'En esta carga el generador elige entre quienes postulan'}
           {plazo ? `, hasta el ${plazo}` : ''}. Postular es un compromiso: si te elige, el viaje
-          queda asignado a tu empresa. Puedes retirar tu postulación mientras no haya elegido.
+          queda asignado a tu empresa
+          {conPrecio
+            ? ' por el monto que ofreciste. Los demás transportistas no ven tu oferta'
+            : ''}
+          . Puedes retirar tu postulación mientras no haya elegido.
         </p>
+      )}
+
+      {conPrecio && puedeDecidir && !showRejectForm && (
+        <div className="mt-4">
+          <PrecioQueQuieres
+            valor={precioTexto}
+            onValor={(t) => {
+              setPrecioTexto(t);
+              setErrorPrecio(null);
+            }}
+            topeClp={tope}
+            error={errorPrecio}
+            disabled={busy}
+          />
+        </div>
       )}
 
       {error && (
@@ -429,6 +483,11 @@ function translate(err: unknown): string {
         return 'La oferta expiró. Refresca para ver las activas.';
       case 'trip_already_assigned':
         return 'Otro carrier aceptó primero. La oferta ya no está disponible.';
+      case 'falta_precio':
+      case 'precio_invalido':
+        return 'Escribe cuánto quieres recibir por este viaje, en pesos y sin decimales.';
+      case 'oferta_sobre_el_maximo':
+        return 'Tu oferta supera el máximo que el generador fijó para esta carga.';
       case 'no_active_empresa':
         return 'Tu sesión no tiene empresa activa.';
       case 'not_a_carrier':

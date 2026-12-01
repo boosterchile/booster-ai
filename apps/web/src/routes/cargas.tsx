@@ -148,6 +148,8 @@ interface TripDetail extends TripSummary {
   forma_si_no_acepta?: string | null;
   transportista_invitado?: { empresa_id: string; nombre: string } | null;
   plazo_eleccion_hasta?: string | null;
+  /** «Pido ofertas»: lo más que el generador paga por el viaje, sin IVA. */
+  precio_maximo_clp?: number | null;
   /** Carga anulada antes del match: quién y cuándo (editar-anular-cargas §8.8). */
   anulacion?: { en: string; por_nombre: string | null; razon: string | null } | null;
   /** Servicio cancelado después del match. */
@@ -791,7 +793,9 @@ interface TripFormValues {
   /** seguimiento-por-correo — el link también le llega por correo. */
   consignee_email: string;
   /** ADR-095 §1 — forma de asignar. `automatica` no manda el bloque. */
-  asignacion_forma: 'automatica' | 'elijo_yo' | 'directa';
+  asignacion_forma: 'automatica' | 'elijo_yo' | 'pido_ofertas' | 'directa';
+  /** «Pido ofertas»: lo más que pagas por el viaje, sin IVA. Vacío = sin tope. */
+  asignacion_precio_maximo: string;
   /** «Directa»: empresa transportista invitada. */
   asignacion_transportista: string;
   /** «Directa»: forma a la que pasa si el invitado no acepta. Vacío = la sugerida. */
@@ -827,6 +831,7 @@ const EMPTY_FORM: TripFormValues = {
   consignee_phone_e164: '',
   consignee_email: '',
   asignacion_forma: 'automatica',
+  asignacion_precio_maximo: '',
   asignacion_transportista: '',
   asignacion_si_no_acepta: '',
   asignacion_plazo_minutos: '',
@@ -891,6 +896,14 @@ export function formDesdeDetalle(t: TripDetail): TripFormValues {
     consignee_name: t.consignee?.name ?? '',
     consignee_phone_e164: t.consignee?.phone_e164 ?? '',
     consignee_email: t.consignee?.email ?? '',
+    // «Pido ofertas» no lleva precio tampoco al editar: el formulario lo sabe
+    // por la forma. La edición no cambia la forma ni el máximo.
+    ...(t.forma_asignacion === 'pido_ofertas'
+      ? {
+          asignacion_forma: 'pido_ofertas' as const,
+          asignacion_precio_maximo: t.precio_maximo_clp?.toString() ?? '',
+        }
+      : {}),
   };
 }
 
@@ -1007,9 +1020,11 @@ function tripFormToBody(v: TripFormValues): Record<string, unknown> {
       start_at: aIsoLocal(v.pickup_start_local),
       end_at: aIsoLocal(v.pickup_end_local),
     },
-    proposed_price_clp: v.proposed_price_clp.trim()
-      ? Number.parseInt(v.proposed_price_clp, 10)
-      : null,
+    // ADR-095 §3: en «Pido ofertas» la carga va sin precio; lo ponen las ofertas.
+    proposed_price_clp:
+      v.asignacion_forma !== 'pido_ofertas' && v.proposed_price_clp.trim()
+        ? Number.parseInt(v.proposed_price_clp, 10)
+        : null,
     modalidad_carga: v.modalidad_carga,
     // Phase 5 PR-L3c — consignee opt-in. Solo incluir el bloque si el
     // shipper llenó al menos un campo; si ambos vacíos, no enviamos
@@ -1026,10 +1041,13 @@ function tripFormToBody(v: TripFormValues): Record<string, unknown> {
     ...(v.notes.trim() ? { notes: v.notes.trim() } : {}),
     ...(v.reference.trim() ? { reference: v.reference.trim() } : {}),
     // ADR-095 §1: sin el bloque la carga es automática, como siempre.
-    ...(v.asignacion_forma === 'elijo_yo'
+    ...(v.asignacion_forma === 'elijo_yo' || v.asignacion_forma === 'pido_ofertas'
       ? {
           asignacion: {
             forma: v.asignacion_forma,
+            ...(v.asignacion_forma === 'pido_ofertas' && v.asignacion_precio_maximo.trim()
+              ? { precio_maximo_clp: Number(v.asignacion_precio_maximo.replace(/[$.\s]/g, '')) }
+              : {}),
             ...(v.asignacion_plazo_minutos
               ? { plazo_minutos: Number.parseInt(v.asignacion_plazo_minutos, 10) }
               : {}),
@@ -1283,6 +1301,7 @@ interface TransportistaConocidoDto {
 const NOMBRE_FORMA: Record<string, string> = {
   automatica: 'Automática',
   elijo_yo: 'Elijo yo',
+  pido_ofertas: 'Pido ofertas',
   directa: 'Directa',
 };
 
@@ -1325,6 +1344,9 @@ export function ComoSeAsigna({
   errorTransportista,
   onTransportista,
   onSiNoAcepta,
+  precioMaximo = '',
+  errorPrecioMaximo,
+  onPrecioMaximo,
 }: {
   formas: FormasAsignacionDto | undefined;
   forma: TripFormValues['asignacion_forma'];
@@ -1340,6 +1362,10 @@ export function ComoSeAsigna({
   errorTransportista?: string | undefined;
   onTransportista?: (empresaId: string) => void;
   onSiNoAcepta?: (forma: string) => void;
+  /** «Pido ofertas»: lo más que el generador paga por el viaje. */
+  precioMaximo?: string;
+  errorPrecioMaximo?: string | undefined;
+  onPrecioMaximo?: (texto: string) => void;
 }) {
   if (!formas) {
     return null;
@@ -1363,6 +1389,12 @@ export function ComoSeAsigna({
       valor: 'elijo_yo',
       titulo: 'Elijo yo',
       detalle: 'Los transportistas postulan con tu precio y tú eliges a quién se la asignas.',
+    },
+    {
+      valor: 'pido_ofertas',
+      titulo: 'Pido ofertas',
+      detalle:
+        'No pones precio: cada transportista ofrece el suyo y tú eliges. Nadie ve la oferta de otro.',
     },
     {
       valor: 'directa',
@@ -1487,8 +1519,29 @@ export function ComoSeAsigna({
           />
         </div>
       )}
-      {forma === 'elijo_yo' && (
+      {(forma === 'elijo_yo' || forma === 'pido_ofertas') && (
         <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {forma === 'pido_ofertas' && (
+            <FormField
+              label="Precio máximo (CLP, sin IVA)"
+              error={errorPrecioMaximo}
+              hint="Opcional. Es lo más que pagarías por el viaje; ninguna oferta lo supera. Los transportistas ven hasta cuánto pueden pedir."
+              render={({ id, describedBy }) => (
+                <input
+                  id={id}
+                  aria-describedby={describedBy}
+                  aria-invalid={errorPrecioMaximo ? true : undefined}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={precioMaximo}
+                  onChange={(e) => onPrecioMaximo?.(e.target.value)}
+                  className={fieldInputClass(Boolean(errorPrecioMaximo))}
+                  placeholder="Sin máximo"
+                />
+              )}
+            />
+          )}
           <FormField
             label="Plazo para elegir"
             hint={`Si no eliges a tiempo, ${
@@ -1779,6 +1832,18 @@ function TripForm({
       setError('asignacion_transportista', {
         type: 'manual',
         message: 'Elige a qué transportista invitas',
+      });
+      return;
+    }
+    // «Pido ofertas»: el máximo es opcional, pero si viene es un monto en pesos.
+    if (
+      values.asignacion_forma === 'pido_ofertas' &&
+      values.asignacion_precio_maximo.trim() &&
+      !/^[1-9]\d*$/.test(values.asignacion_precio_maximo.replace(/[$.\s]/g, ''))
+    ) {
+      setError('asignacion_precio_maximo', {
+        type: 'manual',
+        message: 'Escribe el máximo en pesos, sin decimales, o déjalo vacío',
       });
       return;
     }
@@ -2074,26 +2139,38 @@ function TripForm({
         </div>
       </section>
 
-      <section>
-        <h3 className="font-medium text-neutral-900 text-sm">Precio</h3>
-        <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <FormField
-            label="Precio sugerido (CLP)"
-            error={errors.proposed_price_clp?.message}
-            render={({ id, describedBy }) => (
-              <input
-                id={id}
-                aria-describedby={describedBy}
-                type="number"
-                min={0}
-                {...register('proposed_price_clp')}
-                className={fieldInputClass(!!errors.proposed_price_clp)}
-                placeholder="Déjalo vacío si quieres que el sistema sugiera un precio"
-              />
-            )}
-          />
-        </div>
-      </section>
+      {/* ADR-095 §3: en «Pido ofertas» el precio lo ponen los transportistas. */}
+      {valores.asignacion_forma === 'pido_ofertas' ? (
+        <section data-testid="precio-por-ofertas">
+          <h3 className="font-medium text-neutral-900 text-sm">Precio</h3>
+          <p className="mt-2 text-neutral-700 text-sm">
+            Esta carga va sin precio. Cada transportista ofrece el suyo y tú ves lo que pagarías por
+            el viaje con cada uno.
+            {ofreceFormas ? ' Puedes fijar un máximo en «Cómo se asigna».' : ''}
+          </p>
+        </section>
+      ) : (
+        <section>
+          <h3 className="font-medium text-neutral-900 text-sm">Precio</h3>
+          <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <FormField
+              label="Precio sugerido (CLP)"
+              error={errors.proposed_price_clp?.message}
+              render={({ id, describedBy }) => (
+                <input
+                  id={id}
+                  aria-describedby={describedBy}
+                  type="number"
+                  min={0}
+                  {...register('proposed_price_clp')}
+                  className={fieldInputClass(!!errors.proposed_price_clp)}
+                  placeholder="Déjalo vacío si quieres que el sistema sugiera un precio"
+                />
+              )}
+            />
+          </div>
+        </section>
+      )}
 
       {ofreceFormas && (
         <ComoSeAsigna
@@ -2107,6 +2184,12 @@ function TripForm({
           conocidos={conocidosQ.data?.transportistas}
           transportista={valores.asignacion_transportista}
           siNoAcepta={valores.asignacion_si_no_acepta}
+          precioMaximo={valores.asignacion_precio_maximo}
+          errorPrecioMaximo={errors.asignacion_precio_maximo?.message}
+          onPrecioMaximo={(t) => {
+            clearErrors('asignacion_precio_maximo');
+            setValue('asignacion_precio_maximo', t, { shouldDirty: true });
+          }}
           errorTransportista={errors.asignacion_transportista?.message}
           onTransportista={(id) => {
             clearErrors('asignacion_transportista');
@@ -2118,7 +2201,11 @@ function TripForm({
 
       {/* ADR-079 §1 — costo del servicio para el generador (solo modelo v3). */}
       <SeccionComercial
-        precioClp={precioDesdeTexto(watch('proposed_price_clp'))}
+        precioClp={
+          valores.asignacion_forma === 'pido_ofertas'
+            ? null
+            : precioDesdeTexto(watch('proposed_price_clp'))
+        }
         modalidad={watch('modalidad_carga')}
         onModalidad={(m) => setValue('modalidad_carga', m)}
       />
@@ -2338,9 +2425,10 @@ function CargaDetallePage({ me }: { me: MeOnboarded }) {
         </div>
       )}
 
-      {/* ADR-095 §2: en «Elijo yo» el generador elige entre quienes postularon. */}
+      {/* ADR-095 §2 y §3: en «Elijo yo» y «Pido ofertas» el generador elige
+          entre quienes postularon. */}
       {trip &&
-        trip.forma_asignacion === 'elijo_yo' &&
+        (trip.forma_asignacion === 'elijo_yo' || trip.forma_asignacion === 'pido_ofertas') &&
         (trip.status === 'ofertas_enviadas' || trip.status === 'esperando_eleccion') && (
           <div className="mb-6">
             <ElegirTransportista tripId={trip.id} puedeElegir={flagsDe(me).publicarCarga} />
@@ -2595,9 +2683,26 @@ function CargaDetallePage({ me }: { me: MeOnboarded }) {
           </DataCard>
 
           <DataCard title="Precio">
-            <DataRow label="Precio sugerido">
-              {trip.proposed_price_clp != null ? formatCLP(trip.proposed_price_clp) : 'Sin sugerir'}
-            </DataRow>
+            {trip.forma_asignacion === 'pido_ofertas' && trip.proposed_price_clp == null ? (
+              <>
+                <DataRow label="Precio del viaje">Lo define la oferta que elijas</DataRow>
+                <DataRow label="Precio máximo">
+                  {trip.precio_maximo_clp != null
+                    ? `${formatCLP(trip.precio_maximo_clp)} sin IVA`
+                    : 'Sin máximo'}
+                </DataRow>
+              </>
+            ) : (
+              <DataRow
+                label={
+                  trip.forma_asignacion === 'pido_ofertas' ? 'Precio del viaje' : 'Precio sugerido'
+                }
+              >
+                {trip.proposed_price_clp != null
+                  ? formatCLP(trip.proposed_price_clp)
+                  : 'Sin sugerir'}
+              </DataRow>
+            )}
             {trip.comercial && (
               <div className="mt-3">
                 <DesgloseViaje desglose={trip.comercial} />

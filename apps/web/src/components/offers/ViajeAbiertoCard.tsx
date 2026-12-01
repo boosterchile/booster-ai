@@ -4,7 +4,13 @@ import { Check, Loader2, MapPin, Package } from 'lucide-react';
 import { useState } from 'react';
 import { type ViajeAbiertoPayload, useReclamarViajeMutation } from '../../hooks/use-marketplace.js';
 import { ApiError } from '../../lib/api-client.js';
-import { esPostulacion, plazoEnPalabras } from '../../lib/postulacion.js';
+import {
+  esPostulacion,
+  leerPrecioNeto,
+  pideOfertas,
+  plazoEnPalabras,
+} from '../../lib/postulacion.js';
+import { PrecioQueQuieres } from './PrecioQueQuieres.js';
 
 const CARGO_LABELS: Record<string, string> = {
   carga_seca: 'Carga seca',
@@ -34,11 +40,29 @@ export function ViajeAbiertoCard({ viaje, puedeReclamar }: ViajeAbiertoCardProps
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const postula = esPostulacion(viaje);
   const plazo = plazoEnPalabras(viaje.plazo_eleccion_hasta);
+  // ADR-095 §3: en «Pido ofertas» se postula con precio.
+  const conPrecio = pideOfertas(viaje);
+  const tope = viaje.maximo_a_recibir_clp ?? null;
+  const [precioTexto, setPrecioTexto] = useState('');
+  const [errorPrecio, setErrorPrecio] = useState<string | null>(null);
 
   async function onReclamar() {
     setErrorMsg(null);
+    setErrorPrecio(null);
+    let precioNetoClp: number | undefined;
+    if (conPrecio) {
+      const leido = leerPrecioNeto(precioTexto, tope);
+      if (!leido.ok) {
+        setErrorPrecio(leido.mensaje);
+        return;
+      }
+      precioNetoClp = leido.valor;
+    }
     try {
-      const res = await reclamar.mutateAsync({ viajeId: viaje.id });
+      const res = await reclamar.mutateAsync({
+        viajeId: viaje.id,
+        ...(precioNetoClp !== undefined ? { precioNetoClp } : {}),
+      });
       // ADR-095: una postulación no es todavía un servicio; queda en Ofertas.
       if (!res?.postulada) {
         void navigate({ to: '/app/servicios' });
@@ -51,6 +75,14 @@ export function ViajeAbiertoCard({ viaje, puedeReclamar }: ViajeAbiertoCardProps
         }
         if (err.status === 403) {
           setErrorMsg('Tu zona no cubre esta carga o no tienes permiso.');
+          return;
+        }
+        if (err.code === 'oferta_sobre_el_maximo') {
+          setErrorMsg('Tu oferta supera el máximo que el generador fijó para esta carga.');
+          return;
+        }
+        if (err.code === 'falta_precio' || err.code === 'precio_invalido') {
+          setErrorMsg('Escribe cuánto quieres recibir por este viaje, en pesos y sin decimales.');
           return;
         }
       }
@@ -98,6 +130,20 @@ export function ViajeAbiertoCard({ viaje, puedeReclamar }: ViajeAbiertoCardProps
       )}
       {puedeReclamar && (
         <div className="mt-4">
+          {conPrecio && (
+            <div className="mb-3">
+              <PrecioQueQuieres
+                valor={precioTexto}
+                onValor={(t) => {
+                  setPrecioTexto(t);
+                  setErrorPrecio(null);
+                }}
+                topeClp={tope}
+                error={errorPrecio}
+                disabled={reclamar.isPending}
+              />
+            </div>
+          )}
           <Button variant="primary" onClick={() => void onReclamar()} disabled={reclamar.isPending}>
             {reclamar.isPending ? (
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
@@ -108,7 +154,7 @@ export function ViajeAbiertoCard({ viaje, puedeReclamar }: ViajeAbiertoCardProps
           </Button>
           <p className="mt-2 text-neutral-500 text-xs">
             {postula
-              ? `El generador elige entre quienes postulan${plazo ? `, hasta el ${plazo}` : ''}. Si te elige, el viaje queda asignado a tu empresa.`
+              ? `El generador elige entre ${conPrecio ? 'las ofertas de precio' : 'quienes postulan'}${plazo ? `, hasta el ${plazo}` : ''}. Si te elige, el viaje queda asignado a tu empresa.`
               : 'Al reclamar te asignas la carga. Después debes declarar un vehículo de tu flota que cumpla capacidad y carrocería.'}
           </p>
         </div>

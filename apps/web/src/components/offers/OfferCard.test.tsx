@@ -431,3 +431,83 @@ describe('OfferCard — carga en que el generador elige (ADR-095)', () => {
     expect(screen.queryByTestId('oferta-elige-generador')).not.toBeInTheDocument();
   });
 });
+
+describe('OfferCard — «Pido ofertas», el transportista pone el precio (ADR-095 §3)', () => {
+  const pide = (maximo: number | null = 95_000) =>
+    makeOffer({
+      proposed_price_clp: null,
+      trip_request: {
+        ...makeOffer().trip_request,
+        forma_asignacion: 'pido_ofertas',
+        plazo_eleccion_hasta: '2026-12-02T18:00:00.000Z',
+        maximo_a_recibir_clp: maximo,
+      },
+    });
+  const campo = () => screen.getByLabelText(/Lo que quieres recibir/);
+
+  it('no muestra un precio: pide el suyo y dice hasta cuánto puede pedir', () => {
+    renderCard(pide());
+    expect(screen.getByTestId('oferta-sin-precio')).toHaveTextContent('Tú pones el precio');
+    expect(screen.getByTestId('oferta-sin-precio')).toHaveTextContent('hasta $ 95.000');
+    expect(campo()).toBeInTheDocument();
+    expect(screen.getByTestId('precio-que-quieres')).toHaveTextContent(
+      'puedes pedir hasta $ 95.000',
+    );
+    expect(screen.getByTestId('oferta-elige-generador')).toHaveTextContent(
+      /pide ofertas de precio y elige entre ellas/,
+    );
+    expect(screen.getByTestId('oferta-elige-generador')).toHaveTextContent(
+      /Los demás transportistas no ven tu oferta/,
+    );
+  });
+
+  it('sin máximo lo dice', () => {
+    renderCard(pide(null));
+    expect(screen.getByTestId('oferta-sin-precio')).toHaveTextContent('sin máximo');
+    expect(screen.getByTestId('precio-que-quieres')).toHaveTextContent(
+      'El generador no fijó un máximo',
+    );
+  });
+
+  it('postula con el monto escrito', async () => {
+    const post = vi.spyOn(api, 'post').mockResolvedValueOnce({
+      postulada: true,
+      offer: { id: 'o1', status: 'postulada', responded_at: '2026-12-01T12:00:00Z' },
+      assignment: null,
+      superseded_offer_ids: [],
+    });
+    renderCard(pide());
+    fireEvent.change(campo(), { target: { value: '90.250' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Postular' }));
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith('/offers/o1/accept', { precio_neto_clp: 90_250 }),
+    );
+  });
+
+  it('sin monto, o sobre el máximo, no llama al api y dice por qué', () => {
+    const post = vi.spyOn(api, 'post');
+    renderCard(pide());
+    fireEvent.click(screen.getByRole('button', { name: 'Postular' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Escribe cuánto quieres recibir');
+    expect(campo()).toHaveAttribute('aria-invalid', 'true');
+
+    fireEvent.change(campo(), { target: { value: '95001' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Postular' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('El máximo que puedes pedir');
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('si el api rechaza la oferta por el máximo, lo dice', async () => {
+    vi.spyOn(api, 'post').mockRejectedValueOnce(new ApiError(422, 'oferta_sobre_el_maximo', null));
+    renderCard(pide(null));
+    fireEvent.change(campo(), { target: { value: '500000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Postular' }));
+    expect(await screen.findByText(/supera el máximo que el generador fijó/)).toBeInTheDocument();
+  });
+
+  it('en las demás formas no hay campo de precio', () => {
+    renderCard();
+    expect(screen.queryByTestId('precio-que-quieres')).not.toBeInTheDocument();
+  });
+});
