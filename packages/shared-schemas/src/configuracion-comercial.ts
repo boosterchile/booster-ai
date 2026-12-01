@@ -124,4 +124,6 @@ export const CLAVES_PRIVADAS_GENERADOR = [
   'precio_viaje_clp',
   'iva_viaje_clp',
   'total_generador_clp',
+  // ADR-095 §3: el máximo del generador en «Pido ofertas» es precio del viaje.
+  'precio_maximo_clp',
 ] as const;

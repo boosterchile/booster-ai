@@ -89,6 +89,14 @@ async function notifyOfferToCarrierInner(
     return { offerId, skipped: true, reason: 'already_notified' };
   }
 
+  // «Pido ofertas» (ADR-095 §3): la invitación no trae precio y la plantilla
+  // aprobada lo exige. El transportista la ve en la aplicación; su aviso
+  // llega con los de la spec §4.5.
+  const precioDeLaOferta = row.offer.proposedPriceClp;
+  if (precioDeLaOferta === null) {
+    return { offerId, skipped: true, reason: 'oferta_sin_precio' };
+  }
+
   // 2. Despachadores activos con WhatsApp. Si no hay, los dueños.
   const memberRows = await db
     .select({
@@ -122,7 +130,7 @@ async function notifyOfferToCarrierInner(
     trackingCode: row.trip.trackingCode,
     originRegionCode: row.trip.originRegionCode,
     destinationRegionCode: row.trip.destinationRegionCode,
-    proposedPriceClp: row.offer.proposedPriceClp,
+    proposedPriceClp: precioDeLaOferta,
     webAppUrl,
   });
 

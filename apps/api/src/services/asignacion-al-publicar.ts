@@ -14,12 +14,25 @@ import type { AsignacionInput } from '@booster-ai/shared-schemas';
  * `.specs/asignacion-el-generador-elige`, frente 3). Función pura.
  *
  * Sin pedido, o con `automatica`, la carga queda como siempre. Las demás
- * formas exigen que el PO las haya encendido (`ASIGNACION_FORMAS_ACTIVAS`) y
- * que su flujo exista: hoy solo «Elijo yo».
+ * formas exigen que el PO las haya encendido (`ASIGNACION_FORMAS_ACTIVAS`).
+ * «Pido ofertas» exige además los precios nuevos (`PRICING_V3_ACTIVATED`):
+ * sin tasa congelada en la carga no se puede pasar de lo que pide el
+ * transportista a lo que paga el generador.
  */
 
-/** Formas cuyo flujo ya está construido, además de la automática. */
-export const FORMAS_CONSTRUIDAS: readonly FormaAsignacion[] = ['elijo_yo', 'directa'];
+/** Las formas que enciende el PO, en el orden en que se ofrecen. */
+const FORMAS_QUE_SE_ENCIENDEN: readonly FormaAsignacion[] = ['elijo_yo', 'pido_ofertas', 'directa'];
+
+/** Una forma encendida que hoy se puede usar. */
+function formaUsable(
+  forma: FormaAsignacion,
+  input: { formasActivas: readonly string[]; preciosNuevosActivos?: boolean | undefined },
+): boolean {
+  return (
+    input.formasActivas.includes(forma) &&
+    (forma !== 'pido_ofertas' || input.preciosNuevosActivos === true)
+  );
+}
 
 /** Formas a las que puede pasar una carga «Directa» si el invitado no acepta. */
 export type FormaSiguiente = 'automatica' | 'elijo_yo';
@@ -43,6 +56,8 @@ export interface AsignacionGuardada {
   transportistaInvitadoEmpresaId?: string;
   /** Solo en «Directa»: a qué forma pasa la carga si el invitado no acepta. */
   formaSiNoAcepta?: FormaSiguiente;
+  /** Solo en «Pido ofertas»: precio del viaje máximo. NULL = sin tope. */
+  precioMaximoClp?: number | null;
 }
 
 export type ResultadoAsignacionAlPublicar =
@@ -51,7 +66,7 @@ export type ResultadoAsignacionAlPublicar =
       ok: false;
       code:
         | 'forma_no_activa'
-        | 'forma_no_disponible'
+        | 'precios_nuevos_no_activos'
         | 'sin_tiempo_para_elegir'
         | 'plazo_invalido'
         | 'falta_transportista_invitado'
@@ -91,6 +106,8 @@ export function resolverAsignacionAlPublicar(input: {
   formasActivas: readonly string[];
   /** Solo para «Directa»: lo que se sabe del invitado. Ausente = no es conocido. */
   invitado?: InvitadoDirecta | undefined;
+  /** `PRICING_V3_ACTIVATED`: sin él no hay «Pido ofertas». */
+  preciosNuevosActivos?: boolean | undefined;
 }): ResultadoAsignacionAlPublicar {
   const { pedido, publicadaEn, inicioVentana, formasActivas } = input;
   if (!pedido || pedido.forma === 'automatica') {
@@ -99,8 +116,8 @@ export function resolverAsignacionAlPublicar(input: {
   if (!formasActivas.includes(pedido.forma)) {
     return { ok: false, code: 'forma_no_activa' };
   }
-  if (!FORMAS_CONSTRUIDAS.includes(pedido.forma)) {
-    return { ok: false, code: 'forma_no_disponible' };
+  if (!formaUsable(pedido.forma, input)) {
+    return { ok: false, code: 'precios_nuevos_no_activos' };
   }
   const momentos = { publicadaEn, inicioVentana };
   if (pedido.forma === 'directa') {
@@ -153,6 +170,9 @@ export function resolverAsignacionAlPublicar(input: {
       plazoEleccionHasta: plazo.hasta,
       invitadosMax:
         pedido.invitados === 'todos' ? null : (pedido.invitados ?? INVITADOS_POR_DEFECTO),
+      ...(pedido.forma === 'pido_ofertas'
+        ? { precioMaximoClp: pedido.precio_maximo_clp ?? null }
+        : {}),
     },
   };
 }
@@ -176,13 +196,15 @@ export function formasParaPublicar(input: {
   ahora: Date;
   inicioVentana: Date;
   formasActivas: readonly string[];
+  /** `PRICING_V3_ACTIVATED`: sin él no se ofrece «Pido ofertas». */
+  preciosNuevosActivos?: boolean | undefined;
 }): FormasParaPublicar {
   const momentos = { publicadaEn: input.ahora, inicioVentana: input.inicioVentana };
   const modalidad = modalidadPorPlazo(momentos);
   const porTiempo = formasDisponibles(momentos);
   const formas: FormaAsignacion[] = [
     'automatica',
-    ...FORMAS_CONSTRUIDAS.filter((f) => input.formasActivas.includes(f) && porTiempo.includes(f)),
+    ...FORMAS_QUE_SE_ENCIENDEN.filter((f) => formaUsable(f, input) && porTiempo.includes(f)),
   ];
   const sugerida = formaPorDefecto(modalidad);
   const plazo = plazoEleccion(momentos);

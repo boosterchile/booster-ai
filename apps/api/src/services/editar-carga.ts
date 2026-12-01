@@ -145,7 +145,12 @@ export async function editarCargaPreMatch(
       return { ok: false, code: 'contrato_programado_no_habilitado' } as const;
     }
 
-    const valores = heredarCoordenadas(valoresViajeDesdeInput(input), viaje);
+    // «Pido ofertas» (ADR-095 §3): la carga no lleva precio; lo ponen las ofertas.
+    const pedidos = valoresViajeDesdeInput(input);
+    const valores = heredarCoordenadas(
+      viaje.formaAsignacion === 'pido_ofertas' ? { ...pedidos, proposedPriceClp: null } : pedidos,
+      viaje,
+    );
     // Las dos proyecciones parten de numeric(10,7) en texto: comparan igual.
     const antes = valoresActuales(viaje);
     const despues = proyeccion(valores);

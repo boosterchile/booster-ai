@@ -49,6 +49,15 @@ export function formaPorDefecto(tipo: ModalidadPorPlazo): FormaAsignacion {
   return tipo === 'inmediata' ? 'automatica' : 'elijo_yo';
 }
 
+/**
+ * Formas en que aceptar es postular y el viaje se asigna cuando el generador
+ * elige (ADR-095 §2): «Elijo yo» y «Pido ofertas».
+ */
+export const FORMAS_CON_ELECCION = ['elijo_yo', 'pido_ofertas'] as const;
+export function eligeElGenerador(forma: string): forma is (typeof FORMAS_CON_ELECCION)[number] {
+  return (FORMAS_CON_ELECCION as readonly string[]).includes(forma);
+}
+
 /** Hasta cuándo puede durar el plazo: 2 horas antes del inicio del retiro. */
 function limiteDelPlazo(inicioVentana: Date): number {
   return inicioVentana.getTime() - HORAS_ANTES_DEL_RETIRO * HORA_MS;

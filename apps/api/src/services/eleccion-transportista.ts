@@ -1,6 +1,8 @@
 import type { Logger } from '@booster-ai/logger';
 import {
   DIAS_VENTANA_DESISTIMIENTOS,
+  FORMAS_CON_ELECCION,
+  eligeElGenerador,
   modalidadPorPlazo,
   plazoEleccion,
 } from '@booster-ai/matching-algorithm';
@@ -26,12 +28,17 @@ import { desistimientoCuenta } from './desistimiento-transportista.js';
 import type { NotifyTrackingLinkEmailDeps } from './notify-tracking-link-email.js';
 import type { NotifyTrackingLinkDeps } from './notify-tracking-link.js';
 import { asignarOfertaEnTx, efectosTrasAsignar } from './offer-actions.js';
+import { precioViajeDePostulacion } from './precio-postulacion.js';
 
 /**
- * «Elijo yo» (ADR-095 §2; `.specs/asignacion-el-generador-elige`, frente 3):
- * los transportistas postulan (`acceptOffer`) y acá el generador ve a los
- * postulantes y elige, el transportista retira su postulación y el sistema
- * cierra el plazo.
+ * «Elijo yo» y «Pido ofertas» (ADR-095 §2 y §3;
+ * `.specs/asignacion-el-generador-elige`, frentes 3 y 6): los transportistas
+ * postulan (`acceptOffer`) y acá el generador ve a los postulantes y elige, el
+ * transportista retira su postulación y el sistema cierra el plazo.
+ *
+ * En «Pido ofertas» cada postulación trae lo que el transportista quiere
+ * recibir. El generador solo ve el precio del viaje que sale de ahí, y al
+ * elegir ese precio queda en la carga.
  *
  * Todas las escrituras toman el bloqueo de la fila del viaje, como aceptar,
  * reclamar y cancelar: elegir, retirar y el vencimiento compiten por la
@@ -61,6 +68,12 @@ export interface Postulante {
   camionConTeltonika: boolean | null;
   puntaje: number;
   postuladoEn: Date | null;
+  /**
+   * «Pido ofertas»: el precio del viaje de esta postulación, lo que pagaría
+   * el generador sin IVA. NULL en las demás formas. Nunca lo que pidió el
+   * transportista.
+   */
+  precioViajeClp: number | null;
 }
 
 export type ListarPostulantesResult =
@@ -85,6 +98,8 @@ export async function listarPostulantes(opts: {
       status: trips.status,
       formaAsignacion: trips.formaAsignacion,
       plazoEleccionHasta: trips.plazoEleccionHasta,
+      comisionPctAplicada: trips.comisionPctAplicada,
+      precioMaximoClp: trips.precioMaximoClp,
     })
     .from(trips)
     .where(and(eq(trips.id, tripId), eq(trips.generadorCargaEmpresaId, generadorEmpresaId)))
@@ -102,6 +117,7 @@ export async function listarPostulantes(opts: {
       retornoConCarga: offers.retornoConCarga,
       puntaje: offers.score,
       postuladoEn: offers.respondedAt,
+      netoOfertadoClp: offers.proposedPriceClp,
       vehiculoId: vehicles.id,
       teltonikaImei: vehicles.teltonikaImei,
       teltonikaImeiEspejo: vehicles.teltonikaImeiEspejo,
@@ -167,6 +183,7 @@ export async function listarPostulantes(opts: {
       camionConTeltonika: f.vehiculoId ? Boolean(f.teltonikaImei || f.teltonikaImeiEspejo) : null,
       puntaje: f.puntaje,
       postuladoEn: f.postuladoEn,
+      precioViajeClp: precioViajeDePostulacion(viaje, f.netoOfertadoClp),
     })),
   };
 }
@@ -176,7 +193,7 @@ export async function listarPostulantes(opts: {
 // ---------------------------------------------------------------------------
 
 export type ElegirPostulanteResult =
-  | { ok: true; assignment: AssignmentRow; reemplazadas: string[] }
+  | { ok: true; assignment: AssignmentRow; reemplazadas: string[]; forma: string }
   | { ok: false; code: 'trip_not_found' }
   | { ok: false; code: 'trip_no_elegible'; estado: string }
   | { ok: false; code: 'postulacion_no_encontrada' };
@@ -230,6 +247,9 @@ async function elegirInner(opts: ElegirOptions): Promise<ElegirPostulanteResult>
         id: trips.id,
         status: trips.status,
         generadorEmpresaId: trips.generadorCargaEmpresaId,
+        formaAsignacion: trips.formaAsignacion,
+        comisionPctAplicada: trips.comisionPctAplicada,
+        precioMaximoClp: trips.precioMaximoClp,
       })
       .from(trips)
       .where(eq(trips.id, tripId))
@@ -263,6 +283,8 @@ async function elegirInner(opts: ElegirOptions): Promise<ElegirPostulanteResult>
       now,
       estadoViajeDesde: 'esperando_eleccion',
       source: origen === 'generador' ? 'web' : 'sistema',
+      // «Pido ofertas»: el precio del viaje queda fijado al elegir.
+      precioViajeClp: precioViajeDePostulacion(viaje, elegida.proposedPriceClp),
     });
 
     await tx.insert(tripEvents).values({
@@ -272,6 +294,7 @@ async function elegirInner(opts: ElegirOptions): Promise<ElegirPostulanteResult>
       payload: {
         offer_id: elegida.id,
         empresa_id: elegida.empresaId,
+        forma: viaje.formaAsignacion,
         origen,
         postulaciones_sin_efecto: supersededOfferIds.length,
       },
@@ -283,7 +306,7 @@ async function elegirInner(opts: ElegirOptions): Promise<ElegirPostulanteResult>
       { tripId, offerId, assignmentId: assignment.id, empresaId: elegida.empresaId, origen },
       'transportista elegido',
     );
-    return { ok: true, assignment, reemplazadas: supersededOfferIds };
+    return { ok: true, assignment, reemplazadas: supersededOfferIds, forma: viaje.formaAsignacion };
   });
 }
 
@@ -377,8 +400,9 @@ type Cierre =
   | { tipo: 'expirada' };
 
 /**
- * Cierra las cargas «Elijo yo» cuyo plazo para elegir venció (ADR-095,
- * decisión 2 del PO):
+ * Cierra las cargas «Elijo yo» y «Pido ofertas» cuyo plazo para elegir venció
+ * (ADR-095, decisión 2 del PO). En «Pido ofertas» el primero del orden es el
+ * del matching, no el más barato (decisión 4), y se asigna con su precio:
  *
  *   - con postulantes y carga inmediata: se asigna al primero del orden;
  *   - con postulantes y carga programada: las postulaciones vencen y la carga
@@ -399,13 +423,13 @@ export async function cerrarPlazosDeEleccion(opts: {
   const { db, logger } = opts;
   const ahora = opts.ahora ?? new Date();
 
-  // rls-allowlist: trabajo de plataforma sin empresa activa; recorre las cargas «Elijo yo» de todas las empresas por estado y plazo.
+  // rls-allowlist: trabajo de plataforma sin empresa activa; recorre las cargas en que elige el generador, de todas las empresas, por estado y plazo.
   const candidatas = await db
     .select({ id: trips.id })
     .from(trips)
     .where(
       and(
-        eq(trips.formaAsignacion, 'elijo_yo'),
+        inArray(trips.formaAsignacion, [...FORMAS_CON_ELECCION]),
         inArray(trips.status, ['ofertas_enviadas', 'esperando_eleccion']),
         isNotNull(trips.plazoEleccionHasta),
         lt(trips.plazoEleccionHasta, ahora),
@@ -422,7 +446,7 @@ export async function cerrarPlazosDeEleccion(opts: {
       const [viaje] = await tx.select().from(trips).where(eq(trips.id, id)).for('update').limit(1);
       if (
         !viaje ||
-        viaje.formaAsignacion !== 'elijo_yo' ||
+        !eligeElGenerador(viaje.formaAsignacion) ||
         (viaje.status !== 'ofertas_enviadas' && viaje.status !== 'esperando_eleccion') ||
         !viaje.plazoEleccionHasta ||
         viaje.plazoEleccionHasta.getTime() >= ahora.getTime()
@@ -468,6 +492,7 @@ export async function cerrarPlazosDeEleccion(opts: {
           now: ahora,
           estadoViajeDesde: 'esperando_eleccion',
           source: 'sistema',
+          precioViajeClp: precioViajeDePostulacion(viaje, elegida.proposedPriceClp),
         });
         await vencido('asignada_al_primero', { offer_id: elegida.id });
         return { tipo: 'asignada', assignment };

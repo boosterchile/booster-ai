@@ -424,6 +424,8 @@ export function createTripRequestsV2Routes(opts: {
       publicadaEn: new Date(),
       inicioVentana: new Date(input.pickup_window.start_at),
       formasActivas: appConfig.ASIGNACION_FORMAS_ACTIVAS,
+      // «Pido ofertas» solo existe con los precios nuevos (tasa congelada).
+      preciosNuevosActivos: appConfig.PRICING_V3_ACTIVATED,
       // «Directa»: el invitado debe ser un transportista con un viaje entregado
       // para este generador (criterio 8 de la spec) y poder recibir cargas hoy.
       invitado:
@@ -436,6 +438,17 @@ export function createTripRequestsV2Routes(opts: {
     });
     if (!asignacion.ok) {
       return c.json({ error: asignacion.code, code: asignacion.code }, 422);
+    }
+    // ADR-095 §3: en «Pido ofertas» la carga se publica sin precio; lo ponen
+    // los transportistas. Un precio acá sería una segunda regla de precio.
+    if (
+      asignacion.valores.formaAsignacion === 'pido_ofertas' &&
+      input.proposed_price_clp !== null
+    ) {
+      return c.json(
+        { error: 'precio_no_va_en_pido_ofertas', code: 'precio_no_va_en_pido_ofertas' },
+        422,
+      );
     }
 
     const origenPunto = puntoNumerico(input.origin.latitude, input.origin.longitude);
@@ -639,6 +652,7 @@ export function createTripRequestsV2Routes(opts: {
         ahora: new Date(),
         inicioVentana: new Date(inicio.data),
         formasActivas: appConfig.ASIGNACION_FORMAS_ACTIVAS,
+        preciosNuevosActivos: appConfig.PRICING_V3_ACTIVATED,
       }),
     );
   });
@@ -1451,8 +1465,10 @@ export function createTripRequestsV2Routes(opts: {
   });
 
   // ---------------------------------------------------------------------
-  // GET /:id/postulantes — quiénes postularon a una carga «Elijo yo», en el
-  // orden del matching (ADR-095 §2 y decisión 4).
+  // GET /:id/postulantes — quiénes postularon a una carga «Elijo yo» o «Pido
+  // ofertas», en el orden del matching (ADR-095 §2 y decisión 4). En «Pido
+  // ofertas» cada uno trae el precio del viaje de su oferta: lo que pagaría
+  // el generador, nunca lo que pidió el transportista (§3).
   // ---------------------------------------------------------------------
   app.get('/:id/postulantes', async (c) => {
     const auth = requireShipperAuth(c);
@@ -1481,6 +1497,8 @@ export function createTripRequestsV2Routes(opts: {
         retorno_con_carga: p.retornoConCarga,
         anticipo_huella: anticipoHuella({ tieneTeltonika: p.camionConTeltonika }),
         postulado_en: p.postuladoEn,
+        // Solo «Pido ofertas»: en las demás formas el precio es el publicado.
+        ...(p.precioViajeClp != null ? { precio_viaje_clp: p.precioViajeClp } : {}),
       })),
     });
   });
@@ -1512,7 +1530,7 @@ export function createTripRequestsV2Routes(opts: {
         : {}),
     });
     getBusinessCounter('asignacion_elecciones_total').add(1, {
-      forma: 'elijo_yo',
+      forma: r.ok ? r.forma : 'sin_asignar',
       origen: 'generador',
       resultado: r.ok ? 'asignada' : r.code,
     });
@@ -2001,6 +2019,8 @@ function serializeTripDetail(
     plazo_eleccion_hasta: row.plazoEleccionHasta,
     // «Directa»: a qué forma pasa la carga si el invitado no acepta.
     forma_si_no_acepta: row.formaSiNoAcepta,
+    // «Pido ofertas»: lo más que el generador paga por el viaje, sin IVA.
+    precio_maximo_clp: row.precioMaximoClp,
     // editar-anular-cargas: datos libres (el generador los ve y los edita).
     consignee: {
       name: row.consigneeName,

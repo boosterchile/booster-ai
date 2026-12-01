@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Logger } from '@booster-ai/logger';
+import { eligeElGenerador } from '@booster-ai/matching-algorithm';
 import {
   aceptaPostulacion,
   assertTransicion,
@@ -30,6 +31,7 @@ import {
   notifyTrackingLinkAtAssignment,
 } from './notify-tracking-link.js';
 import { persistEcoRoutePolyline } from './persist-eco-route-polyline.js';
+import { CargaSinTasaCongeladaError, evaluarOfertaDePrecio } from './precio-postulacion.js';
 
 /**
  * Errores tipados para mapear a HTTP status en el route layer.
@@ -84,6 +86,47 @@ export class TripNotAcceptableError extends Error {
   }
 }
 
+/**
+ * ADR-095 §3, «Pido ofertas»: lo que el transportista pidió recibir no sirve
+ * para postular. `maximoNetoClp` es el tope que él ve, cuando lo hay.
+ */
+export class PrecioDeOfertaError extends Error {
+  constructor(
+    public readonly code: 'falta_precio' | 'precio_invalido' | 'oferta_sobre_el_maximo',
+    public readonly maximoNetoClp: number | null = null,
+  ) {
+    super(`Precio de la oferta no válido: ${code}`);
+    this.name = 'PrecioDeOfertaError';
+  }
+}
+
+/**
+ * Comprueba lo que pide el transportista contra la tasa y el tope de la carga.
+ * Devuelve el neto aceptado.
+ *
+ * @throws PrecioDeOfertaError
+ */
+export function exigirPrecioDeOferta(
+  carga: Parameters<typeof evaluarOfertaDePrecio>[0],
+  precioNetoClp: number | undefined,
+): number {
+  if (precioNetoClp === undefined) {
+    throw new PrecioDeOfertaError('falta_precio');
+  }
+  if (carga.comisionPctAplicada == null) {
+    // Sin tasa congelada no hay precio del viaje que calcular: la carga se
+    // publicó sin los precios nuevos y no puede pedir ofertas.
+    throw new CargaSinTasaCongeladaError();
+  }
+  const precio = evaluarOfertaDePrecio(carga, precioNetoClp);
+  if (!precio.ok) {
+    throw precio.motivo === 'sobre_el_maximo'
+      ? new PrecioDeOfertaError('oferta_sobre_el_maximo', precio.maximoNetoClp)
+      : new PrecioDeOfertaError('precio_invalido');
+  }
+  return precio.netoClp;
+}
+
 /** La oferta se aceptó y el viaje quedó asignado (forma automática o directa). */
 export interface AsignacionResult {
   postulada: false;
@@ -93,8 +136,8 @@ export interface AsignacionResult {
 }
 
 /**
- * ADR-095 §2 — en «Elijo yo» aceptar es postular: la oferta queda `postulada`
- * y no hay asignación hasta que el generador elige.
+ * ADR-095 §2 — en «Elijo yo» y «Pido ofertas» aceptar es postular: la oferta
+ * queda `postulada` y no hay asignación hasta que el generador elige.
  */
 export interface PostulacionResult {
   postulada: true;
@@ -128,6 +171,11 @@ interface AcceptOfferOptions {
   offerId: string;
   empresaId: string;
   userId: string;
+  /**
+   * ADR-095 §3 — lo que el transportista quiere recibir. Obligatorio en una
+   * carga «Pido ofertas»; en las demás formas no se usa.
+   */
+  precioNetoClp?: number | undefined;
   /**
    * Phase 5 PR-L3 — Deps para enviar el link público de tracking al
    * shipper post-commit fire-and-forget. Si undefined, no se intenta
@@ -191,9 +239,20 @@ export async function asignarOfertaEnTx(
     /** Estado en que debe estar el viaje: CAS del paso a `asignado`. */
     estadoViajeDesde: 'ofertas_enviadas' | 'esperando_eleccion';
     source: 'web' | 'sistema';
+    /**
+     * ADR-095 §3 — en «Pido ofertas» el precio del viaje se fija al elegir:
+     * queda en la carga en la misma escritura que la deja asignada.
+     */
+    precioViajeClp?: number | null;
   },
 ): Promise<{ assignment: AssignmentRow; supersededOfferIds: string[] }> {
   const { offer, userId, now, estadoViajeDesde, source } = opts;
+  // Lo que recibe el transportista. Solo una invitación de «Pido ofertas» sin
+  // responder no lo tiene, y esa nunca llega a asignarse.
+  const acordadoClp = offer.proposedPriceClp;
+  if (acordadoClp === null) {
+    throw new Error(`la oferta ${offer.id} no tiene precio: no se puede asignar`);
+  }
 
   // Crear assignment. UNIQUE (viaje_id) protege contra race.
   // Phase 5 PR-L1 — generamos `publicTrackingToken` UUID v4 al insert
@@ -211,7 +270,7 @@ export async function asignarOfertaEnTx(
       empresaId: offer.empresaId,
       vehicleId: offer.suggestedVehicleId ?? null,
       status: 'asignado',
-      agreedPriceClp: offer.proposedPriceClp,
+      agreedPriceClp: acordadoClp,
       acceptedAt: now,
       publicTrackingToken: heredada?.token ?? randomUUID(),
       trackingTokenExpiresAt: heredada?.expira ?? null,
@@ -245,7 +304,11 @@ export async function asignarOfertaEnTx(
   // lock — mismo patrón que admin-cobra-hoy).
   const aAsignado = await tx
     .update(trips)
-    .set({ status: 'asignado', updatedAt: now })
+    .set({
+      status: 'asignado',
+      updatedAt: now,
+      ...(opts.precioViajeClp != null ? { proposedPriceClp: opts.precioViajeClp } : {}),
+    })
     .where(and(eq(trips.id, offer.tripId), eq(trips.status, estadoViajeDesde)))
     .returning({ id: trips.id });
   if (!aAsignado[0]) {
@@ -270,7 +333,7 @@ export async function asignarOfertaEnTx(
 }
 
 async function acceptOfferInner(opts: AcceptOfferOptions): Promise<AcceptOfferResult> {
-  const { db, logger, offerId, empresaId, userId } = opts;
+  const { db, logger, offerId, empresaId, userId, precioNetoClp } = opts;
 
   const result = await db.transaction(async (tx): Promise<AcceptOfferResult> => {
     // 1. Cargar y validar offer.
@@ -295,7 +358,13 @@ async function acceptOfferInner(opts: AcceptOfferOptions): Promise<AcceptOfferRe
     // expirado o ya asignado rechaza el accept con 409 en el route.
     // rls-allowlist: accept de oferta scoped por offer.tripId ya validado (rls-viabilidad §2)
     const tripRows = await tx
-      .select({ id: trips.id, status: trips.status, formaAsignacion: trips.formaAsignacion })
+      .select({
+        id: trips.id,
+        status: trips.status,
+        formaAsignacion: trips.formaAsignacion,
+        comisionPctAplicada: trips.comisionPctAplicada,
+        precioMaximoClp: trips.precioMaximoClp,
+      })
       .from(trips)
       .where(eq(trips.id, offer.tripId))
       .for('update')
@@ -304,13 +373,9 @@ async function acceptOfferInner(opts: AcceptOfferOptions): Promise<AcceptOfferRe
     if (!trip) {
       throw new TripNotAcceptableError(offer.tripId, 'missing');
     }
-    // ADR-095 §2: en «Elijo yo» aceptar es postular, y se puede mientras la
-    // carga tenga ofertas enviadas o ya espere la elección. «Pido ofertas»
-    // todavía no tiene flujo (frente 6): no se acepta ni se postula.
-    if (trip.formaAsignacion === 'pido_ofertas') {
-      throw new TripNotAcceptableError(offer.tripId, 'forma_no_disponible');
-    }
-    const postula = trip.formaAsignacion === 'elijo_yo';
+    // ADR-095 §2: en «Elijo yo» y «Pido ofertas» aceptar es postular, y se
+    // puede mientras la carga tenga ofertas enviadas o ya espere la elección.
+    const postula = eligeElGenerador(trip.formaAsignacion);
     // Legalidad: tabla del package (ADR-061). En la forma automática equivale
     // al check histórico status==='ofertas_enviadas'.
     if (
@@ -342,11 +407,16 @@ async function acceptOfferInner(opts: AcceptOfferOptions): Promise<AcceptOfferRe
     const now = new Date();
 
     if (postula) {
+      // ADR-095 §3: en «Pido ofertas» la postulación lleva lo que el
+      // transportista quiere recibir, comprobado contra el tope de la carga.
+      const netoOfertado =
+        trip.formaAsignacion === 'pido_ofertas' ? exigirPrecioDeOferta(trip, precioNetoClp) : null;
       const [postulada] = await tx
         .update(offers)
         .set({
           status: 'postulada',
           postulacionViva: true,
+          ...(netoOfertado !== null ? { proposedPriceClp: netoOfertado } : {}),
           respondedAt: now,
           responseChannel: 'web',
           updatedAt: now,
