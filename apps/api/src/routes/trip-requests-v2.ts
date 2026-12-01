@@ -617,6 +617,15 @@ export function createTripRequestsV2Routes(opts: {
           select count(*)::int from ${offers}
           where ${offers.tripId} = ${trips.id} and ${offers.status} = 'pendiente'
         )`,
+        // «Qué pasa ahora» en Mis cargas (asignacion-el-generador-elige,
+        // frente 7): la forma, el plazo, cuántos postularon y cuándo se retiró.
+        forma_asignacion: trips.formaAsignacion,
+        plazo_eleccion_hasta: trips.plazoEleccionHasta,
+        postulantes: sql<number>`(
+          select count(*)::int from ${offers}
+          where ${offers.tripId} = ${trips.id} and ${offers.status} = 'postulada'
+        )`,
+        retirado_en: assignments.pickedUpAt,
       })
       .from(trips)
       .leftJoin(tripMetrics, eq(tripMetrics.tripId, trips.id))
