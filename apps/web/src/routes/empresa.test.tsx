@@ -35,6 +35,23 @@ vi.mock('./zonas.js', () => ({
   TarjetaZonas: () => <section data-testid="tarjeta-zonas" />,
 }));
 
+// El dato de retornos se fija por prueba; las piezas son las reales.
+let retornosDelMes: unknown;
+vi.mock('../components/retornos/RetornosDelMes.js', async (original) => ({
+  ...(await original<typeof import('../components/retornos/RetornosDelMes.js')>()),
+  useRetornosDelMes: () => retornosDelMes,
+}));
+
+const RETORNOS = {
+  mes: '2026-11',
+  viajes_entregados: 12,
+  retornos: { con_carga: 4, vacios: 7, por_resolver: 1 },
+  km_vacios: 1840,
+  km_evitados: 310,
+  km_evitados_spot: 120,
+  ventana_horas: 48,
+};
+
 const { EmpresaRoute } = await import('./empresa.js');
 
 function makeMe(
@@ -61,6 +78,7 @@ function makeMe(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  retornosDelMes = undefined;
   providedContext = { kind: 'onboarded', me: makeMe() };
 });
 
@@ -201,6 +219,78 @@ describe('/app/empresa', () => {
     expect(spot).toHaveAttribute('data-contratado', 'false');
     expect(within(spot).getByRole('link', { name: /Escríbenos para sumarlo/ })).toBeInTheDocument();
     expect(screen.getByTestId('servicio-fleet')).toHaveAttribute('data-contratado', 'true');
+  });
+
+  it('Booster Fleet solo con retornos vacíos: la invitación trae el dato de la empresa', async () => {
+    const me = makeMe();
+    const empresa = me.active_membership?.empresa;
+    if (!empresa) {
+      throw new Error('el fixture trae empresa');
+    }
+    empresa.is_generador_carga = false;
+    empresa.recibe_ofertas_carga = false;
+    providedContext = { kind: 'onboarded', me };
+    retornosDelMes = RETORNOS;
+    vi.spyOn(api, 'get').mockResolvedValue({
+      id: 'e1',
+      legal_name: 'Transportes X',
+      carbon_measurement_enabled: true,
+    });
+    render(<EmpresaRoute />);
+    await screen.findByRole('switch', { name: /Mide la huella/i });
+    const spot = screen.getByTestId('servicio-spot');
+    expect(within(spot).getByTestId('retornos-invitacion')).toHaveTextContent(
+      'Según los viajes registrados en Booster, tus camiones volvieron vacíos 7 veces este mes',
+    );
+    expect(within(spot).getByTestId('retornos-km-vacios')).toHaveTextContent('unos 1.840 km');
+    expect(within(spot).getByTestId('retornos-invitacion')).toHaveTextContent('Estimado');
+    expect(within(spot).getByRole('link', { name: /Escríbenos para sumarlo/ })).toBeInTheDocument();
+    expect(within(spot).queryByTestId('retornos-con-carga')).toBeNull();
+  });
+
+  it('Booster Fleet solo sin retornos vacíos: la invitación de siempre, sin cifra', async () => {
+    const me = makeMe();
+    const empresa = me.active_membership?.empresa;
+    if (!empresa) {
+      throw new Error('el fixture trae empresa');
+    }
+    empresa.is_generador_carga = false;
+    empresa.recibe_ofertas_carga = false;
+    providedContext = { kind: 'onboarded', me };
+    retornosDelMes = {
+      ...RETORNOS,
+      viajes_entregados: 0,
+      retornos: { con_carga: 0, vacios: 0, por_resolver: 0 },
+      km_vacios: 0,
+    };
+    vi.spyOn(api, 'get').mockResolvedValue({
+      id: 'e1',
+      legal_name: 'Transportes X',
+      carbon_measurement_enabled: true,
+    });
+    render(<EmpresaRoute />);
+    await screen.findByRole('switch', { name: /Mide la huella/i });
+    const spot = screen.getByTestId('servicio-spot');
+    expect(within(spot).queryByTestId('retornos-invitacion')).toBeNull();
+    expect(spot).not.toHaveTextContent(/0 veces/);
+    expect(within(spot).getByRole('link', { name: /Escríbenos para sumarlo/ })).toBeInTheDocument();
+  });
+
+  it('servicio completo con retornos con carga: los muestra en Booster Spot', async () => {
+    retornosDelMes = RETORNOS;
+    vi.spyOn(api, 'get').mockResolvedValue({
+      id: 'e1',
+      legal_name: 'Transportes X',
+      carbon_measurement_enabled: true,
+    });
+    render(<EmpresaRoute />);
+    await screen.findByRole('switch', { name: /Mide la huella/i });
+    const spot = screen.getByTestId('servicio-spot');
+    expect(within(spot).getByTestId('retornos-con-carga')).toHaveTextContent(
+      'Este mes 4 de tus viajes fueron retornos con carga',
+    );
+    expect(within(spot).getByTestId('retornos-km-evitados')).toHaveTextContent('unos 310 km');
+    expect(within(spot).queryByTestId('retornos-invitacion')).toBeNull();
   });
 
   it('generadora pura: solo Booster Spot', async () => {

@@ -2,7 +2,7 @@ import { PressableArea } from '@booster-ai/ui-components';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { MapPin, Navigation, Radio, Truck } from 'lucide-react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { ChileanPlate } from '../components/ChileanPlate.js';
 import { Layout } from '../components/Layout.js';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
@@ -86,7 +86,13 @@ export function vistasDeFlota(me: MeOnboarded): VistaFlota[] {
 export function PantallaFlota({
   me,
   base,
-}: { me: MeOnboarded; base: '/app/flota' | '/app/booster-fleet' }) {
+  pie,
+}: {
+  me: MeOnboarded;
+  base: '/app/flota' | '/app/booster-fleet';
+  /** Va debajo del panel: la invitación del Inicio de Booster Fleet solo. */
+  pie?: ReactNode;
+}) {
   const empresa = me.active_membership?.empresa;
   const pedida = (useSearch({ strict: false }) as { vista?: VistaFlota }).vista;
 
@@ -163,6 +169,7 @@ export function PantallaFlota({
         >
           {contenido}
         </PanelFlota>
+        {pie}
       </Layout>
     );
   }
