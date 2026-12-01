@@ -79,6 +79,7 @@ async function publicar(page: Page): Promise<string> {
   await page.getByRole('button', { name: 'Publicar carga' }).click();
   await page.waitForURL(/\/app\/cargas\/[0-9a-f-]{36}$/, { timeout: 20_000 });
   await expect(page.getByText('Ofertas enviadas').first()).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^BOO-/);
   return (await page.getByRole('heading', { level: 1 }).innerText()).trim();
 }
 

@@ -46,6 +46,7 @@ import {
 } from '../jobs/reap-orphan-onboarding-firebase.js';
 import { getBusinessCounter } from '../observability/business-metrics.js';
 import { setResultAttributes, withBusinessSpan } from '../observability/business-span.js';
+import { cerrarInvitacionesDirectas } from '../services/asignacion-directa.js';
 import { cerrarCargasSinTransportista } from '../services/cerrar-cargas-sin-transportista.js';
 import { procesarMensajesNoLeidos } from '../services/chat-whatsapp-fallback.js';
 import { cobrarMembershipsMensual } from '../services/cobrar-memberships-mensual.js';
@@ -367,8 +368,10 @@ export function createAdminJobsRoutes(opts: {
       const plazos = await cerrarPlazosDeEleccion({ db: opts.db, logger: opts.logger });
       // Las programadas que nadie eligió vuelven a ofertarse. Un matching que
       // falla deja la carga en `esperando_match` y no corta a las demás.
+      // ADR-095 §1: las invitaciones directas sin respuesta pasan a otra forma.
+      const directas = await cerrarInvitacionesDirectas({ db: opts.db, logger: opts.logger });
       let reofertadas = 0;
-      for (const tripId of plazos.reabiertas) {
+      for (const tripId of [...plazos.reabiertas, ...directas.reabiertas]) {
         try {
           await runMatching({ db: opts.db, logger: opts.logger, tripId });
           reofertadas += 1;
@@ -396,6 +399,7 @@ export function createAdminJobsRoutes(opts: {
         plazos_asignadas: plazos.asignadas.length,
         plazos_reabiertas: plazos.reabiertas.length,
         plazos_reofertadas: reofertadas,
+        directas_reabiertas: directas.reabiertas.length,
         plazos_expiradas: plazos.expiradas.length,
       });
     });

@@ -241,6 +241,17 @@ export function OfferCard({ offer, puedeDecidir }: OfferCardProps) {
         )}
       </div>
 
+      {offer.trip_request.forma_asignacion === 'directa' && (
+        <p
+          data-testid="oferta-invitacion-directa"
+          className="mt-4 rounded-md border border-primary-200 bg-primary-50 p-3 text-primary-900 text-sm"
+        >
+          El generador te invitó directamente a esta carga
+          {plazo ? `: tienes hasta el ${plazo} para responder` : ''}. Si la aceptas, el viaje queda
+          asignado a tu empresa.
+        </p>
+      )}
+
       {postula && (
         <p
           data-testid="oferta-elige-generador"

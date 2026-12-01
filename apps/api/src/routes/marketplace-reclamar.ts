@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 import { denegarAceptarOferta } from '../auth/capacidades.js';
 import type { Db } from '../db/client.js';
 import { offers, trips, zones } from '../db/schema.js';
+import { cargaNoEsDirecta } from '../services/asignacion-directa.js';
 import { desistioDeLaCarga, empresaSuspendida } from '../services/desistimiento-transportista.js';
 import type { NotifyTrackingLinkEmailDeps } from '../services/notify-tracking-link-email.js';
 import type { NotifyTrackingLinkDeps } from '../services/notify-tracking-link.js';
@@ -115,6 +116,8 @@ export function createMarketplaceReclamarRoutes(opts: {
           notExists(ofertaPropiaPendiente),
           // Tampoco la carga de la que la empresa desistió (ADR-095 §4).
           notExists(desistioDeLaCarga(empresaId)),
+          // Ni una carga «Directa»: es solo para el transportista invitado.
+          cargaNoEsDirecta,
         ),
       )
       .orderBy(sql`${trips.createdAt} desc`)

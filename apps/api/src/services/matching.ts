@@ -25,6 +25,7 @@ import {
 } from '../db/schema.js';
 import { getBusinessCounter } from '../observability/business-metrics.js';
 import { setResultAttributes, withBusinessSpan } from '../observability/business-span.js';
+import { invitadoQueRechazo, invitarDirecta } from './asignacion-directa.js';
 import { empresasQueDesistieron, puntosDeDesistimiento } from './desistimiento-transportista.js';
 import { type ModoElegibilidad, cargarCandidatasPorCarga } from './matching-elegibilidad.js';
 import { type RankeadorMatching, rankeadorLocal } from './matching-ranking.js';
@@ -187,6 +188,50 @@ async function runMatchingInner(opts: RunMatchingOptions): Promise<MatchingResul
         source: 'sistema',
       });
 
+      // ADR-095 §1, «Directa»: la carga se le ofrece solo al transportista
+      // que el generador invitó. Si ya no puede recibirla, pasa a la forma
+      // que el generador fijó y sigue por el matching de siempre.
+      let forma: string = trip.formaAsignacion;
+      let invitadosMaxDeLaCarga = trip.invitadosMax;
+      let plazoDeLaCarga = trip.plazoEleccionHasta;
+      if (forma === 'directa') {
+        const directa = await invitarDirecta(tx, {
+          viaje: trip,
+          precioOfertaClp:
+            precioOfertaTransportista({
+              precioPublicadoClp: trip.proposedPriceClp,
+              comisionPctAplicada: trip.comisionPctAplicada,
+            }) ?? 0,
+          ahora: new Date(),
+        });
+        if (directa.tipo === 'invitado') {
+          const aOfertas = await tx
+            .update(trips)
+            .set({ status: 'ofertas_enviadas', updatedAt: new Date() })
+            .where(and(eq(trips.id, trip.id), eq(trips.status, 'emparejando')))
+            .returning({ id: trips.id });
+          if (!aOfertas[0]) {
+            throw new TripRequestNotMatchableError(trip.id, 'status_changed_concurrently');
+          }
+          await tx.insert(tripEvents).values({
+            tripId: trip.id,
+            eventType: 'ofertas_enviadas',
+            payload: {
+              offer_ids: [directa.oferta.id],
+              empresa_ids: [directa.oferta.empresaId],
+              candidates_evaluated: 1,
+              forma: 'directa',
+            },
+            source: 'sistema',
+          });
+          logger.info({ tripId }, 'matching: invitación directa creada');
+          return { tripId, candidatesEvaluated: 1, offersCreated: 1, offers: [directa.oferta] };
+        }
+        forma = directa.vigente.forma;
+        invitadosMaxDeLaCarga = directa.vigente.invitadosMax;
+        plazoDeLaCarga = directa.vigente.plazoHasta;
+      }
+
       // 2. Sub-query: empresas con zona pickup compatible.
       const candidateZones = await tx
         .select({ empresaId: zones.empresaId })
@@ -206,6 +251,12 @@ async function runMatchingInner(opts: RunMatchingOptions): Promise<MatchingResul
 
       const ahora = new Date();
       const desistieron = await empresasQueDesistieron(tx, trip.id);
+      // «Directa»: quien rechazó la invitación tampoco recibe la misma carga
+      // cuando pasa a la forma siguiente.
+      const rechazo = await invitadoQueRechazo(tx, trip);
+      if (rechazo && !desistieron.includes(rechazo)) {
+        desistieron.push(rechazo);
+      }
 
       // Filtrar empresas que efectivamente son transportistas activos.
       const candidateEmpresas = await tx
@@ -331,9 +382,9 @@ async function runMatchingInner(opts: RunMatchingOptions): Promise<MatchingResul
 
       // ADR-095: en «Elijo yo» el generador decide a cuántos se invita (NULL =
       // todos los que cumplen) y la invitación dura lo que el plazo para elegir.
-      const eligeGenerador = trip.formaAsignacion === 'elijo_yo';
+      const eligeGenerador = forma === 'elijo_yo';
       const maxOfertas = eligeGenerador
-        ? (trip.invitadosMax ?? INVITADOS_TODOS_TOPE)
+        ? (invitadosMaxDeLaCarga ?? INVITADOS_TODOS_TOPE)
         : MATCHING_CONFIG.MAX_OFFERS_PER_REQUEST;
 
       // 4. Ranking (scoring + top-N): en proceso o en matching-engine (T10-21).
@@ -357,8 +408,8 @@ async function runMatchingInner(opts: RunMatchingOptions): Promise<MatchingResul
       rankeo = { solicitud, resultado };
 
       const expiresAt =
-        eligeGenerador && trip.plazoEleccionHasta
-          ? trip.plazoEleccionHasta
+        eligeGenerador && plazoDeLaCarga
+          ? plazoDeLaCarga
           : new Date(Date.now() + MATCHING_CONFIG.OFFER_TTL_MINUTES * 60_000);
       // ADR-094, frente 3: la oferta lleva lo que recibe el transportista
       // (precio del viaje menos la comisión congelada), nunca el precio del
