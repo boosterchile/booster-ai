@@ -8,6 +8,7 @@ import { OfferCard } from '../components/offers/OfferCard.js';
 import { PostulacionCard } from '../components/offers/PostulacionCard.js';
 import { ViajeAbiertoCard } from '../components/offers/ViajeAbiertoCard.js';
 import { VoiceAcceptOfferControl } from '../components/offers/VoiceAcceptOfferControl.js';
+import { RetornosConCarga, useRetornosDelMes } from '../components/retornos/RetornosDelMes.js';
 import { useViajesAbiertos } from '../hooks/use-marketplace.js';
 import type { MeResponse } from '../hooks/use-me.js';
 import { useOffersMine } from '../hooks/use-offers.js';
@@ -62,6 +63,8 @@ function OfertasPage({ me }: { me: MeOnboarded }) {
     .slice(0, 5);
   // BARH-23: cargas en zona sin oferta propia (marketplace abierto).
   const abiertosQuery = useViajesAbiertos({ enabled: isCarrier && flags.aceptarOferta });
+  // `.specs/retornos-vacios`, salida 4: el pie con los retornos con carga del mes.
+  const retornos = useRetornosDelMes({ enabled: isCarrier });
 
   return (
     <Layout me={me} title="Ofertas de Booster Spot">
@@ -222,6 +225,15 @@ function OfertasPage({ me }: { me: MeOnboarded }) {
             </div>
           )}
         </section>
+      )}
+
+      {isCarrier && (
+        <footer
+          data-testid="ofertas-retornos"
+          className="mt-10 border-neutral-200 border-t pt-4 empty:hidden"
+        >
+          <RetornosConCarga datos={retornos} />
+        </footer>
       )}
     </Layout>
   );

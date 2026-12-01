@@ -70,6 +70,13 @@ vi.mock('../components/ServicioNoActivo.js', () => ({
   ),
 }));
 
+// El dato de retornos se fija por prueba; la pieza que lo dibuja es la real.
+let retornosDelMes: unknown;
+vi.mock('../components/retornos/RetornosDelMes.js', async (original) => ({
+  ...(await original<typeof import('../components/retornos/RetornosDelMes.js')>()),
+  useRetornosDelMes: () => retornosDelMes,
+}));
+
 const { OfertasRoute } = await import('./ofertas.js');
 
 function makeMe(isTransportista: boolean): MeOnboarded {
@@ -96,6 +103,7 @@ function makeMe(isTransportista: boolean): MeOnboarded {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  retornosDelMes = undefined;
   providedContext = { kind: 'unmanaged' };
   useViajesAbiertosMock.mockReturnValue({
     isLoading: false,
@@ -114,6 +122,32 @@ describe('OfertasRoute', () => {
   it('contexto no onboarded → no renderiza', () => {
     const { container } = renderWithQueryClient(<OfertasRoute />);
     expect(container.querySelector('h1')).toBeNull();
+  });
+
+  it('el pie muestra los retornos con carga del mes (.specs/retornos-vacios)', () => {
+    providedContext = { kind: 'onboarded', me: makeMe(true) };
+    useOffersMineMock.mockReturnValue({ isLoading: false, isError: false, data: { offers: [] } });
+    retornosDelMes = {
+      mes: '2026-11',
+      viajes_entregados: 12,
+      retornos: { con_carga: 4, vacios: 7, por_resolver: 1 },
+      km_vacios: 1840,
+      km_evitados: 310,
+      km_evitados_spot: 310,
+      ventana_horas: 48,
+    };
+    renderWithQueryClient(<OfertasRoute />);
+    const pie = screen.getByTestId('ofertas-retornos');
+    expect(pie).toHaveTextContent('Este mes 4 de tus viajes fueron retornos con carga');
+    expect(screen.getByTestId('retornos-km-evitados')).toHaveTextContent('unos 310 km');
+    expect(pie).toHaveTextContent('Estimado');
+  });
+
+  it('sin retornos con carga el pie queda vacío', () => {
+    providedContext = { kind: 'onboarded', me: makeMe(true) };
+    useOffersMineMock.mockReturnValue({ isLoading: false, isError: false, data: { offers: [] } });
+    renderWithQueryClient(<OfertasRoute />);
+    expect(screen.getByTestId('ofertas-retornos')).toBeEmptyDOMElement();
   });
 
   it('empresa no transportista → warning', () => {
