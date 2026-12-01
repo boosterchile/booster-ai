@@ -90,12 +90,13 @@ describe('navSectionsForMe', () => {
     expect(deOtro).not.toContain('Mi viaje');
   });
 
-  it('transportista dueño → Inicio + transporte + Dispositivos; Zonas vive en Empresa', () => {
+  it('transportista dueño → Inicio + transporte; Zonas vive en Empresa y Dispositivos en la ficha del camión', () => {
     const l = labels(navSectionsForMe(buildMe({ transportista: true, role: 'dueno' })));
     expect(l).toContain('Ofertas');
     expect(l).toContain('Liquidaciones');
     expect(l).not.toContain('Zonas de matching');
-    expect(l).toContain('Dispositivos'); // admin
+    // `.specs/frente7-flota-diaria` §5.
+    expect(l).not.toContain('Dispositivos');
     expect(l).toContain('Trayectos');
     expect(l).toContain('Booster Fleet');
     expect(l.indexOf('Booster Fleet')).toBeLessThan(l.indexOf('Seguimiento de flota'));
@@ -108,14 +109,7 @@ describe('navSectionsForMe', () => {
     expect(secciones.map((s) => s.heading)).toEqual([undefined, 'Flota', 'Viajes propios']);
     expect(secciones.map((s) => s.items.map((i) => i.label))).toEqual([
       ['Panel de flota', 'Empresa'],
-      [
-        'Seguimiento de flota',
-        'Trayectos',
-        'Vehículos',
-        'Conductores',
-        'Cumplimiento',
-        'Dispositivos',
-      ],
+      ['Seguimiento de flota', 'Trayectos', 'Vehículos', 'Conductores', 'Cumplimiento'],
       ['Servicios', 'Rutas'],
     ]);
     expect(secciones[0]?.items[0]?.to).toBe('/app/booster-fleet');
@@ -342,7 +336,6 @@ describe('navGroupsForMe (frente 8, menú superior)', () => {
         '/app/vehiculos',
         '/app/conductores',
         '/app/cumplimiento',
-        '/app/admin/dispositivos',
       ];
       const fusionadas = [...DE_VIAJES, ...DE_FLOTA];
       const antes = [

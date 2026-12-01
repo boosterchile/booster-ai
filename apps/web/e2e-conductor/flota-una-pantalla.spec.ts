@@ -138,14 +138,19 @@ test.describe('Flota en una sola pantalla', () => {
     );
     await expect(pestanas(page)).toHaveCount(0);
 
-    // Dispositivos salió del menú: se llega desde Empresa.
+    // El equipo Teltonika se gestiona en la ficha de cada camión
+    // (`.specs/frente7-flota-diaria` §5): Empresa lleva a la lista de camiones
+    // y la dirección de la pantalla anterior también.
     await ir(page, '/app/empresa');
     await page.getByTestId('empresa-dispositivos').click();
-    await page.waitForURL(/\/app\/admin\/dispositivos$/);
+    await page.waitForURL(/\/app\/vehiculos$/);
     await expect(menu(page).getByRole('link', { name: 'Flota' })).toHaveAttribute(
       'aria-current',
       'page',
     );
+    await sinPantallaVedada(page);
+    await ir(page, '/app/admin/dispositivos');
+    await page.waitForURL(/\/app\/vehiculos$/);
     await sinPantallaVedada(page);
 
     // Booster Fleet solo: el Inicio es la misma pantalla, en su dirección.

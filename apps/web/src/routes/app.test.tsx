@@ -222,16 +222,13 @@ describe('AppRoute', () => {
     expect(results.violations).toEqual([]);
   });
 
-  it('admin + transportista → muestra Trayectos y Dispositivos', () => {
+  it('admin + transportista → muestra Trayectos; Dispositivos vive en la ficha del camión', () => {
     providedContext = {
       kind: 'onboarded',
       me: makeMe('admin', true, false),
     };
     renderWithQueryClient(<AppRoute />);
-    expect(screen.getByTestId('dashboard-link-dispositivos')).toHaveAttribute(
-      'href',
-      '/app/admin/dispositivos',
-    );
+    expect(screen.queryByTestId('dashboard-link-dispositivos')).not.toBeInTheDocument();
     expect(screen.getByTestId('dashboard-link-trayectos')).toHaveAttribute(
       'href',
       '/app/trayectos',

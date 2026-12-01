@@ -1043,7 +1043,7 @@ describe('VehiculoDetallePage — hub', () => {
     const primaria = within(acciones).getByRole('button', { name: /configurar dispositivo/i });
     expect(primaria.className).toContain('bg-primary-600');
     expect(acciones.querySelectorAll('.bg-primary-600')).toHaveLength(1);
-    const tituloDispositivo = screen.getByRole('heading', { name: 'Dispositivo' });
+    const tituloDispositivo = screen.getByRole('heading', { name: 'Equipo Teltonika' });
     const tituloDatos = screen.getByRole('heading', { name: 'Datos' });
     const tituloDocumentos = screen.getByRole('heading', { name: /documentos/i });
     expect(
