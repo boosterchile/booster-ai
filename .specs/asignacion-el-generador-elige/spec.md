@@ -146,6 +146,36 @@ Interruptor: `directa` en `ASIGNACION_FORMAS_ACTIVAS`. Apagada, publicar con la 
 
 **Falta del frente 5**: el aviso al transportista de la invitación directa (§4.5).
 
+### Frente 6, «Pido ofertas»: lo que se construye
+
+**Dos interruptores.** La forma existe solo con `pido_ofertas` en `ASIGNACION_FORMAS_ACTIVAS` **y** `PRICING_V3_ACTIVATED` encendido (§7, «Dinero»): sin tasa congelada en la carga no hay cómo pasar de lo que pide el transportista a lo que paga el generador. Con el segundo apagado, publicar con la forma responde 422 `precios_nuevos_no_activos` y `GET /formas-asignacion` no la ofrece. `PRICING_V3_ACTIVATED` sigue apagado en producción hasta cerrar los frentes 4 y 5 de `.specs/comision-dentro-del-precio/` (la liquidación y el cobro todavía suman la comisión encima): este frente deja la forma construida y probada, no encendida.
+
+**Entradas**
+
+- Al publicar, en `asignacion`: `forma: 'pido_ofertas'`, `plazo_minutos`, `invitados` y `precio_maximo_clp` opcional (entero mayor que 0; es precio del viaje, lo que el generador está dispuesto a pagar sin IVA). La carga se publica sin precio: `proposed_price_clp` con valor responde 422.
+- Del transportista, al postular (`POST /offers/:id/accept` y el reclamo de una carga abierta): `precio_neto_clp`, entero mayor que 0, lo que quiere recibir.
+
+**Salidas**
+
+- **Regla pura** (`packages/pricing-engine`, `precioDeOfertaDeTransportista`): de lo que pide el transportista `R` y la tasa congelada sale el precio del viaje `P` (`precioViajeDesdeNeto`). Con máximo, la oferta vale si `R` no supera lo que el transportista recibiría con el máximo (`maximoNetoTransportista`, el número que él ve); si por el redondeo `P` queda un peso sobre el máximo, el precio del viaje es el máximo, que liquida exactamente `R`.
+- **Migración 0101** (expansión): `ofertas.precio_propuesto_clp` acepta nulo. La invitación de «Pido ofertas» nace sin precio; al postular guarda `R`.
+- **Matching**: invita como en «Elijo yo» (los que pidió el generador, plazo de la carga) con la oferta sin precio.
+- **Postular**: sin `precio_neto_clp`, 422 `falta_precio`; sobre el máximo, 422 `oferta_sobre_el_maximo`; la oferta queda `postulada` con `R` y el viaje en `esperando_eleccion`. Para cambiar el precio, el transportista retira y vuelve a postular desde las cargas abiertas.
+- **Lo que ve cada parte** (criterio 7): el transportista ve `maximo_a_recibir_clp` y su propia oferta, nunca el precio del viaje ni el máximo del generador ni las ofertas de otros (`precio_maximo_clp` entra a `CLAVES_PRIVADAS_GENERADOR`). El generador ve en `GET /:id/postulantes` el `precio_viaje_clp` de cada postulante, nunca `R`.
+- **Elegir** (`POST /:id/elegir` y el vencimiento del plazo en la carga inmediata): en la misma transacción fija `viajes.precio_propuesto_clp = P` y la asignación acuerda `R`. Desde ahí la carga se lee como cualquier carga con precio (desglose, IVA y total del generador).
+- **Orden** (decisión 4): el del matching; el precio no entra a la fórmula. La pantalla deja ordenar por precio. El vencimiento del plazo asigna al primero del orden del matching, no al más barato.
+- **Desistimiento**: la carga vuelve a pedir ofertas sin precio. Si ya no cabe un plazo, vuelve como automática con el precio que el generador había aceptado.
+- **Pantallas**: en «Cómo se asigna», la opción «Pido ofertas» con plazo, invitados y «Precio máximo (opcional)», y el campo de precio del formulario fuera. En la oferta del transportista, «Lo que quieres recibir» con el máximo a la vista y «Postular». En la carga del generador, el precio de cada postulante y «Ordenar por precio».
+- **Observabilidad**: `asignacion_postulaciones_total` y `asignacion_elecciones_total` llevan la forma.
+
+**Criterios** (además del 7)
+
+- Con tasa de 5 %, una oferta de 95.000 deja 100.000 para el generador y 95.000 acordados en la asignación; con máximo de 100.000 el transportista ve 95.000 como tope y una oferta de 95.001 se rechaza.
+- Para todo máximo y toda tasa de la grilla de prueba, cualquier `R` hasta el tope que ve el transportista se acepta y su `P` no supera el máximo.
+- Con `PRICING_V3_ACTIVATED` apagado no se puede publicar con la forma aunque esté en `ASIGNACION_FORMAS_ACTIVAS`.
+- Las formas automática, «Elijo yo» y «Directa» no cambian: sus pruebas pasan sin tocar.
+- E2E `e2e-conductor/pido-ofertas.spec.ts`: el generador publica con máximo, dos transportistas ofertan precios distintos, el generador ve los dos precios del viaje y elige. Se salta donde el api no ofrece la forma (el api del E2E de CI no tiene `PRICING_V3_ACTIVATED`).
+
 ### Frente 3, «Elijo yo»: lo construido y lo que falta
 
 **API, hecho** (interruptor `ASIGNACION_FORMAS_ACTIVAS`, vacío por defecto: con él apagado publicar con «Elijo yo» responde 422 y nada cambia):
