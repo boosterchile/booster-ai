@@ -26,6 +26,7 @@ import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { z } from 'zod';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { assignments, certificadosViaje, tripMetrics, trips } from '../db/schema.js';
 import { zValidator } from '../lib/validation.js';
@@ -217,7 +218,7 @@ export function createCertificatesRoutes(opts: {
       })
       .from(trips)
       .leftJoin(tripMetrics, eq(tripMetrics.tripId, trips.id))
-      .leftJoin(assignments, eq(assignments.tripId, trips.id))
+      .leftJoin(assignments, asignacionDelViaje())
       .where(eq(trips.trackingCode, trackingCode))
       .limit(1);
     const trip = tripRows[0];

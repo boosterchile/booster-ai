@@ -38,6 +38,7 @@
  */
 
 import { and, desc, eq, gte, inArray, ne } from 'drizzle-orm';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { asignacionConVehiculo } from '../db/configuracion-de-asignacion.js';
 import { assignments, posicionesMovilConductor, telemetryPoints, trips } from '../db/schema.js';
@@ -174,7 +175,7 @@ async function vehiculoEnOtroViaje(opts: {
     .select({ id: assignments.id })
     // rls-allowlist: existencia de otra asignación en curso del vehículo del assignment ya autorizado por el caller; solo decide la fuente, no sale en la respuesta
     .from(assignments)
-    .innerJoin(trips, eq(trips.id, assignments.tripId))
+    .innerJoin(trips, asignacionDelViaje())
     .where(
       and(
         asignacionConVehiculo(opts.vehicleId),

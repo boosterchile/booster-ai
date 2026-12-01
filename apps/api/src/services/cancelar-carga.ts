@@ -5,6 +5,7 @@ import {
   esEstadoViaje,
 } from '@booster-ai/trip-state-machine';
 import { and, eq, inArray } from 'drizzle-orm';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { conductorDeAsignacion } from '../db/configuracion-de-asignacion.js';
 import { assignments, offers, tripEvents, trips } from '../db/schema.js';
@@ -128,7 +129,7 @@ export async function cancelarCarga(
           driverUserId: conductorDeAsignacion,
         })
         .from(assignments)
-        .where(and(eq(assignments.tripId, tripId), eq(assignments.status, 'asignado')))
+        .where(and(asignacionDelViaje(tripId), eq(assignments.status, 'asignado')))
         .for('update')
         .limit(1);
       if (!asignacion) {

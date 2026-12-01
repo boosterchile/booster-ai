@@ -13,6 +13,7 @@ import {
 import type { Logger } from '@booster-ai/logger';
 import { type TipoDeCarga, claseMasChicaElegible } from '@booster-ai/matching-algorithm';
 import { eq, inArray, sql } from 'drizzle-orm';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { vehiculoDeAsignacion } from '../db/configuracion-de-asignacion.js';
 import { assignments, empresas, tripMetrics, trips, vehicles } from '../db/schema.js';
@@ -843,7 +844,7 @@ async function recalcularNivelPostEntregaInner(opts: {
       empresaId: assignments.empresaId,
     })
     .from(assignments)
-    .where(eq(assignments.tripId, tripId))
+    .where(asignacionDelViaje(tripId))
     .limit(1);
   const assignment = assignmentRows[0];
 

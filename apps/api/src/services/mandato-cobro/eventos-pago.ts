@@ -18,6 +18,7 @@ import { configuracionComercialSchema } from '@booster-ai/shared-schemas';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
+import { asignacionDelViaje, viajeDeLaAsignacion } from '../../db/asignacion-del-viaje.js';
 import type { Db } from '../../db/client.js';
 import {
   adelantosCarrier,
@@ -441,7 +442,7 @@ async function viajeDelGenerador(
   const filas = await db
     .select({ status: trips.status, asignacionId: assignments.id })
     .from(trips)
-    .leftJoin(assignments, eq(assignments.tripId, trips.id))
+    .leftJoin(assignments, asignacionDelViaje())
     .where(and(eq(trips.id, tripId), eq(trips.generadorCargaEmpresaId, generadorEmpresaId)))
     .limit(1);
   return filas[0] ?? null;
@@ -568,7 +569,7 @@ export async function listarPagosMandato(db: Db, limite = 500): Promise<FilaConc
     })
     .from(liquidaciones)
     .innerJoin(assignments, eq(assignments.id, liquidaciones.asignacionId))
-    .innerJoin(trips, eq(trips.id, assignments.tripId))
+    .innerJoin(trips, viajeDeLaAsignacion())
     .innerJoin(gen, eq(gen.id, trips.generadorCargaEmpresaId))
     .innerJoin(tra, eq(tra.id, assignments.empresaId))
     .where(eq(liquidaciones.modoFlujo, 'mandato_cobro'))

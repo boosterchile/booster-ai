@@ -12,6 +12,7 @@ import {
 } from '@booster-ai/shared-schemas';
 import { aceptaSolicitudCambio, esEstadoViaje, esPreMatch } from '@booster-ai/trip-state-machine';
 import { and, desc, eq, sql } from 'drizzle-orm';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { conductorDeAsignacion, vehiculoDeAsignacion } from '../db/configuracion-de-asignacion.js';
 import {
@@ -157,7 +158,7 @@ export async function crearSolicitudCambio(
         driverUserId: conductorDeAsignacion,
       })
       .from(assignments)
-      .where(and(eq(assignments.tripId, tripId), eq(assignments.status, 'asignado')))
+      .where(and(asignacionDelViaje(tripId), eq(assignments.status, 'asignado')))
       .for('update')
       .limit(1);
     if (!asignacion) {

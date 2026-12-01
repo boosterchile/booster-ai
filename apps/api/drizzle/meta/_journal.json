@@ -694,6 +694,13 @@
       "when": 1782518400420,
       "tag": "0098_postulaciones",
       "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1782518400430,
+      "tag": "0099_asignacion_sustituida",
+      "breakpoints": true
     }
   ]
 }

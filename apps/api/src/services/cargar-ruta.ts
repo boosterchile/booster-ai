@@ -5,6 +5,7 @@ import {
 } from '@booster-ai/matching-algorithm';
 import { type Configuracion, type Ruta, validarRuta } from '@booster-ai/route-planner';
 import { asc, eq, inArray } from 'drizzle-orm';
+import { viajeDeLaAsignacion } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import {
   type AssignmentRow,
@@ -111,7 +112,7 @@ export async function cargarRuta(
       volumenM3: trips.cargoVolumeM3,
     })
     .from(assignments)
-    .innerJoin(trips, eq(trips.id, assignments.tripId))
+    .innerJoin(trips, viajeDeLaAsignacion())
     .where(eq(assignments.rutaId, rutaId));
   const idsUnidad = [fila.vehicleId, fila.unidadArrastreId].filter((id): id is string => !!id);
   const unidades =

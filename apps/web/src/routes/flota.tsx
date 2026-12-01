@@ -1,17 +1,21 @@
 import { PressableArea } from '@booster-ai/ui-components';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { MapPin, Navigation, Radio, Truck } from 'lucide-react';
 import { useState } from 'react';
 import { ChileanPlate } from '../components/ChileanPlate.js';
 import { Layout } from '../components/Layout.js';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
 import { RelativeTime } from '../components/RelativeTime.js';
+import { PanelFlota } from '../components/booster-fleet/panel-flota.js';
+import { puedeVerBoosterFleet } from '../components/booster-fleet/use-panel.js';
 import { FleetMap, type FleetMapVehicle } from '../components/map/FleetMap.js';
 import type { MeResponse } from '../hooks/use-me.js';
 import { api } from '../lib/api-client.js';
 import { useEmpresaScope } from '../lib/empresa-activa.js';
 import { cuentaEstadoFlota, etiquetaDispositivo } from '../lib/estado-dispositivo.js';
+import type { VistaFlota } from '../lib/vistas-flota.js';
+import { PanelCumplimiento } from './cumplimiento.js';
 
 const SIN_LECTURA = etiquetaDispositivo('sin_senal').toLowerCase();
 
@@ -33,31 +37,150 @@ interface FleetVehicleResponse {
 }
 
 /**
- * /app/flota — vista de seguimiento de flota en tiempo real.
- *
- * Reemplaza el patrón anterior donde la ubicación del vehículo se accedía
- * desde el formulario de edición (`/app/vehiculos/$id`). Esta vista es el
- * primer destino para "saber dónde está mi flota ahora mismo": mapa con
- * todos los vehículos + lista lateral. Click en un vehículo → drill-down
- * a `/app/vehiculos/$id/live` (modo Uber full-screen).
- *
- * Polling: 20 s. Es ~10× lo que cuesta /:id/live (15 s) pero captura
- * cambios sin sobrecargar cuando el usuario tiene la pestaña abierta.
+ * `/app/flota` — la flota en una sola pantalla
+ * (`.specs/frente5-fusion-pantallas` §1). Quien ve el panel por severidad
+ * (dueño y admin) tiene las vistas Combustible, Documentos, Mantenciones y
+ * Mapa bajo las cifras; el resto de los roles entra al mapa y tiene además
+ * Documentos, que es lo que ya veía. Vehículos y Conductores son listas que
+ * se abren desde aquí.
  */
 export function FlotaRoute() {
   return (
     <ProtectedRoute meRequirement="require-onboarded">
-      {(ctx) => {
-        if (ctx.kind !== 'onboarded') {
-          return null;
-        }
-        return <FlotaPage me={ctx.me} />;
-      }}
+      {(ctx) => (ctx.kind === 'onboarded' ? <PantallaFlota me={ctx.me} base="/app/flota" /> : null)}
     </ProtectedRoute>
   );
 }
 
-function FlotaPage({ me }: { me: MeOnboarded }) {
+const ETIQUETA_VISTA: Record<VistaFlota, string> = {
+  combustible: 'Combustible',
+  documentos: 'Documentos',
+  mantenciones: 'Mantenciones',
+  mapa: 'Mapa',
+};
+
+/**
+ * El botón del mapa no lleva «mapa» en su identificador: la regresión visual
+ * oculta todo `data-testid` que lo contenga, y el botón tiene que salir en la
+ * captura.
+ */
+const TESTID_VISTA: Record<VistaFlota, string> = {
+  combustible: 'flota-vista-combustible',
+  documentos: 'flota-vista-documentos',
+  mantenciones: 'flota-vista-mantenciones',
+  mapa: 'flota-vista-en-vivo',
+};
+
+/** Las vistas que tiene cada rol, con la primera como vista de entrada. */
+export function vistasDeFlota(me: MeOnboarded): VistaFlota[] {
+  return puedeVerBoosterFleet(me)
+    ? ['combustible', 'documentos', 'mantenciones', 'mapa']
+    : ['mapa', 'documentos'];
+}
+
+/**
+ * `base` es la dirección desde la que se monta: `/app/flota`, o
+ * `/app/booster-fleet` cuando es el Inicio de una empresa con Booster Fleet
+ * solo. Las vistas enlazan a la misma base.
+ */
+export function PantallaFlota({
+  me,
+  base,
+}: { me: MeOnboarded; base: '/app/flota' | '/app/booster-fleet' }) {
+  const empresa = me.active_membership?.empresa;
+  const pedida = (useSearch({ strict: false }) as { vista?: VistaFlota }).vista;
+
+  if (!empresa?.is_transportista) {
+    return (
+      <Layout me={me} title="Flota">
+        <h1 className="font-bold text-2xl text-neutral-900 tracking-tight sm:text-3xl">Flota</h1>
+        <output className="mt-6 block rounded-md border border-warning-500/30 bg-warning-50 p-4 text-sm text-warning-700">
+          Tu empresa <strong>{empresa?.legal_name}</strong> no opera como transportista, así que no
+          tiene flota en Booster.
+        </output>
+      </Layout>
+    );
+  }
+
+  const vistas = vistasDeFlota(me);
+  const primera = vistas[0] ?? 'mapa';
+  const vista = pedida && vistas.includes(pedida) ? pedida : primera;
+
+  const selector = (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <nav aria-label="Vistas de Flota">
+        <ul className="flex flex-wrap gap-2">
+          {vistas.map((v) => {
+            const activa = v === vista;
+            return (
+              <li key={v}>
+                <Link
+                  to={base}
+                  search={v === primera ? {} : { vista: v }}
+                  aria-current={activa ? 'page' : undefined}
+                  data-testid={TESTID_VISTA[v]}
+                  className={
+                    activa
+                      ? 'inline-flex items-center rounded-md border border-primary-600 bg-primary-50 px-3 py-2 font-medium text-primary-800 text-sm'
+                      : 'inline-flex items-center rounded-md border border-neutral-300 bg-white px-3 py-2 font-medium text-neutral-800 text-sm hover:bg-neutral-50'
+                  }
+                  style={{ minHeight: 'var(--touch-min)' }}
+                >
+                  {ETIQUETA_VISTA[v]}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+      <ul
+        className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm"
+        data-testid="flota-listas"
+      >
+        <li>
+          <Link to="/app/vehiculos" className="font-medium text-primary-700 hover:underline">
+            Ver camiones
+          </Link>
+        </li>
+        <li>
+          <Link to="/app/conductores" className="font-medium text-primary-700 hover:underline">
+            Ver conductores
+          </Link>
+        </li>
+      </ul>
+    </div>
+  );
+
+  const contenido =
+    vista === 'documentos' ? <PanelCumplimiento /> : vista === 'mapa' ? <MapaFlota /> : null;
+
+  if (puedeVerBoosterFleet(me)) {
+    return (
+      <Layout me={me} title="Flota">
+        <PanelFlota
+          vista={vista === 'combustible' || vista === 'mantenciones' ? vista : 'otra'}
+          selector={selector}
+        >
+          {contenido}
+        </PanelFlota>
+      </Layout>
+    );
+  }
+  return (
+    <Layout me={me} title="Flota">
+      <h1 className="font-bold text-2xl text-neutral-900 tracking-tight sm:text-3xl">Flota</h1>
+      <div className="mt-4">{selector}</div>
+      <div className="mt-6">{contenido}</div>
+    </Layout>
+  );
+}
+
+/**
+ * Mapa en vivo de la flota con la lista de camiones: la vista «Mapa» de
+ * `/app/flota`. Polling de 20 s; el doble clic en un camión abre su posición
+ * en vivo.
+ */
+export function MapaFlota() {
   const navigate = useNavigate();
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -87,24 +210,15 @@ function FlotaPage({ me }: { me: MeOnboarded }) {
   const noPosCount = totalCount - reportingCount;
 
   return (
-    <Layout me={me} title="Seguimiento de flota">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h1 className="font-bold text-3xl text-neutral-900 tracking-tight">
-            Seguimiento de flota
-          </h1>
-          <p className="mt-1 text-neutral-600 text-sm">
-            Ubicación en tiempo real de todos los vehículos de tu empresa. Se actualiza cada 20
-            segundos.
-          </p>
-        </div>
-        <Link
-          to="/app/vehiculos"
-          className="hidden shrink-0 items-center gap-2 rounded-md border border-neutral-300 px-3 py-2 font-medium text-neutral-700 text-sm transition hover:bg-neutral-50 sm:flex"
-        >
-          <Truck className="h-4 w-4" aria-hidden />
-          Gestionar flota
-        </Link>
+    <section aria-labelledby="mapa-titulo" data-testid="flota-mapa">
+      <div>
+        <h2 id="mapa-titulo" className="font-semibold text-neutral-900 text-xl">
+          Flota ahora
+        </h2>
+        <p className="mt-1 text-neutral-600 text-sm">
+          Ubicación en tiempo real de todos los vehículos de tu empresa. Se actualiza cada 20
+          segundos.
+        </p>
       </div>
 
       {flotaQ.isLoading && <p className="mt-6 text-neutral-500">Cargando…</p>}
@@ -238,6 +352,6 @@ function FlotaPage({ me }: { me: MeOnboarded }) {
           </div>
         </>
       )}
-    </Layout>
+    </section>
   );
 }

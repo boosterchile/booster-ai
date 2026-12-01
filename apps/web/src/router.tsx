@@ -8,6 +8,7 @@ import {
 import { RouteFallback } from './components/RouteFallback.js';
 import { RUTA_CONFIRMAR_ACCESO_BOOSTER } from './lib/confirmar-acceso-booster-url.js';
 import { reportError } from './lib/error-reporting.js';
+import { searchFlota } from './lib/vistas-flota.js';
 import { searchViajes } from './lib/vistas-viajes.js';
 import { RootComponent } from './routes/__root.js';
 // Rutas EAGER (primer-paint público): no se code-splittean, para evitar un
@@ -189,12 +190,14 @@ const vehiculosListRoute = createRoute({
 const flotaRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/app/flota',
+  validateSearch: searchFlota,
   component: lazyRouteComponent(() => import('./routes/flota.js'), 'FlotaRoute'),
 });
 
 const boosterFleetRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/app/booster-fleet',
+  validateSearch: searchFlota,
   component: lazyRouteComponent(() => import('./routes/booster-fleet.js'), 'BoosterFleetRoute'),
 });
 
@@ -214,6 +217,17 @@ const trayectosTeltonikaRoute = createRoute({
   component: lazyRouteComponent(
     () => import('./routes/trayectos-teltonika.js'),
     'TrayectosTeltonikaRoute',
+  ),
+});
+
+// Trayectos de un camión: subpágina de su ficha (frente5-fusion-pantallas §2).
+const vehiculoTrayectosRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/app/vehiculos/$id/trayectos',
+  validateSearch: searchTrayectos,
+  component: lazyRouteComponent(
+    () => import('./routes/trayectos-teltonika.js'),
+    'VehiculoTrayectosRoute',
   ),
 });
 
@@ -766,6 +780,7 @@ const routeTree = rootRoute.addChildren([
   boosterFleetRoute,
   boosterFleetVehiculoRoute,
   trayectosTeltonikaRoute,
+  vehiculoTrayectosRoute,
   equipoRoute,
   zonasMatchingRoute,
   activarRoute,

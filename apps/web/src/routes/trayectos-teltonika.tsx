@@ -1,6 +1,6 @@
 import { Button, PressableArea } from '@booster-ai/ui-components';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useSearch } from '@tanstack/react-router';
+import { Link, Navigate, useParams, useSearch } from '@tanstack/react-router';
 import { ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
 import { Layout } from '../components/Layout.js';
@@ -69,17 +69,52 @@ interface Listado {
 const PAGE_SIZE = 20;
 
 /**
- * /app/trayectos — historial de trayectos Teltonika para el dueño o admin
- * del transportista. No está atado a una carga de Booster.
+ * `/app/trayectos`: dirección anterior. La lista de trayectos de toda la
+ * flota se retiró (`.specs/frente5-fusion-pantallas`, D5): con `?vehiculo=`
+ * lleva a los trayectos de ese camión; sin él, a la lista de camiones.
  */
 export function TrayectosTeltonikaRoute() {
+  const search = (useSearch({ strict: false }) ?? {}) as {
+    detalle?: string;
+    page?: number;
+    vehiculo?: string;
+  };
   return (
     <ProtectedRoute meRequirement="require-onboarded">
       {(ctx) => {
         if (ctx.kind !== 'onboarded') {
           return null;
         }
-        return <TrayectosTeltonikaPage me={ctx.me} />;
+        if (!search.vehiculo) {
+          return <Navigate to="/app/vehiculos" replace />;
+        }
+        return (
+          <Navigate
+            to="/app/vehiculos/$id/trayectos"
+            params={{ id: search.vehiculo }}
+            search={searchDetalleOLista(search.detalle, search.page ?? 1)}
+            replace
+          />
+        );
+      }}
+    </ProtectedRoute>
+  );
+}
+
+/**
+ * `/app/vehiculos/$id/trayectos` — trayectos Teltonika de un camión, de los
+ * últimos 30 días, para el dueño o admin del transportista. Es una subpágina
+ * de la ficha del camión. No está atado a una carga de Booster.
+ */
+export function VehiculoTrayectosRoute() {
+  const { id } = useParams({ strict: false }) as { id: string };
+  return (
+    <ProtectedRoute meRequirement="require-onboarded">
+      {(ctx) => {
+        if (ctx.kind !== 'onboarded') {
+          return null;
+        }
+        return <TrayectosTeltonikaPage me={ctx.me} vehiculo={id} />;
       }}
     </ProtectedRoute>
   );
@@ -91,27 +126,19 @@ function puedeVer(me: MeOnboarded): boolean {
   return Boolean(empresa?.is_transportista && flagsDe(me).administrar);
 }
 
-export function TrayectosTeltonikaPage({ me }: { me: MeOnboarded }) {
+export function TrayectosTeltonikaPage({ me, vehiculo }: { me: MeOnboarded; vehiculo: string }) {
   const search = (useSearch({ strict: false }) ?? {}) as {
     detalle?: string;
     page?: number;
-    vehiculo?: string;
   };
   const [page, setPage] = useState(() =>
     search.page != null && search.page >= 1 ? search.page : 1,
   );
   const [combustible, setCombustible] = useState<FiltroCombustible>('con_dato');
   const permitido = puedeVer(me);
-  const vehiculo = search.vehiculo;
   const scope = useEmpresaScope();
   const q = useQuery({
-    queryKey: scope.key(
-      'trayectos-teltonika',
-      combustible,
-      page,
-      vehiculo ?? '',
-      search.detalle ?? '',
-    ),
+    queryKey: scope.key('trayectos-teltonika', combustible, page, vehiculo, search.detalle ?? ''),
     enabled: permitido,
     queryFn: () =>
       api.get<Listado>(urlListado(page, combustible, vehiculo, search.detalle), scope.init),
@@ -121,15 +148,14 @@ export function TrayectosTeltonikaPage({ me }: { me: MeOnboarded }) {
     <Layout me={me} title="Trayectos">
       <header>
         <Link
-          to="/app"
+          to="/app/vehiculos/$id"
+          params={{ id: vehiculo }}
           className="mb-3 inline-flex items-center gap-1 text-neutral-600 text-sm hover:text-neutral-900"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden />
-          Volver al inicio
+          Ficha del camión
         </Link>
-        <h1 className="font-bold text-3xl text-neutral-900 tracking-tight">
-          Historial de trayectos
-        </h1>
+        <h1 className="font-bold text-3xl text-neutral-900 tracking-tight">Trayectos del camión</h1>
         <p className="mt-1 max-w-2xl text-neutral-600 text-sm">
           Mira los trayectos de tus Teltonika: litros, km/L y L/100 km. Con eso armas el costo de
           operación por tu cuenta. El aviso de golpe y el de hormiga son distintos.
@@ -141,7 +167,7 @@ export function TrayectosTeltonikaPage({ me }: { me: MeOnboarded }) {
         <p className="mt-8 text-neutral-600">Cargando trayectos…</p>
       ) : null}
       {permitido && q.isError ? <ErrorCarga error={q.error} /> : null}
-      {permitido && vehiculo ? <FiltroVehiculo /> : null}
+      {permitido ? <FiltroVehiculo /> : null}
       {permitido && q.data ? (
         search.detalle ? (
           <DetalleTrayecto
@@ -154,7 +180,6 @@ export function TrayectosTeltonikaPage({ me }: { me: MeOnboarded }) {
             data={q.data}
             page={page}
             combustible={combustible}
-            vehiculo={vehiculo}
             onPage={(siguiente) => setPage(siguiente)}
             onCombustible={(filtro) => {
               setCombustible(filtro);
@@ -208,10 +233,7 @@ function urlListado(
 function FiltroVehiculo() {
   return (
     <p className="mt-4 text-neutral-700 text-sm">
-      Estás viendo los trayectos de este vehículo, últimos 30 días.{' '}
-      <Link to="/app/trayectos" className="underline">
-        Ver toda la flota
-      </Link>
+      Estás viendo los trayectos de este vehículo, últimos 30 días.
     </p>
   );
 }
@@ -220,14 +242,12 @@ function ListadoTrayectos({
   data,
   page,
   combustible,
-  vehiculo,
   onPage,
   onCombustible,
 }: {
   data: Listado;
   page: number;
   combustible: FiltroCombustible;
-  vehiculo?: string | undefined;
   onPage: (page: number) => void;
   onCombustible: (filtro: FiltroCombustible) => void;
 }) {
@@ -290,17 +310,15 @@ function ListadoTrayectos({
       )}
       {data.trayectos.length === 0 ? (
         <p className="text-neutral-700">
-          {vehiculo
-            ? 'Este vehículo no tiene trayectos en este período.'
-            : conPestanas && !sinDato
-              ? 'No hay trayectos con dato de combustible en este período.'
-              : 'No hay trayectos en este período.'}
+          {conPestanas && !sinDato
+            ? 'Este vehículo no tiene trayectos con dato de combustible en este período.'
+            : 'Este vehículo no tiene trayectos en este período.'}
         </p>
       ) : sinDato ? (
         <TablaSinDato trayectos={data.trayectos} />
       ) : (
         <>
-          <TablaConDato trayectos={data.trayectos} page={page} vehiculo={vehiculo} />
+          <TablaConDato trayectos={data.trayectos} page={page} />
           {data.trayectos.some(esTramoCorto) ? (
             <p className="mt-3 text-neutral-600 text-xs">
               Sin litros ni km/L en trayectos de menos de 10 km o 5 L: con tan poca muestra el
@@ -451,11 +469,9 @@ function AvisoSinDato({
 function TablaConDato({
   trayectos,
   page,
-  vehiculo,
 }: {
   trayectos: Trayecto[];
   page: number;
-  vehiculo?: string | undefined;
 }) {
   return (
     <div className="overflow-x-auto">
@@ -502,8 +518,9 @@ function TablaConDato({
                   <div className="mt-1 flex flex-col items-start gap-1">
                     <Avisos trayecto={t} />
                     <Link
-                      to="/app/trayectos"
-                      search={searchDetalle(t.id, page, vehiculo)}
+                      to="/app/vehiculos/$id/trayectos"
+                      params={{ id: t.vehiculo_id }}
+                      search={searchDetalleOLista(t.id, page)}
                       className="text-amber-950 text-xs underline"
                     >
                       {tieneGeo(t) ? 'Ver en el mapa' : 'Ver detalle'}
@@ -625,13 +642,14 @@ function DetalleTrayecto({
 }: {
   trayecto: Trayecto | null;
   page: number;
-  vehiculo?: string | undefined;
+  vehiculo: string;
 }) {
   return (
     <section className="mt-8 max-w-3xl" aria-label="Detalle del trayecto">
       <Link
-        to="/app/trayectos"
-        search={searchLista(page, vehiculo)}
+        to="/app/vehiculos/$id/trayectos"
+        params={{ id: vehiculo }}
+        search={searchDetalleOLista(undefined, page)}
         className="text-neutral-700 text-sm underline"
       >
         Volver al historial
@@ -709,28 +727,17 @@ function tieneGeo(trayecto: Trayecto): boolean {
   return trayecto.event_lat != null && trayecto.event_lon != null;
 }
 
-function searchDetalle(
-  id: string,
+/** `?detalle=` y `?page=` de los trayectos de un camión; la página 1 no se escribe. */
+function searchDetalleOLista(
+  detalle: string | undefined,
   page: number,
-  vehiculo?: string,
-): { detalle: string; page?: number; vehiculo?: string } {
-  const out: { detalle: string; page?: number; vehiculo?: string } = { detalle: id };
+): { detalle?: string; page?: number } {
+  const out: { detalle?: string; page?: number } = {};
+  if (detalle) {
+    out.detalle = detalle;
+  }
   if (page > 1) {
     out.page = page;
-  }
-  if (vehiculo) {
-    out.vehiculo = vehiculo;
-  }
-  return out;
-}
-
-function searchLista(page: number, vehiculo?: string): { page?: number; vehiculo?: string } {
-  const out: { page?: number; vehiculo?: string } = {};
-  if (page > 1) {
-    out.page = page;
-  }
-  if (vehiculo) {
-    out.vehiculo = vehiculo;
   }
   return out;
 }

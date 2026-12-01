@@ -39,7 +39,16 @@ vi.mock('../components/map/FleetMap.js', () => ({
   ),
 }));
 
-const { FlotaRoute } = await import('./flota.js');
+const { MapaFlota } = await import('./flota.js');
+
+/** El mapa es la vista «Mapa» de la pantalla Flota; aquí se monta solo. */
+function FlotaRoute() {
+  return providedContext.kind === 'onboarded' ? (
+    <div data-testid="layout">
+      <MapaFlota />
+    </div>
+  ) : null;
+}
 
 function makeMe(): MeOnboarded {
   return {
@@ -76,7 +85,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('FlotaRoute', () => {
+describe('mapa de la flota (vista Mapa de /app/flota)', () => {
   it('no onboarded → no renderiza', () => {
     const { container } = wrap(<FlotaRoute />);
     expect(container.querySelector('[data-testid="layout"]')).toBeNull();

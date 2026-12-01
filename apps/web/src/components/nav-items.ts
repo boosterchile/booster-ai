@@ -209,6 +209,20 @@ const DENTRO_DE_VIAJES = [
   '/app/asignaciones',
 ];
 
+/**
+ * Rutas que marcan la entrada Flota. `/app/booster-fleet` es además el Inicio
+ * de Booster Fleet solo: ahí gana la entrada Inicio, que es la de dirección
+ * más larga.
+ */
+const DENTRO_DE_FLOTA = [
+  '/app/booster-fleet',
+  '/app/trayectos',
+  '/app/vehiculos',
+  '/app/conductores',
+  '/app/cumplimiento',
+  '/app/admin/dispositivos',
+];
+
 /** Grupo del menú superior (frente 8, `.specs/frente8-menu-superior`). */
 export interface NavGroup {
   id: NavGroupId;
@@ -304,6 +318,15 @@ export function navGroupsForMe(me: MeOnboarded, opciones: { rutas?: boolean } = 
         icon: ClipboardList,
         dentro: DENTRO_DE_VIAJES,
       },
+    ]);
+  }
+
+  // §1: Flota también es una sola pantalla. Seguimiento, Trayectos,
+  // Vehículos, Conductores, Cumplimiento y Dispositivos quedan dentro.
+  const deFlota = porGrupo.get('flota');
+  if (deFlota && deFlota.length > 0) {
+    porGrupo.set('flota', [
+      { label: 'Flota', to: '/app/flota', icon: Bus, dentro: DENTRO_DE_FLOTA },
     ]);
   }
 

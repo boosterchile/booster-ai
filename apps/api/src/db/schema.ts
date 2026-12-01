@@ -1781,11 +1781,22 @@ export const assignments = pgTable(
      * leyéndose de esta tabla hasta la parte 4.
      */
     rutaId: uuid('ruta_id').references((): AnyPgColumn => rutas.id, { onDelete: 'restrict' }),
+    /**
+     * ADR-095 §4 (migración 0099): cuándo esta asignación dejó de ser la del
+     * viaje, porque su transportista desistió y la carga volvió a buscar otro.
+     * NULL = es la asignación del viaje. Una consulta que llega a la asignación
+     * desde el viaje usa `asignacionDelViaje` (`db/asignacion-del-viaje.ts`).
+     */
+    sustituidaEn: timestamp('sustituida_en', { withTimezone: true }),
     createdAt: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('actualizado_en', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({
     rutaIdx: index('idx_asignaciones_ruta').on(table.rutaId),
+    // Una sola asignación no sustituida por viaje (0099).
+    viajeVigenteUq: uniqueIndex('uq_asignaciones_viaje_vigente')
+      .on(table.tripId)
+      .where(sql`sustituida_en IS NULL`),
     // Índice compuesto del histórico 7d de matching v2 (lookupCarriersForV2 →
     // agregación por empresa, matching-v2-lookups.ts): WHERE empresa_id IN (...)
     // AND entregado_en >= now() - interval '7 days' GROUP BY empresa_id.

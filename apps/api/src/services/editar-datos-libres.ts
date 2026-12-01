@@ -3,6 +3,7 @@ import type { Logger } from '@booster-ai/logger';
 import { type DatosLibresInput, cargaEditadaPayloadSchema } from '@booster-ai/shared-schemas';
 import { aceptaDatosLibres, esEstadoViaje } from '@booster-ai/trip-state-machine';
 import { and, eq, inArray } from 'drizzle-orm';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { conductorDeAsignacion } from '../db/configuracion-de-asignacion.js';
 import { assignments, tripEvents, trips } from '../db/schema.js';
@@ -155,7 +156,7 @@ export async function editarDatosLibres(
         publicTrackingToken: assignments.publicTrackingToken,
       })
       .from(assignments)
-      .where(and(eq(assignments.tripId, tripId), inArray(assignments.status, ASIGNACION_ACTIVA)))
+      .where(and(asignacionDelViaje(tripId), inArray(assignments.status, ASIGNACION_ACTIVA)))
       .limit(1);
     const asignacion = fila
       ? {

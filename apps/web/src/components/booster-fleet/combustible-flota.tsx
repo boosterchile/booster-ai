@@ -27,16 +27,9 @@ function EnlaceAccion({
   className: string;
   children: string;
 }) {
-  if (destino.to === '/app/trayectos') {
+  if (destino.to === '/app/vehiculos/$id/trayectos') {
     return (
-      <Link to="/app/trayectos" search={destino.search} className={className}>
-        {children}
-      </Link>
-    );
-  }
-  if (destino.to === '/app/booster-fleet/vehiculos/$id') {
-    return (
-      <Link to="/app/booster-fleet/vehiculos/$id" params={destino.params} className={className}>
+      <Link to="/app/vehiculos/$id/trayectos" params={destino.params} className={className}>
         {children}
       </Link>
     );
@@ -99,7 +92,7 @@ export function FilaFlota({
     <tr className={cn('border-neutral-200 border-t', tono === 'primero' && 'bg-danger-50')}>
       <th scope="row" className="px-4 py-2.5 text-left align-top font-normal">
         <Link
-          to="/app/booster-fleet/vehiculos/$id"
+          to="/app/vehiculos/$id"
           params={{ id: vehiculo.vehiculo_id }}
           aria-label={`Ver el detalle de ${vehiculo.patente}`}
         >
