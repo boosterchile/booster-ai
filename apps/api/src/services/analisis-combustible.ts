@@ -19,8 +19,10 @@ import {
   type EstadoDesviacion,
   type FuenteDetectada,
   type MotivoDesviacion,
+  type NivelSinCalibrarEntrada,
   VERSION_METODO_COMBUSTIBLE,
   analisisCombustibleSchema,
+  lecturaParaCliente,
 } from '@booster-ai/shared-schemas';
 import { type SQL, and, eq, gte, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -365,6 +367,15 @@ export function armarAnalisisCombustible(opts: {
         }
       : null;
 
+  let ultimoNivel: FuelPoint | null = null;
+  for (let i = opts.puntos.length - 1; i >= 0; i--) {
+    const p = opts.puntos[i];
+    if (p?.levelPct != null && p.levelPct >= 0 && p.levelPct <= 100) {
+      ultimoNivel = p;
+      break;
+    }
+  }
+
   const b = analisis.stopBalance;
   return {
     version_metodo: VERSION_METODO_COMBUSTIBLE,
@@ -374,6 +385,10 @@ export function armarAnalisisCombustible(opts: {
     puntos: opts.puntos.length,
     fuente_combustible_can: opts.fuenteCombustibleCan ?? 'sin_sensor',
     fuente_detectada: opts.deteccion,
+    nivel_actual:
+      ultimoNivel?.levelPct != null
+        ? { pct: ultimoNivel.levelPct, leido_en: new Date(ultimoNivel.tMs).toISOString() }
+        : null,
     calibracion: {
       litros_por_punto: lpp != null ? Math.round(lpp * 100) / 100 : null,
       origen: ORIGEN[cal.source],
@@ -594,6 +609,18 @@ export async function guardarAnalisisCombustible(
     .onConflictDoUpdate({ target: analisisCombustible.vehiculoId, set: valores });
 }
 
+/**
+ * Si la última detección guardada del vehículo tenía contador del motor
+ * (`.specs/fuente-combustible-por-datos`, entrega 2). Subconsulta para un
+ * `select` sobre `vehicles`: sin análisis de esta versión, falso.
+ */
+export const contadorDetectadoSql = sql<boolean>`coalesce((
+  SELECT (${analisisCombustible.resultado} -> 'fuente_detectada' -> 'contador' ->> 'detectado')::boolean
+  FROM ${analisisCombustible}
+  WHERE ${analisisCombustible.vehiculoId} = ${vehicles.id}
+    AND ${analisisCombustible.versionMetodo} = ${VERSION_METODO_COMBUSTIBLE}
+), false)`;
+
 /** Lee y valida un resultado guardado. Null si no valida o es de otra versión del método. */
 export function leerResultado(resultado: unknown): AnalisisCombustible | null {
   const leido = analisisCombustibleSchema.safeParse(resultado);
@@ -605,9 +632,8 @@ export function leerResultado(resultado: unknown): AnalisisCombustible | null {
 
 /**
  * Los análisis guardados de los camiones de una empresa, por vehículo, para
- * Booster Fleet. Entrega 1 de `.specs/fuente-combustible-por-datos`: el trabajo
- * analiza también los camiones en `sin_sensor` que mandan combustible, pero el
- * cliente sigue viendo solo los configurados hasta la entrega 2.
+ * Booster Fleet. Entrega 2 de `.specs/fuente-combustible-por-datos`: el cliente
+ * ve los camiones cuyo equipo manda combustible, sea cual sea la etiqueta.
  */
 export async function leerAnalisisDeEmpresa(
   db: Db,
@@ -623,7 +649,7 @@ export async function leerAnalisisDeEmpresa(
   const porVehiculo = new Map<string, AnalisisCombustible>();
   for (const fila of filas) {
     const analisis = leerResultado(fila.resultado);
-    if (analisis && analisis.fuente_combustible_can !== 'sin_sensor') {
+    if (analisis && lecturaDe(analisis) !== 'sin_combustible') {
       porVehiculo.set(fila.vehiculoId, analisis);
     }
   }
@@ -764,13 +790,18 @@ export function balancesMesDe(analisisPorVehiculo: ReadonlyMap<string, AnalisisC
   return { balances, sinCargas };
 }
 
-/** Fuentes CAN que son un sensor de nivel: el consumo no sale de los trayectos. */
-const FUENTES_DE_NIVEL = new Set(['89', '84']);
+function lecturaDe(analisis: AnalisisCombustible) {
+  return lecturaParaCliente({
+    fuente_detectada: analisis.fuente_detectada,
+    origen: analisis.calibracion.origen,
+  });
+}
 
 /**
- * El consumo por nivel para Booster Fleet (plan 3c): solo de los camiones cuya
- * fuente es un sensor de nivel y que ya tienen bajadas medidas. Los camiones
- * con contador del motor siguen con el consumo de sus trayectos.
+ * El consumo por nivel para Booster Fleet (plan 3c): solo de los camiones que
+ * mandan el nivel sin contador, con los litros por punto calibrados con las
+ * cargas registradas (D1 de `fuente-combustible-por-datos`) y con bajadas
+ * medidas. Los camiones con contador siguen con el consumo de sus trayectos.
  */
 export function consumosNivelDe(
   analisisPorVehiculo: ReadonlyMap<string, AnalisisCombustible>,
@@ -778,7 +809,7 @@ export function consumosNivelDe(
   const lista: ConsumoNivelEntrada[] = [];
   for (const [vehiculoId, analisis] of analisisPorVehiculo) {
     const consumo = analisis.consumo_nivel;
-    if (!consumo || !FUENTES_DE_NIVEL.has(analisis.fuente_combustible_can)) {
+    if (!consumo || lecturaDe(analisis) !== 'nivel_calibrado') {
       continue;
     }
     lista.push({
@@ -786,6 +817,28 @@ export function consumosNivelDe(
       km: consumo.km,
       litros: consumo.litros,
       litrosPor100Km: consumo.litros_por_100_km,
+    });
+  }
+  return lista;
+}
+
+/**
+ * Los camiones que solo mandan el nivel y no tienen los litros por punto
+ * calibrados (D1): Booster Fleet muestra su nivel en porcentaje y pide cargas.
+ */
+export function nivelesSinCalibrarDe(
+  analisisPorVehiculo: ReadonlyMap<string, AnalisisCombustible>,
+): NivelSinCalibrarEntrada[] {
+  const lista: NivelSinCalibrarEntrada[] = [];
+  for (const [vehiculoId, analisis] of analisisPorVehiculo) {
+    if (lecturaDe(analisis) !== 'nivel_sin_calibrar') {
+      continue;
+    }
+    lista.push({
+      vehiculoId,
+      nivelPct: analisis.nivel_actual?.pct ?? null,
+      leidoEn: analisis.nivel_actual?.leido_en ?? null,
+      cargasRegistradas: analisis.cargas.length,
     });
   }
   return lista;

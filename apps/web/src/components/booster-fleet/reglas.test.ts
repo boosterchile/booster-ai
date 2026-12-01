@@ -105,6 +105,7 @@ describe('fraseEstado', () => {
       'posible_robo',
       'sin_telemetria',
       'sin_movimiento',
+      'sin_calibrar',
       'sin_sensor',
       'falta_capacidad',
       'dato_no_confiable',
@@ -176,6 +177,17 @@ describe('accionDe', () => {
       etiqueta: 'Pedir a Booster',
       pedirBooster: { vehiculoId: A, tipo: 'configurar_fuente_combustible' },
     });
+    // D1 de `fuente-combustible-por-datos`: solo nivel y sin calibrar → registrar cargas.
+    expect(accionDe(vehiculo('A', { senal: 'sin_calibrar' }))).toEqual({
+      etiqueta: 'Registrar cargas',
+      destino: ficha,
+    });
+    expect(descripcionDe(vehiculo('A', { senal: 'sin_calibrar' }))).toBe(
+      'Registra 3 cargas para ver los litros',
+    );
+    expect(descripcionDe(vehiculo('A', { senal: 'sin_sensor' }))).toBe(
+      'El equipo no envía combustible',
+    );
     expect(accionDe(vehiculo('A', { senal: 'falta_capacidad' }))).toEqual({
       etiqueta: 'Cargar capacidad',
       destino: ficha,

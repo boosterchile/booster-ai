@@ -26,6 +26,7 @@ export const TONO_DE_SENAL: Record<SenalCombustible, Tono> = {
   posible_robo: 'primero',
   sin_telemetria: 'sin_lectura',
   sin_movimiento: 'sin_lectura',
+  sin_calibrar: 'sin_lectura',
   sin_sensor: 'sin_lectura',
   falta_capacidad: 'sin_lectura',
   dato_no_confiable: 'sin_lectura',
@@ -37,7 +38,8 @@ export const ETIQUETA_SENAL: Record<SenalCombustible, string> = {
   posible_robo: 'Desviación',
   sin_telemetria: 'Sin telemetría',
   sin_movimiento: 'Sin movimiento',
-  sin_sensor: 'Sin sensor',
+  sin_calibrar: 'Faltan cargas',
+  sin_sensor: 'No envía combustible',
   falta_capacidad: 'Falta capacidad',
   dato_no_confiable: 'Dato no confiable',
   consumo_alto: 'Consumo alto',
@@ -48,7 +50,8 @@ const DESCRIPCION_SENAL: Record<SenalCombustible, string> = {
   posible_robo: 'Desviación de combustible por analizar',
   sin_telemetria: 'No tiene equipo Teltonika',
   sin_movimiento: 'Ningún trayecto en 7 días',
-  sin_sensor: 'Los trayectos no traen combustible',
+  sin_calibrar: 'Registra 3 cargas para ver los litros',
+  sin_sensor: 'El equipo no envía combustible',
   falta_capacidad: 'Falta la capacidad del estanque',
   dato_no_confiable: 'La lectura no da un L/100 km confiable',
   consumo_alto: 'Sobre la mediana de la flota · puede ser la vía',
@@ -60,7 +63,8 @@ const SENAL_EN_FRASE: Record<SenalCombustible, string> = {
   posible_robo: 'una desviación de combustible por analizar',
   sin_telemetria: 'no tiene telemetría',
   sin_movimiento: 'no se movió en 7 días',
-  sin_sensor: 'no tiene sensor de combustible',
+  sin_calibrar: 'necesita cargas registradas para medir los litros',
+  sin_sensor: 'su equipo no envía combustible',
   falta_capacidad: 'falta la capacidad del estanque',
   dato_no_confiable: 'su dato de combustible no es confiable',
   consumo_alto: 'consume más que el resto de la flota',
@@ -179,11 +183,15 @@ export function accionDe(vehiculo: VehiculoFlota): AccionFlota | null {
     case 'sin_movimiento':
       return { etiqueta: 'Ir al vehículo', destino: ficha };
     case 'sin_sensor':
-      // La fuente CAN de combustible la configura Booster, no el dueño (D3).
+      // El equipo no envía combustible: lo resuelve Booster (D3 de `.specs/frente2-cierre`;
+      // la entrega 3 de `fuente-combustible-por-datos` cambia qué se pide).
       return {
         etiqueta: 'Pedir a Booster',
         pedirBooster: { vehiculoId: vehiculo.vehiculo_id, tipo: 'configurar_fuente_combustible' },
       };
+    case 'sin_calibrar':
+      // Las cargas se registran en la ficha del camión (D1 de `fuente-combustible-por-datos`).
+      return { etiqueta: 'Registrar cargas', destino: ficha };
     case 'falta_capacidad':
       return { etiqueta: 'Cargar capacidad', destino: ficha };
     case 'dato_no_confiable':

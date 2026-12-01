@@ -5,6 +5,7 @@ import {
   type DesviacionConfirmadaEntrada,
   type EntradaPanelBoosterFleet,
   type MantencionEntrada,
+  type NivelSinCalibrarEntrada,
   type TrayectoBoosterFleet,
   type VehiculoBoosterFleet,
   calcularDocumental,
@@ -722,6 +723,84 @@ describe('consumo por nivel en el panel (plan 3c)', () => {
     const fila = panel.combustible.vehiculos[0];
     expect(fila).toMatchObject({ litros: null, km: null, litros_por_100_km: null });
     expect(fila && 'consumo_nivel' in fila).toBe(false);
+  });
+});
+
+describe('camión solo con nivel y sin calibrar (D1, fuente-combustible-por-datos)', () => {
+  const sinCalibrar: NivelSinCalibrarEntrada = {
+    vehiculoId: A,
+    nivelPct: 62,
+    leidoEn: '2026-11-17T11:40:00.000Z',
+    cargasRegistradas: 1,
+  };
+
+  it('muestra el nivel en % y pide cargas, sin litros ni L/100 km', () => {
+    const panel = componerPanelBoosterFleet(
+      entrada({
+        vehiculos: [vehiculo(A, 'JLKT54')],
+        trayectos: [
+          trayecto(A, {
+            litrosConsumidos: null,
+            kmCubiertos: null,
+            kmPorLitro: null,
+            fuenteCombustible: 'nivel_litros',
+          }),
+        ],
+        nivelesSinCalibrar: [sinCalibrar],
+      }),
+    );
+    const fila = panel.combustible.vehiculos[0];
+    expect(fila).toMatchObject({
+      senal: 'sin_calibrar',
+      litros: null,
+      km: null,
+      litros_por_100_km: null,
+      nivel_sin_calibrar: {
+        nivel_pct: 62,
+        leido_en: '2026-11-17T11:40:00.000Z',
+        cargas_registradas: 1,
+        cargas_necesarias: 3,
+      },
+    });
+    expect(fila && 'consumo_nivel' in fila).toBe(false);
+    expect(panelBoosterFleetSchema.safeParse(panel).success).toBe(true);
+  });
+
+  it('pide cargas aunque falte la capacidad del estanque: con D1 la capacidad no da litros', () => {
+    const panel = componerPanelBoosterFleet(
+      entrada({
+        vehiculos: [vehiculo(A, 'JWTH77')],
+        trayectos: [
+          trayecto(A, {
+            litrosConsumidos: null,
+            kmCubiertos: null,
+            kmPorLitro: null,
+            ctaCapacidadEstanque: true,
+            fuenteCombustible: 'nivel_porcentaje',
+          }),
+        ],
+        nivelesSinCalibrar: [
+          { ...sinCalibrar, nivelPct: null, leidoEn: null, cargasRegistradas: 0 },
+        ],
+      }),
+    );
+    const fila = panel.combustible.vehiculos[0];
+    expect(fila?.senal).toBe('sin_calibrar');
+    expect(fila?.alertas).toEqual([]);
+    expect(fila?.nivel_sin_calibrar).toEqual({
+      nivel_pct: null,
+      leido_en: null,
+      cargas_registradas: 0,
+      cargas_necesarias: 3,
+    });
+  });
+
+  it('sin movimiento en 7 días gana a la falta de cargas', () => {
+    const panel = componerPanelBoosterFleet(
+      entrada({ vehiculos: [vehiculo(A, 'JLKT54')], nivelesSinCalibrar: [sinCalibrar] }),
+    );
+    expect(panel.combustible.vehiculos[0]?.senal).toBe('sin_movimiento');
+    expect(panel.combustible.vehiculos[0]?.nivel_sin_calibrar?.nivel_pct).toBe(62);
   });
 });
 

@@ -1,3 +1,4 @@
+import type { FuenteDetectada } from '@booster-ai/shared-schemas';
 import { FootprintSeal, PressableArea } from '@booster-ai/ui-components';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Loader2, Search } from 'lucide-react';
@@ -26,7 +27,7 @@ export interface VehiculoDeFlota {
   capacidad_kg: number | null;
   estado: Estado;
   teltonika_imei: string | null;
-  fuente_combustible_can: string | null;
+  fuente_detectada: FuenteDetectada | null;
   posicion: {
     latitud: number;
     longitud: number;
@@ -55,14 +56,14 @@ export interface FichaDeVehiculo {
     teltonika_imei_espejo: string | null;
   };
   can: {
-    fuente_configurada: string | null;
+    fuente_detectada: FuenteDetectada | null;
     ventana_dias: number;
     puntos: number;
     con_combustible_83: number;
     con_nivel_84: number;
     con_nivel_89: number;
     ultima_lectura_en: string | null;
-    aviso: 'configurado_83_sin_lecturas' | null;
+    aviso: 'dejo_de_enviar_contador' | null;
   } | null;
   viajes: {
     entregados: number;
@@ -96,11 +97,12 @@ const TEXTO_FUENTE_POSICION = {
   espejo: 'Equipo Teltonika (espejo)',
   movil: 'Celular del conductor',
 } as const;
-const TEXTO_FUENTE_CAN: Record<string, string> = {
-  '83': 'Combustible consumido (83)',
-  '84': 'Nivel de estanque en litros (84)',
-  '89': 'Nivel de estanque en % (89)',
-  sin_sensor: 'Sin configurar',
+/** Lo que envía el equipo, detectado desde los datos (`.specs/fuente-combustible-por-datos`). */
+const TEXTO_FUENTE_DETECTADA: Record<FuenteDetectada, string> = {
+  contador_y_nivel: 'Contador (83) y nivel en % (89)',
+  contador: 'Contador del motor (83)',
+  nivel: 'Nivel en % (89)',
+  ninguna: 'No envía combustible',
 };
 const TEXTO_ESTADO_VIAJE: Record<string, string> = {
   asignado: 'Asignado',
@@ -109,8 +111,8 @@ const TEXTO_ESTADO_VIAJE: Record<string, string> = {
   cancelado: 'Cancelado',
 };
 const TEXTO_AVISO_CAN = {
-  configurado_83_sin_lecturas:
-    'Está configurado el combustible por CAN, pero el equipo no lo envió en los últimos días.',
+  dejo_de_enviar_contador:
+    'El equipo envió el contador del motor en los últimos 30 días, pero dejó de enviarlo.',
 } as const;
 
 const tipoLegible = (tipo: string) => {
@@ -428,8 +430,12 @@ function Ficha({ vehiculoId, resumen }: { vehiculoId: string; resumen: VehiculoD
                     : 'Modelado: el equipo no envía el consumo'}
                 </span>
               </Dato>
-              <Dato etiqueta="Lectura de nivel en trayectos">
-                {TEXTO_FUENTE_CAN[can.fuente_configurada ?? 'sin_sensor'] ?? can.fuente_configurada}
+              <Dato etiqueta="Fuente detectada">
+                <span data-testid="fuente-detectada">
+                  {can.fuente_detectada
+                    ? TEXTO_FUENTE_DETECTADA[can.fuente_detectada]
+                    : 'Sin análisis todavía'}
+                </span>
               </Dato>
               <Dato etiqueta="Última lectura">
                 {can.ultima_lectura_en ? <RelativeTime date={can.ultima_lectura_en} /> : '—'}

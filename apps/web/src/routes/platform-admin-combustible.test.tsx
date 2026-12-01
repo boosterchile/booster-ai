@@ -52,6 +52,7 @@ function analisis(extra: Partial<AnalisisCombustible> = {}): AnalisisCombustible
         valores_distintos: 99,
       },
     },
+    nivel_actual: { pct: 64, leido_en: '2026-11-29T17:18:00.000Z' },
     calibracion: {
       litros_por_punto: 5.28,
       origen: 'camion',

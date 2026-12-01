@@ -31,6 +31,7 @@ import {
 } from '../domain/resumen-can-segmento.js';
 import { getBusinessCounter } from '../observability/business-metrics.js';
 import { setResultAttributes, withBusinessSpan } from '../observability/business-span.js';
+import { contadorDetectadoSql } from './analisis-combustible.js';
 import { type EstimarHuecoKm, computarEscrituraDistanciaReal } from './calcular-distancia-real.js';
 import { estimarDistanciaKm } from './estimar-distancia.js';
 import {
@@ -617,7 +618,8 @@ export async function recalcularNivelPostEntrega(opts: {
 export type VehiculoMedido = VehiculoFuentePosicion &
   PerfilEnergeticoVehiculo & {
     capacidadEstanqueL: number | null;
-    fuenteCombustibleCan: string | null;
+    /** La última detección guardada tenía contador del motor (`fuente-combustible-por-datos`). */
+    contadorDetectado: boolean;
   };
 
 /**
@@ -872,7 +874,7 @@ async function recalcularNivelPostEntregaInner(opts: {
       capacityKg: vehicles.capacityKg,
       vehicleType: vehicles.vehicleType,
       capacidadEstanqueL: vehicles.capacidadEstanqueL,
-      fuenteCombustibleCan: vehicles.fuenteCombustibleCan,
+      contadorDetectado: contadorDetectadoSql,
     })
     .from(vehicles)
     .where(eq(vehicles.id, assignment.vehicleId))
@@ -1011,9 +1013,9 @@ async function recalcularNivelPostEntregaInner(opts: {
           ? Math.round(decision.litrosCan * 10) / 10
           : null;
       // El contador mide descartes, no ausencias (runbook incidentes-glec.md §4, QA #871 v1):
-      // un equipo que no envía el 83 no cuenta, salvo que el vehículo esté marcado '83',
-      // porque ahí la ausencia es una señal (el CAN dejó de llegar).
-      const esperaEl83 = vehiculo.fuenteCombustibleCan === '83';
+      // un equipo que no envía el 83 no cuenta, salvo que la última detección tuviera el
+      // contador: ahí la ausencia es una señal (el CAN dejó de llegar).
+      const esperaEl83 = vehiculo.contadorDetectado === true;
       const ausencia = decision?.motivoFallback === 'can_sin_lecturas';
       if (litrosCan === null && lee83 && (!ausencia || esperaEl83)) {
         huellaCanbusNoUsadoCounter.add(1, {

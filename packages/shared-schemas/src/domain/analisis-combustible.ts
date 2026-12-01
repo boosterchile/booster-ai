@@ -9,7 +9,7 @@ import { z } from 'zod';
  */
 
 /** Sube cuando cambia el método: un análisis de otra versión se trata como ausente. */
-export const VERSION_METODO_COMBUSTIBLE = 3;
+export const VERSION_METODO_COMBUSTIBLE = 4;
 
 /** Días de telemetría que mira el análisis. */
 export const DIAS_ANALISIS_COMBUSTIBLE = 30;
@@ -78,6 +78,13 @@ export const analisisCombustibleSchema = z.object({
   /** La fuente CAN del camión cuando se calculó (`83`, `89`, `84` o `sin_sensor`). */
   fuente_combustible_can: z.string(),
   fuente_detectada: deteccionFuenteSchema,
+  /** La última lectura del nivel (IO 89) de la ventana. Null si el camión no lo manda. */
+  nivel_actual: z
+    .object({
+      pct: z.number().min(0).max(100),
+      leido_en: z.string(),
+    })
+    .nullable(),
   calibracion: z.object({
     litros_por_punto: z.number().nullable(),
     /** `camion`: ciclos del contador del motor. `cargas`: cargas registradas contra la subida del nivel. */
@@ -153,3 +160,68 @@ export const analisisCombustiblePlataformaSchema = z.object({
 export const listaAnalisisCombustiblePlataformaSchema = z.object({
   vehiculos: z.array(analisisCombustiblePlataformaSchema),
 });
+
+/**
+ * Cargas registradas que el método necesita para calibrar los litros por
+ * punto de un camión sin contador (`LOADS_MIN` de `packages/fuel-deviation`).
+ */
+export const CARGAS_PARA_CALIBRAR = 3;
+
+/** La fuente con la que los trayectos leen el combustible, desde la detección. */
+export type FuenteProvisionada = '83' | '89' | 'sin_sensor';
+
+/**
+ * Entrega 2 de `.specs/fuente-combustible-por-datos`: los trayectos leen el
+ * contador si el equipo lo manda, si no el nivel, y sin combustible detectado
+ * (o sin análisis) no inventan litros.
+ */
+export function fuenteProvisionadaDe(d: DeteccionFuente | null): FuenteProvisionada {
+  if (!d) {
+    return 'sin_sensor';
+  }
+  if (d.contador.detectado) {
+    return '83';
+  }
+  if (d.nivel.detectado) {
+    return '89';
+  }
+  return 'sin_sensor';
+}
+
+/** El contador avanzó en la ventana (al menos el mínimo de la detección) y ya no se detecta. */
+export function dejoDeEnviarContador(d: DeteccionFuente): boolean {
+  return (
+    !d.contador.detectado &&
+    d.contador.ultima_lectura_en != null &&
+    (d.contador.avance_l ?? 0) >= AVANCE_MINIMO_CONTADOR_L
+  );
+}
+
+/** El mínimo de la detección (D5): un contador que avanza menos no está midiendo. */
+const AVANCE_MINIMO_CONTADOR_L = 10;
+
+/**
+ * Qué combustible ve el cliente de un camión (D1). Con contador, los litros
+ * del contador. Solo con nivel, los litros recién cuando los litros por punto
+ * salen de las cargas registradas; antes, el nivel en porcentaje.
+ */
+export type LecturaCliente =
+  | 'contador'
+  | 'nivel_calibrado'
+  | 'nivel_sin_calibrar'
+  | 'sin_combustible';
+
+export function lecturaParaCliente(a: {
+  fuente_detectada: DeteccionFuente;
+  origen: AnalisisCombustible['calibracion']['origen'];
+}): LecturaCliente {
+  switch (a.fuente_detectada.fuente) {
+    case 'contador_y_nivel':
+    case 'contador':
+      return 'contador';
+    case 'nivel':
+      return a.origen === 'cargas' ? 'nivel_calibrado' : 'nivel_sin_calibrar';
+    case 'ninguna':
+      return 'sin_combustible';
+  }
+}

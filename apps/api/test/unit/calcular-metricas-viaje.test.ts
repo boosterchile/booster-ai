@@ -1488,7 +1488,7 @@ describe('recalcularNivelPostEntrega — huella real del segmento (T12) + peso a
   // medición limpia, el cierre usa `exacto_canbus` y el nivel se deriva con el
   // método MEDIDO: con Teltonika y cobertura ≥ 95 % da `primario_verificable`.
   describe('consumo CAN medido (exacto_canbus, T10-05)', () => {
-    const VEH_CAN = { fuenteCombustibleCan: '83' };
+    const VEH_CAN = { contadorDetectado: true };
     // 41 pings cada 30 s, 0,005° de latitud (≈ 0,56 km) → ≈ 22 km continuos.
     const largo = (opts: { huecoEn?: number; huecoPasos?: number } = {}) => {
       const pings: Array<{ tMs: number; lat: number; lng: number }> = [];
@@ -1797,15 +1797,15 @@ describe('recalcularNivelPostEntrega — huella real del segmento (T12) + peso a
     });
 
     // `.specs/huella-lee-can-por-datos`: revierte el punto 1 de fix0. La huella
-    // lee el 83 cuando el equipo lo envía, sin mirar `fuente_combustible_can`.
-    it.each(['sin_sensor', '89', '84', null])(
-      'config %j con 83 limpio → lee el 83, exacto_canbus y primario con los mismos litros',
+    // lee el 83 cuando el equipo lo envía, sin mirar la fuente ni la detección.
+    it.each([false, true])(
+      'contador detectado %j con 83 limpio → lee el 83, exacto_canbus y primario con los mismos litros',
       async (cfg) => {
         const pings = largo();
         (resolverPosicionesSegmento as Mock).mockResolvedValueOnce(pings);
         (cargarLecturasConsumoCan as Mock).mockResolvedValueOnce(conContador(pings, 8));
         const db = makeDb({
-          selects: selects({ vehicle: { fuenteCombustibleCan: cfg } }),
+          selects: selects({ vehicle: { contadorDetectado: cfg } }),
           updates: [[]],
         });
         await run(db);
@@ -1825,7 +1825,7 @@ describe('recalcularNivelPostEntrega — huella real del segmento (T12) + peso a
       (resolverPosicionesSegmento as Mock).mockResolvedValueOnce(pings);
       (cargarLecturasConsumoCan as Mock).mockResolvedValueOnce([]);
       const db = makeDb({
-        selects: selects({ vehicle: { fuenteCombustibleCan: 'sin_sensor' } }),
+        selects: selects({ vehicle: { contadorDetectado: false } }),
         updates: [[]],
       });
       await run(db);
@@ -1838,7 +1838,7 @@ describe('recalcularNivelPostEntrega — huella real del segmento (T12) + peso a
       expect(counter('huella_canbus_no_usado_total')?.add).not.toHaveBeenCalled();
     });
 
-    it('config sin_sensor y 83 no monótono → modelado con su motivo, y el contador sube', async () => {
+    it('sin contador detectado y 83 no monótono → modelado con su motivo, y el contador sube', async () => {
       const pings = largo();
       (resolverPosicionesSegmento as Mock).mockResolvedValueOnce(pings);
       const lecturas = conContador(pings, 8).map((l, i) =>
@@ -1846,7 +1846,7 @@ describe('recalcularNivelPostEntrega — huella real del segmento (T12) + peso a
       );
       (cargarLecturasConsumoCan as Mock).mockResolvedValueOnce(lecturas);
       const db = makeDb({
-        selects: selects({ vehicle: { fuenteCombustibleCan: 'sin_sensor' } }),
+        selects: selects({ vehicle: { contadorDetectado: false } }),
         updates: [[]],
       });
       await run(db);
@@ -1859,9 +1859,9 @@ describe('recalcularNivelPostEntrega — huella real del segmento (T12) + peso a
       });
     });
 
-    it('config sin_sensor y ventana sobre el tope → ventana_excede_tope, sin leer el 83', async () => {
+    it('sin contador detectado y ventana sobre el tope → ventana_excede_tope, sin leer el 83', async () => {
       (resolverPosicionesSegmento as Mock).mockResolvedValueOnce(largo());
-      const db = conVentana(DIAS7 + 1, { fuenteCombustibleCan: 'sin_sensor' });
+      const db = conVentana(DIAS7 + 1, { contadorDetectado: false });
       await run(db);
       expect(cargarLecturasConsumoCan).not.toHaveBeenCalled();
       expect(setDe(db).motivoFallback).toBe('ventana_excede_tope');

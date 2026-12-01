@@ -103,7 +103,7 @@ const VEHICULO = {
   capacityKg: 5000,
   vehicleType: 'camion_mediano',
   capacidadEstanqueL: null,
-  fuenteCombustibleCan: null,
+  contadorDetectado: false,
 };
 const viaje = (id: string, pesoKg: number | null) => ({
   id,

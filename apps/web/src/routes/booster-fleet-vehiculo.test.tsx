@@ -447,6 +447,36 @@ describe('sección de Booster Fleet en la ficha del camión', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('solo con nivel y sin calibrar muestra el nivel en % y pide cargas, sin litros (D1)', async () => {
+    const datos = panel();
+    const fila = datos.combustible.vehiculos[0];
+    if (fila) {
+      fila.senal = 'sin_calibrar';
+      fila.litros = null;
+      fila.km = null;
+      fila.litros_por_100_km = null;
+      fila.nivel_sin_calibrar = {
+        nivel_pct: 62,
+        leido_en: '2026-11-17T14:40:00.000Z',
+        cargas_registradas: 1,
+        cargas_necesarias: 3,
+      };
+    }
+    entrar(datos);
+    const bloque = within(await screen.findByRole('region', { name: 'Nivel del estanque' }));
+    expect(bloque.getByText('62,0 %')).toBeInTheDocument();
+    expect(bloque.getByText('1 de 3')).toBeInTheDocument();
+    expect(bloque.getByText(/hacen falta 3 cargas registradas; faltan 2/)).toBeInTheDocument();
+    expect(bloque.getByRole('link', { name: 'Registrar cargas' })).toHaveAttribute(
+      'href',
+      `/app/vehiculos/${VEHICULO}`,
+    );
+    expect(bloque.queryByText(/L\/100 km/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('region', { name: 'Combustible de la semana' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('la semana ubica cada trayecto en su día y marca el de la desviación', async () => {
     entrar();
     expect(await screen.findByRole('heading', { name: 'La semana de AAAA11' })).toBeInTheDocument();

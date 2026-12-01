@@ -1,5 +1,7 @@
 import type { Logger } from '@booster-ai/logger';
+import type { DeteccionFuente } from '@booster-ai/shared-schemas';
 import { describe, expect, it, vi } from 'vitest';
+import { armarAnalisisCombustible } from './analisis-combustible.js';
 import {
   FILAS_POR_TANDA,
   MAX_PUNTOS_POR_VEHICULO,
@@ -8,6 +10,38 @@ import {
   listarTrayectosTeltonika,
   repartirPresupuesto,
 } from './listar-trayectos-teltonika.js';
+
+/** El análisis guardado de un camión con lo que manda su equipo (`fuente-combustible-por-datos`). */
+function analisisCon(fuente: DeteccionFuente['fuente']) {
+  const contador = fuente === 'contador_y_nivel' || fuente === 'contador';
+  const nivel = fuente === 'contador_y_nivel' || fuente === 'nivel';
+  const ahora = new Date('2026-09-08T00:00:00.000Z');
+  return armarAnalisisCombustible({
+    puntos: [],
+    capacidadDeclaradaL: null,
+    fuenteCombustibleCan: 'sin_sensor',
+    deteccion: {
+      fuente,
+      puntos: 1000,
+      contador: {
+        detectado: contador,
+        porcentaje_puntos: contador ? 100 : 0,
+        ultima_lectura_en: contador ? ahora.toISOString() : null,
+        avance_l: contador ? 500 : null,
+      },
+      nivel: {
+        detectado: nivel,
+        porcentaje_puntos: nivel ? 100 : 0,
+        ultima_lectura_en: nivel ? ahora.toISOString() : null,
+        valores_distintos: nivel ? 80 : 0,
+      },
+    },
+    cargas: [],
+    desde: new Date('2026-08-09T00:00:00.000Z'),
+    hasta: ahora,
+    ahora,
+  });
+}
 
 const EMPRESA = '22222222-2222-4222-8222-222222222222';
 const VEHICULO = '11111111-1111-4111-8111-111111111111';
@@ -27,6 +61,7 @@ function cadena(rows: unknown[]) {
   const chain: Record<string, unknown> = {};
   const self = () => chain;
   chain.from = vi.fn(self);
+  chain.leftJoin = vi.fn(self);
   chain.where = vi.fn(self);
   chain.orderBy = vi.fn(self);
   chain.limit = vi.fn(async () => rows);
@@ -502,7 +537,7 @@ describe('listarTrayectosTeltonika', () => {
     expect(lista.trayectos[0]?.id).not.toBe(lista.trayectos[1]?.id);
   });
 
-  it('fuente sin_sensor no inventa litros aunque el IO traiga 84', async () => {
+  it('sin combustible detectado no inventa litros aunque el IO traiga 84', async () => {
     const t0 = Date.parse('2026-09-02T12:00:00.000Z');
     const db = makeDb(
       [
@@ -510,7 +545,7 @@ describe('listarTrayectosTeltonika', () => {
           id: VEHICULO,
           plate: 'JWTH77',
           empresaId: EMPRESA,
-          fuenteCombustibleCan: 'sin_sensor',
+          analisis: analisisCon('ninguna'),
           capacidadEstanqueL: null,
         },
       ],
@@ -555,16 +590,16 @@ describe('listarTrayectosTeltonika', () => {
     expect(lista.ctaSensor).toBe(true);
   });
 
-  it('fuente 84 y capacidad 200 L convierten el porcentaje del AVL 84', async () => {
+  it('con contador detectado lee el 83, aunque el camión esté configurado en otra fuente', async () => {
     const t0 = Date.parse('2026-09-02T12:00:00.000Z');
     const db = makeDb(
       [
         {
           id: VEHICULO,
-          plate: 'JLKT54',
+          plate: 'KFKW23',
           empresaId: EMPRESA,
-          fuenteCombustibleCan: '84',
-          capacidadEstanqueL: 200,
+          analisis: analisisCon('contador_y_nivel'),
+          capacidadEstanqueL: 560,
         },
       ],
       [
@@ -574,7 +609,7 @@ describe('listarTrayectosTeltonika', () => {
           latitude: '-33.55',
           longitude: '-70.66',
           speedKmh: 40,
-          ioData: { '239': 1, '240': 1, '84': 800 },
+          ioData: { '239': 1, '240': 1, '83': 144100, '89': 50 },
         },
         {
           vehicleId: VEHICULO,
@@ -582,7 +617,7 @@ describe('listarTrayectosTeltonika', () => {
           latitude: '-33.45',
           longitude: '-70.66',
           speedKmh: 40,
-          ioData: { '239': 1, '240': 1, '84': 1000 },
+          ioData: { '239': 1, '240': 1, '83': 144000, '89': 51 },
         },
       ],
     );
@@ -596,15 +631,57 @@ describe('listarTrayectosTeltonika', () => {
       pageSize: 20,
     });
     expect(lista.trayectos[0]).toMatchObject({
-      patente: 'JLKT54',
-      litrosIniciales: 100,
-      litrosFinales: 80,
-      litrosConsumidos: null,
-      fuenteCombustible: 'nivel_litros',
+      patente: 'KFKW23',
+      fuenteCombustible: 'consumo_can',
     });
+    expect(lista.vehiculos[0]?.combustible).toBe('consumo_can');
   });
 
-  it('fuente 89 y capacidad 200 L prefieren 89 × capacidad, no el 84', async () => {
+  it('sin análisis guardado no hay fuente: no inventa litros', async () => {
+    const t0 = Date.parse('2026-09-02T12:00:00.000Z');
+    const db = makeDb(
+      [
+        {
+          id: VEHICULO,
+          plate: 'NUEV01',
+          empresaId: EMPRESA,
+          analisis: null,
+          capacidadEstanqueL: 560,
+        },
+      ],
+      [
+        {
+          vehicleId: VEHICULO,
+          timestampDevice: new Date(t0 + 60_000),
+          latitude: '-33.55',
+          longitude: '-70.66',
+          speedKmh: 40,
+          ioData: { '239': 1, '240': 1, '83': 144100 },
+        },
+        {
+          vehicleId: VEHICULO,
+          timestampDevice: new Date(t0),
+          latitude: '-33.45',
+          longitude: '-70.66',
+          speedKmh: 40,
+          ioData: { '239': 1, '240': 1, '83': 144000 },
+        },
+      ],
+    );
+    const lista = await listarTrayectosTeltonika({
+      db: db.db,
+      logger,
+      empresaId: EMPRESA,
+      desde,
+      hasta,
+      page: 1,
+      pageSize: 20,
+      combustible: 'sin_dato',
+    });
+    expect(lista.trayectos[0]).toMatchObject({ litrosConsumidos: null, fuenteCombustible: null });
+  });
+
+  it('solo nivel detectado y capacidad 200 L: 89 × capacidad, no el 84', async () => {
     const t0 = Date.parse('2026-09-02T12:00:00.000Z');
     const db = makeDb(
       [
@@ -612,7 +689,7 @@ describe('listarTrayectosTeltonika', () => {
           id: VEHICULO,
           plate: 'JLKT54',
           empresaId: EMPRESA,
-          fuenteCombustibleCan: '89',
+          analisis: analisisCon('nivel'),
           capacidadEstanqueL: 200,
         },
       ],
@@ -717,6 +794,7 @@ describe('leerTrayectosDeLaFlota por vehículo', () => {
         const chain: Record<string, unknown> = {};
         const self = () => chain;
         chain.from = vi.fn(self);
+        chain.leftJoin = vi.fn(self);
         chain.where = vi.fn(self);
         chain.groupBy = vi.fn(self);
         chain.orderBy = vi.fn(self);
@@ -738,14 +816,14 @@ describe('leerTrayectosDeLaFlota por vehículo', () => {
       plate: 'ABCD12',
       empresaId: EMPRESA,
       capacidadEstanqueL: null,
-      fuenteCombustibleCan: null,
+      analisis: null,
     },
     {
       id: OTRO,
       plate: 'WXYZ98',
       empresaId: EMPRESA,
       capacidadEstanqueL: null,
-      fuenteCombustibleCan: null,
+      analisis: null,
     },
   ];
   const umbrales = [{ umbralRoboGolpeL: null, umbralRoboHormigaL: null }];

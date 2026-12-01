@@ -19,6 +19,7 @@ import {
   consumosNivelDe,
   desviacionesConfirmadasDe,
   leerAnalisisDeEmpresa,
+  nivelesSinCalibrarDe,
 } from './analisis-combustible.js';
 import { leerEntradaDocumental, leerZonaEmpresa } from './documental-flota.js';
 import { PRESUPUESTO_PUNTOS_PANEL, leerTrayectosDeLaFlota } from './listar-trayectos-teltonika.js';
@@ -155,6 +156,7 @@ export async function armarPanelBoosterFleet(opts: {
     })),
     desviacionesConfirmadas: desviacionesConfirmadasDe(analisis),
     consumosNivel: consumosNivelDe(analisis),
+    nivelesSinCalibrar: nivelesSinCalibrarDe(analisis),
     balancesMes: balanceMes.balances,
     vehiculosSinCargasMes: balanceMes.sinCargas,
     mantenciones,

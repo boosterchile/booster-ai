@@ -1,7 +1,8 @@
 import type { Logger } from '@booster-ai/logger';
+import { fuenteProvisionadaDe } from '@booster-ai/shared-schemas';
 import { and, desc, eq, gte, inArray, isNotNull, lt, lte, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { empresas, telemetryPoints, vehicles } from '../db/schema.js';
+import { analisisCombustible, empresas, telemetryPoints, vehicles } from '../db/schema.js';
 import { type ResumenHubVehiculo, resumirHubVehiculo } from '../domain/resumir-hub-vehiculo.js';
 import {
   AVL_LEIDOS_POR_SEGMENTADOR,
@@ -14,6 +15,7 @@ import {
   resumirCombustibleVehiculos,
   segmentarTrayectosTeltonika,
 } from '../domain/segmentar-trayectos-teltonika.js';
+import { leerResultado } from './analisis-combustible.js';
 
 /** Tope de pings del listado de la flota. Si se supera, se quedan los más recientes. */
 export const MAX_PUNTOS_TRAYECTO = 20_000;
@@ -192,9 +194,12 @@ export async function leerTrayectosDeLaFlota(opts: {
       plate: vehicles.plate,
       empresaId: vehicles.empresaId,
       capacidadEstanqueL: vehicles.capacidadEstanqueL,
-      fuenteCombustibleCan: vehicles.fuenteCombustibleCan,
+      // La fuente sale de lo que manda el equipo, detectado en el análisis
+      // guardado (`.specs/fuente-combustible-por-datos`, entrega 2).
+      analisis: analisisCombustible.resultado,
     })
     .from(vehicles)
+    .leftJoin(analisisCombustible, eq(analisisCombustible.vehiculoId, vehicles.id))
     .where(and(eq(vehicles.empresaId, opts.empresaId), isNotNull(vehicles.teltonikaImei)));
 
   const vehiculos = opts.vehiculoId ? flota.filter((v) => v.id === opts.vehiculoId) : flota;
@@ -268,7 +273,7 @@ export async function leerTrayectosDeLaFlota(opts: {
         empresaId: vehiculo.empresaId,
         patente: vehiculo.plate,
         capacidadEstanqueL: aNumero(vehiculo.capacidadEstanqueL ?? null),
-        fuenteCombustibleCan: fuenteDesdeFila(vehiculo.fuenteCombustibleCan),
+        fuenteCombustibleCan: fuenteDesdeAnalisis(vehiculo.analisis),
         // Hora del AVL, no `timestamp_recibido_en`: un buffer sin señal celular
         // llega tarde y la ventana de robo (5 min) tiene que usar este reloj.
         tMs,
@@ -519,20 +524,15 @@ export function ioNumerico(ioData: unknown): Record<string, number> | null {
   return io;
 }
 
-const FUENTES_CAN = new Set<FuenteCombustibleCan>(['84', '83', '89', 'sin_sensor']);
-
 /**
- * `undefined` (el mock de un test que no selecciona la columna) conserva el
- * camino legado. `null` y cualquier valor fuera del conjunto = sin_sensor.
+ * `undefined` (el mock de un test que no selecciona el análisis) conserva el
+ * camino legado. Sin análisis, o con uno de otra versión, no hay fuente.
  */
-function fuenteDesdeFila(valor: string | null | undefined): FuenteCombustibleCan | undefined {
-  if (valor === undefined) {
+function fuenteDesdeAnalisis(resultado: unknown): FuenteCombustibleCan | undefined {
+  if (resultado === undefined) {
     return undefined;
   }
-  if (valor != null && FUENTES_CAN.has(valor as FuenteCombustibleCan)) {
-    return valor as FuenteCombustibleCan;
-  }
-  return 'sin_sensor';
+  return fuenteProvisionadaDe(leerResultado(resultado)?.fuente_detectada ?? null);
 }
 
 function aNumero(valor: string | number | null): number | null {

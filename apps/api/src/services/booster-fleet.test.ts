@@ -28,6 +28,7 @@ function analisisConConfirmada(): AnalisisCombustible {
         valores_distintos: 90,
       },
     },
+    nivel_actual: { pct: 64, leido_en: '2026-11-29T11:59:00.000Z' },
     calibracion: {
       litros_por_punto: 5.6,
       origen: 'camion',
