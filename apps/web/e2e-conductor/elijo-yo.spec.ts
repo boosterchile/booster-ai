@@ -1,23 +1,25 @@
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type Browser, type Page, expect, test } from '@playwright/test';
+import { type Browser, type Page, type Request, expect, test } from '@playwright/test';
 import { revisarPantalla } from './a11y.js';
+import { datetimeLocal } from './flujos.js';
 import { loginRutClave } from './helpers.js';
 
 /**
  * «Elijo yo» de punta a punta (`.specs/asignacion-el-generador-elige`,
  * criterio 12; ADR-095 §2). Un generador y dos transportistas:
  *
- *   1. los dos transportistas postulan a la misma carga, y ninguno queda
- *      asignado por postular;
- *   2. el generador ve a los dos postulantes en el orden del matching y elige
+ *   1. el generador publica una carga con la forma «Elijo yo» y el matching
+ *      invita a los dos transportistas;
+ *   2. los dos postulan a la misma carga, y ninguno queda asignado por postular;
+ *   3. el generador ve a los dos postulantes en el orden del matching y elige
  *      al segundo;
- *   3. el elegido tiene el viaje; el otro ve que no fue elegido;
- *   4. el viaje sigue como cualquier otro hasta la entrega.
+ *   4. el elegido tiene el viaje; el otro ve que no fue elegido;
+ *   5. el viaje sigue como cualquier otro hasta la entrega.
  *
- * Siembra: `apps/api/scripts/seed-elijo-yo-e2e.ts` (la carga nace ya
- * publicada con forma `elijo_yo`: la forma está apagada por defecto en el api).
+ * Siembra: `apps/api/scripts/seed-elijo-yo-e2e.ts` (las tres empresas, sin
+ * carga). El api del E2E corre con `ASIGNACION_FORMAS_ACTIVAS=elijo_yo`.
  */
 const GENERADORA = { rut: '56565656-2', clave: '482913', tipo: 'carga' } as const;
 const UNO = {
@@ -31,23 +33,16 @@ const DOS = {
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
-/** Corre la siembra y devuelve el código de la carga recién creada. */
-function sembrar(): string {
-  const salida = execFileSync('pnpm', ['--filter', '@booster-ai/api', 'seed:elijo-yo-e2e'], {
+function sembrar(): void {
+  execFileSync('pnpm', ['--filter', '@booster-ai/api', 'seed:elijo-yo-e2e'], {
     cwd: repoRoot,
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'inherit'],
+    stdio: 'inherit',
     env: {
       ...process.env,
       FIREBASE_AUTH_EMULATOR_HOST: process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '127.0.0.1:9099',
       FIREBASE_PROJECT_ID: process.env.FIREBASE_PROJECT_ID ?? 'booster-ai-dev',
     },
   });
-  const linea = salida.split('\n').find((l) => l.startsWith('SEED_ELIJO_YO '));
-  if (!linea) {
-    throw new Error(`la siembra no imprimió el código de la carga:\n${salida}`);
-  }
-  return (JSON.parse(linea.slice('SEED_ELIJO_YO '.length)) as { codigo: string }).codigo;
 }
 
 async function sesion(browser: Browser, cred: Parameters<typeof loginRutClave>[1]): Promise<Page> {
@@ -56,6 +51,60 @@ async function sesion(browser: Browser, cred: Parameters<typeof loginRutClave>[1
   await loginRutClave(page, cred);
   await page.waitForURL(/\/app(\/|$)/, { timeout: 20_000 });
   return page;
+}
+
+const esPublicacion = (req: Request) =>
+  req.method() === 'POST' && new URL(req.url()).pathname === '/trip-requests-v2';
+
+/** El generador publica la carga con «Elijo yo». Devuelve su código y lo que salió al API. */
+async function publicarConElijoYo(
+  page: Page,
+): Promise<{ codigo: string; asignacion: Record<string, unknown> | undefined }> {
+  await page.goto('/app/cargas/nueva');
+  await expect(page.getByRole('heading', { name: 'Nueva carga' })).toBeVisible();
+  // Con cargas de una corrida anterior aparecen los lugares guardados: esta
+  // prueba escribe las direcciones.
+  await page.waitForLoadState('networkidle');
+  for (const extremo of ['Retiro', 'Entrega']) {
+    const otra = page
+      .getByRole('group', { name: extremo })
+      .getByRole('radio', { name: /Otra dirección/ });
+    if ((await otra.count()) > 0) {
+      await otra.check();
+    }
+  }
+  const regiones = page.getByRole('combobox', { name: 'Región' });
+  const comunas = page.getByRole('combobox', { name: 'Comuna' });
+  await page.getByLabel('Dirección de recogida').fill('Miraflores 475, Coquimbo');
+  await regiones.nth(0).selectOption('IV');
+  await comunas.nth(0).selectOption('04102');
+  await page.getByLabel('Dirección de entrega').fill('Av. Balmaceda 1111, La Serena');
+  await regiones.nth(1).selectOption('IV');
+  await comunas.nth(1).selectOption('04101');
+  await page.getByLabel('Peso (kg)').fill('10000');
+  // El retiro es en tres días: hay tiempo para elegir, y el api ofrece la forma.
+  await page.getByLabel('Desde').fill(datetimeLocal(new Date(Date.now() + 72 * 3_600_000)));
+  await page.getByLabel('Hasta').fill(datetimeLocal(new Date(Date.now() + 76 * 3_600_000)));
+  await page.getByLabel('Precio sugerido (CLP)').fill('180000');
+
+  const formas = page.getByRole('group', { name: 'Cómo se asigna' });
+  await expect(formas.getByRole('radio', { name: /Automática/ })).toBeChecked();
+  await formas.getByRole('radio', { name: /Elijo yo/ }).check();
+  await expect(page.getByLabel('Plazo para elegir')).toBeVisible();
+  await expect(page.getByLabel('A cuántos transportistas invitar')).toBeVisible();
+  await revisarPantalla(page, '/app/cargas/nueva (cómo se asigna)');
+
+  const [peticion] = await Promise.all([
+    page.waitForRequest(esPublicacion),
+    page.getByRole('button', { name: 'Publicar carga' }).click(),
+  ]);
+  const respuesta = await peticion.response();
+  expect(respuesta?.status(), 'la publicación responde 201').toBe(201);
+  await page.waitForURL(/\/app\/cargas\/[0-9a-f-]{36}$/, { timeout: 20_000 });
+  await expect(page.getByText('Ofertas enviadas').first()).toBeVisible();
+  const codigo = (await page.getByRole('heading', { level: 1 }).innerText()).trim();
+  const cuerpo = peticion.postDataJSON() as { asignacion?: Record<string, unknown> };
+  return { codigo, asignacion: cuerpo.asignacion };
 }
 
 /** El transportista postula a la carga desde Ofertas y la ve entre sus postulaciones. */
@@ -73,28 +122,30 @@ async function postular(page: Page, codigo: string): Promise<void> {
 
 test.describe.configure({ mode: 'serial' });
 
-test.describe('«Elijo yo»: dos transportistas postulan y el generador elige', () => {
-  let codigo = '';
-
+test.describe('«Elijo yo»: el generador publica, dos transportistas postulan y él elige', () => {
   test.beforeAll(() => {
-    codigo = sembrar();
+    sembrar();
   });
 
-  test('postulan los dos, el generador elige a uno y el viaje sigue hasta la entrega', async ({
+  test('publica con «Elijo yo», postulan los dos, elige a uno y el viaje sigue hasta la entrega', async ({
     browser,
   }) => {
     test.setTimeout(180_000);
-    const informe: Record<string, unknown> = { carga: codigo };
+    // 1. El generador publica con «Elijo yo»; el matching invita a los dos.
+    const generador = await sesion(browser, GENERADORA);
+    const { codigo, asignacion } = await publicarConElijoYo(generador);
+    expect(codigo).not.toBe('');
+    expect(asignacion, 'la forma viaja en la publicación').toMatchObject({ forma: 'elijo_yo' });
+    const informe: Record<string, unknown> = { carga: codigo, 'publicada con': asignacion };
 
-    // 1. Los dos transportistas postulan.
+    // 2. Los dos transportistas postulan.
     const uno = await sesion(browser, UNO.cred);
     await postular(uno, codigo);
     await revisarPantalla(uno, '/app/ofertas (con una postulación)');
     const dos = await sesion(browser, DOS.cred);
     await postular(dos, codigo);
 
-    // 2. El generador ve a los dos, en el orden del matching, y nadie está asignado.
-    const generador = await sesion(browser, GENERADORA);
+    // 3. El generador ve a los dos, en el orden del matching, y nadie está asignado.
     await generador.goto('/app/cargas');
     await generador
       .getByRole('row', { name: new RegExp(codigo) })
@@ -114,7 +165,7 @@ test.describe('«Elijo yo»: dos transportistas postulan y el generador elige', 
     await expect(panel).not.toContainText('$');
     await revisarPantalla(generador, '/app/cargas/:id (elegir transportista)');
 
-    // 3. Elige al segundo: decide el generador, no el orden.
+    // 4. Elige al segundo: decide el generador, no el orden.
     await panel.getByRole('button', { name: `Elegir a ${DOS.empresa}` }).click();
     await expect(panel).toContainText(`el viaje queda asignado a ${DOS.empresa}`);
     await panel.getByRole('button', { name: 'Sí, elegir' }).click();
@@ -123,7 +174,7 @@ test.describe('«Elijo yo»: dos transportistas postulan y el generador elige', 
     await expect(generador.getByText(DOS.empresa).first()).toBeVisible();
     informe.elegido = DOS.empresa;
 
-    // 4. El que no fue elegido lo ve; el elegido ya no tiene una postulación pendiente.
+    // 5. El que no fue elegido lo ve; el elegido ya no tiene una postulación pendiente.
     await uno.goto('/app/ofertas');
     const noElegida = uno.getByTestId('postulacion-no-elegida').filter({ hasText: codigo });
     await expect(noElegida).toContainText('El generador eligió a otro transportista');
@@ -140,7 +191,7 @@ test.describe('«Elijo yo»: dos transportistas postulan y el generador elige', 
     await expect(dos.getByText(codigo).first()).toBeVisible({ timeout: 20_000 });
     informe['el elegido tiene el viaje en'] = 'Viajes · Próximos';
 
-    // 5. El viaje sigue como cualquier otro: el generador confirma la recepción.
+    // 6. El viaje sigue como cualquier otro: el generador confirma la recepción.
     await generador.reload();
     await generador.getByRole('button', { name: 'Confirmar recepción' }).click();
     await expect(generador.getByText('Entregado').first()).toBeVisible({ timeout: 20_000 });

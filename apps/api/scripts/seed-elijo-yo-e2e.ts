@@ -1,39 +1,47 @@
 /**
  * Siembra de la prueba «Elijo yo» (`.specs/asignacion-el-generador-elige`,
- * criterio 12). Una generadora, dos transportistas y una carga con forma
- * `elijo_yo` ya ofrecida a las dos:
+ * criterio 12). Una generadora y dos transportistas que el matching invita a
+ * una carga que se retira en la región de Coquimbo:
  *
  *   Generadora Elijo Yo E2E SpA     59595959-4   dueña    56565656-2
- *   Transportes Elijo Uno E2E SpA   58585858-7   dueño    55555555-5
- *   Transportes Elijo Dos E2E SpA   57575757-K   dueña    54545454-8
+ *   Transportes Elijo Uno E2E SpA   58585858-7   dueño    55555555-5   camión de 12 t
+ *   Transportes Elijo Dos E2E SpA   57575757-K   dueña    54545454-8   camión de 20 t
  *   Clave de las tres personas: 482913
  *
- * La carga se siembra ya publicada porque la forma «Elijo yo» está apagada por
- * defecto en el api (`ASIGNACION_FORMAS_ACTIVAS`): publicar con esa forma se
- * prueba en las pruebas del api y del formulario.
+ * La carga no se siembra: la publica el generador desde el formulario, con la
+ * forma «Elijo yo». Cada transportista tiene una zona de recogida en la región
+ * IV y un camión activo; el de «Uno» se ajusta mejor a una carga de 10 t, así
+ * que el matching lo ordena primero.
  *
  * Idempotente: las cargas de la generadora de una corrida anterior quedan
- * canceladas y sus ofertas vencidas. Cada corrida crea una carga nueva e
- * imprime su código en la última línea: `SEED_ELIJO_YO {"codigo":"…"}`.
+ * canceladas y las ofertas de los dos transportistas, vencidas.
  *
  * Requiere DATABASE_URL, Redis y el emulador de Auth.
  * Uso: pnpm --filter @booster-ai/api seed:elijo-yo-e2e
  */
 process.env.FIREBASE_AUTH_EMULATOR_HOST ??= '127.0.0.1:9099';
 
-import { randomUUID } from 'node:crypto';
 import { createLogger } from '@booster-ai/logger';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Redis } from 'ioredis';
 import pg from 'pg';
 import * as schema from '../src/db/schema.js';
-import { empresas, memberships, offers, plans, trips, users } from '../src/db/schema.js';
+import {
+  empresas,
+  memberships,
+  offers,
+  plans,
+  trips,
+  users,
+  vehicles,
+  zones,
+} from '../src/db/schema.js';
 import { hashClaveNumerica } from '../src/services/clave-numerica.js';
 import { requireSafeDatabaseUrl } from './seed-conductor-e2e-cleanup.js';
 
 const CLAVE = '482913';
-const HORA = 3_600_000;
+const REGION = 'IV';
 
 const GENERADORA = {
   rut: '59595959-4',
@@ -45,13 +53,13 @@ const TRANSPORTISTAS = [
     rut: '58585858-7',
     nombre: 'Transportes Elijo Uno E2E SpA',
     persona: { rut: '55555555-5', nombre: 'Dueño Elijo Uno E2E', telefono: '+56955555552' },
-    puntaje: 900,
+    camion: { patente: 'E2EEY1', capacidadKg: 12_000 },
   },
   {
     rut: '57575757-K',
     nombre: 'Transportes Elijo Dos E2E SpA',
     persona: { rut: '54545454-8', nombre: 'Dueña Elijo Dos E2E', telefono: '+56955555553' },
-    puntaje: 700,
+    camion: { patente: 'E2EEY2', capacidadKg: 20_000 },
   },
 ] as const;
 
@@ -182,6 +190,52 @@ async function empresaConDueno(
   return { empresaId, userId };
 }
 
+/** Lo que el matching exige para invitar: zona de recogida y un camión activo con capacidad. */
+async function zonaYCamion(
+  db: Db,
+  empresaId: string,
+  camion: { patente: string; capacidadKg: number },
+): Promise<void> {
+  const zona = (
+    await db
+      .select({ id: zones.id })
+      .from(zones)
+      .where(and(eq(zones.empresaId, empresaId), eq(zones.regionCode, REGION)))
+      .limit(1)
+  )[0];
+  if (zona) {
+    await db.update(zones).set({ zoneType: 'ambos', isActive: true }).where(eq(zones.id, zona.id));
+  } else {
+    await db
+      .insert(zones)
+      .values({ empresaId, regionCode: REGION, zoneType: 'ambos', isActive: true });
+  }
+  const vehiculo = (
+    await db
+      .select({ id: vehicles.id })
+      .from(vehicles)
+      .where(eq(vehicles.plate, camion.patente))
+      .limit(1)
+  )[0];
+  if (vehiculo) {
+    await db
+      .update(vehicles)
+      .set({ empresaId, vehicleStatus: 'activo', capacityKg: camion.capacidadKg })
+      .where(eq(vehicles.id, vehiculo.id));
+  } else {
+    await db.insert(vehicles).values({
+      empresaId,
+      plate: camion.patente,
+      vehicleType: 'camion_pesado',
+      capacityKg: camion.capacidadKg,
+      fuelType: 'diesel',
+      unitCategory: 'motriz',
+      unitType: 'camion_rigido',
+      vehicleStatus: 'activo',
+    });
+  }
+}
+
 async function main(): Promise<void> {
   const databaseUrl = requireSafeDatabaseUrl(
     process.env.DATABASE_URL ?? process.env.TEST_DATABASE_URL,
@@ -198,12 +252,11 @@ async function main(): Promise<void> {
     }
 
     const generadora = await empresaConDueno(db, plan.id, GENERADORA, true);
-    const transportistas: Array<{ empresaId: string; userId: string; puntaje: number }> = [];
+    const transportistas: string[] = [];
     for (const t of TRANSPORTISTAS) {
-      transportistas.push({
-        ...(await empresaConDueno(db, plan.id, t, false)),
-        puntaje: t.puntaje,
-      });
+      const { empresaId } = await empresaConDueno(db, plan.id, t, false);
+      await zonaYCamion(db, empresaId, t.camion);
+      transportistas.push(empresaId);
     }
 
     // Lo de una corrida anterior queda fuera de juego: cargas canceladas y
@@ -215,56 +268,10 @@ async function main(): Promise<void> {
     await db
       .update(offers)
       .set({ status: 'expirada', postulacionViva: false })
-      .where(
-        inArray(
-          offers.empresaId,
-          transportistas.map((t) => t.empresaId),
-        ),
-      );
-
-    const ahora = Date.now();
-    const plazo = new Date(ahora + 24 * HORA);
-    const codigo = `BOO-${randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase()}`;
-    const [carga] = await db
-      .insert(trips)
-      .values({
-        trackingCode: codigo,
-        generadorCargaEmpresaId: generadora.empresaId,
-        createdByUserId: generadora.userId,
-        originAddressRaw: 'Miraflores 475, Coquimbo',
-        originRegionCode: 'IV',
-        originComunaCode: '04102',
-        destinationAddressRaw: 'Av. Balmaceda 1111, La Serena',
-        destinationRegionCode: 'IV',
-        destinationComunaCode: '04101',
-        cargoType: 'carga_seca',
-        cargoWeightKg: 10000,
-        pickupDateRaw: 'elijo-yo-e2e',
-        pickupWindowStart: new Date(ahora + 72 * HORA),
-        pickupWindowEnd: new Date(ahora + 76 * HORA),
-        proposedPriceClp: 180000,
-        formaAsignacion: 'elijo_yo',
-        plazoEleccionHasta: plazo,
-        invitadosMax: 5,
-        status: 'ofertas_enviadas',
-      })
-      .returning({ id: trips.id });
-    if (!carga) {
-      throw new Error('no se insertó la carga de la prueba');
-    }
-    await db.insert(offers).values(
-      transportistas.map((t) => ({
-        tripId: carga.id,
-        empresaId: t.empresaId,
-        score: t.puntaje,
-        proposedPriceClp: 180000,
-        expiresAt: plazo,
-      })),
-    );
+      .where(inArray(offers.empresaId, transportistas));
 
     await limpiarRateLimitsLogin();
-    logger.info({ carga: codigo, transportistas: transportistas.length }, 'seed elijo-yo listo');
-    process.stdout.write(`\nSEED_ELIJO_YO ${JSON.stringify({ codigo })}\n`);
+    logger.info({ transportistas: transportistas.length }, 'seed elijo-yo listo');
   } finally {
     await pool.end();
   }
