@@ -109,6 +109,7 @@ import {
   resolverEvidenciaEntrega,
 } from '../services/resolver-evidencia-entrega.js';
 import { resumenCertificados } from '../services/resumen-certificados.js';
+import { resumenRetornosDelMes } from '../services/resumen-retornos.js';
 import { rutaCompartidaDelViaje } from '../services/ruta-compartida.js';
 import { safeIsoString } from '../services/safe-iso-string.js';
 import {
@@ -121,6 +122,9 @@ import { serializeTripMetrics } from './trip-requests-v2.js';
 
 const trazaCargaConsultasCounter = getBusinessCounter('carga_traza_consultas_total');
 const huellaMesConsultasCounter = getBusinessCounter('huella_mes_transportista_consultas_total');
+const retornosMesConsultasCounter = getBusinessCounter(
+  'retornos_mes_transportista_consultas_total',
+);
 const certificadoEnviadoClienteCounter = getBusinessCounter('certificado_enviado_cliente_total');
 /** Vigencia del enlace firmado al PDF que recibe el cliente: 7 días, el máximo de GCS V4. */
 const ENLACE_CLIENTE_SEGUNDOS = 7 * 24 * 3600;
@@ -569,6 +573,51 @@ export function createAssignmentsRoutes(opts: {
     );
     huellaMesConsultasCounter.add(1);
     return c.json({ resumen });
+  });
+
+  // ---------------------------------------------------------------------
+  // GET /assignments/retornos-mes — retornos vacíos y kilómetros vacíos
+  // evitados de la empresa transportista en el mes en curso, hora de Santiago
+  // (`.specs/retornos-vacios`). Solo lee; es una estimación por geometría
+  // entre los viajes registrados, y la web la muestra con el sello «Estimado».
+  // ---------------------------------------------------------------------
+  app.get('/retornos-mes', async (c) => {
+    const auth = requireCarrierAuth(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const empresaId = auth.activeMembership.empresa.id;
+    const resumen = await withBusinessSpan(
+      { name: 'retornos.mes_transportista', attributes: { 'booster.empresa_id': empresaId } },
+      async (span) => {
+        const r = await resumenRetornosDelMes({
+          db: opts.db,
+          transportistaEmpresaId: empresaId,
+          ahora: new Date(),
+        });
+        setResultAttributes(span, {
+          'booster.retornos.viajes_entregados': r.viajesEntregados,
+          'booster.retornos.vacios': r.retornos.vacios,
+          'booster.retornos.con_carga': r.retornos.conCarga,
+        });
+        return r;
+      },
+    );
+    retornosMesConsultasCounter.add(1);
+    return c.json({
+      mes: resumen.mes,
+      viajes_entregados: resumen.viajesEntregados,
+      sin_ubicacion: resumen.sinUbicacion,
+      retornos: {
+        con_carga: resumen.retornos.conCarga,
+        vacios: resumen.retornos.vacios,
+        por_resolver: resumen.retornos.porResolver,
+      },
+      km_vacios: resumen.kmVacios,
+      km_evitados: resumen.kmEvitados,
+      km_evitados_spot: resumen.kmEvitadosSpot,
+      ventana_horas: resumen.ventanaHoras,
+    });
   });
 
   app.get('/', zValidator('query', listaQuerySchema), async (c) => {
