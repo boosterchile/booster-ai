@@ -333,7 +333,7 @@ export function createDocumentosRoutes(opts: { db: Db; logger: Logger }) {
     const empresaId = auth.activeMembership.empresa.id;
 
     const [conductor] = await opts.db
-      .select({ id: conductores.id })
+      .select({ id: conductores.id, licenseExpiry: conductores.licenseExpiry })
       .from(conductores)
       .where(and(eq(conductores.id, conductorId), eq(conductores.empresaId, empresaId)))
       .limit(1);
@@ -344,19 +344,35 @@ export function createDocumentosRoutes(opts: { db: Db; logger: Logger }) {
     const fechaVencimiento = parseDate(body.fecha_vencimiento);
     const estado = estadoPara(fechaVencimiento);
 
-    const inserted = await opts.db
-      .insert(documentosConductor)
-      .values({
-        conductorId,
-        tipo: body.tipo,
-        archivoUrl: body.archivo_url ?? null,
-        fechaEmision: parseDate(body.fecha_emision),
-        fechaVencimiento,
-        estado,
-        notas: body.notas ?? null,
-      })
-      .returning();
-    const row = inserted[0];
+    // `.specs/frente7-flota-diaria` §4: la licencia tiene una sola fecha. El
+    // cálculo de pendientes toma la peor entre la ficha y el documento, así
+    // que una licencia renovada con la ficha vencida seguiría pendiente.
+    const renuevaLicencia =
+      body.tipo === 'licencia_conducir' &&
+      fechaVencimiento !== null &&
+      fechaVencimiento > conductor.licenseExpiry;
+
+    const row = await opts.db.transaction(async (tx) => {
+      const inserted = await tx
+        .insert(documentosConductor)
+        .values({
+          conductorId,
+          tipo: body.tipo,
+          archivoUrl: body.archivo_url ?? null,
+          fechaEmision: parseDate(body.fecha_emision),
+          fechaVencimiento,
+          estado,
+          notas: body.notas ?? null,
+        })
+        .returning();
+      if (renuevaLicencia) {
+        await tx
+          .update(conductores)
+          .set({ licenseExpiry: fechaVencimiento, updatedAt: sql`now()` })
+          .where(and(eq(conductores.id, conductorId), eq(conductores.empresaId, empresaId)));
+      }
+      return inserted[0];
+    });
     if (!row) {
       throw new Error('driver doc insert returned no row');
     }

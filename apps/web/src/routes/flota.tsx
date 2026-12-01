@@ -12,6 +12,7 @@ import { puedeVerBoosterFleet } from '../components/booster-fleet/use-panel.js';
 import { FleetMap, type FleetMapVehicle } from '../components/map/FleetMap.js';
 import type { MeResponse } from '../hooks/use-me.js';
 import { api } from '../lib/api-client.js';
+import { flagsDe } from '../lib/capacidades.js';
 import { useEmpresaScope } from '../lib/empresa-activa.js';
 import { cuentaEstadoFlota, etiquetaDispositivo } from '../lib/estado-dispositivo.js';
 import type { VistaFlota } from '../lib/vistas-flota.js';
@@ -158,7 +159,11 @@ export function PantallaFlota({
   );
 
   const contenido =
-    vista === 'documentos' ? <PanelCumplimiento /> : vista === 'mapa' ? <MapaFlota /> : null;
+    vista === 'documentos' ? (
+      <PanelCumplimiento puedeSubir={flagsDe(me).gestionarFlota} />
+    ) : vista === 'mapa' ? (
+      <MapaFlota />
+    ) : null;
 
   if (puedeVerBoosterFleet(me)) {
     return (

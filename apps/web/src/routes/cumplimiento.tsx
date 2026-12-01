@@ -6,6 +6,7 @@ import { ChileanPlate } from '../components/ChileanPlate.js';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
 import { api } from '../lib/api-client.js';
 import { useEmpresaScope } from '../lib/empresa-activa.js';
+import type { CumplimientoResponse, EstadoDocumentoPendiente } from '../lib/subir-documento.js';
 
 const VEHICLE_DOC_LABELS: Record<string, string> = {
   revision_tecnica: 'Revisión técnica',
@@ -28,43 +29,7 @@ const DRIVER_DOC_LABELS: Record<string, string> = {
   otro: 'Otro',
 };
 
-/** Estados del cálculo único de documentos (`calcularDocumental`). */
-type EstadoDocumento =
-  | 'vencido'
-  | 'faltante'
-  | 'sin_fecha'
-  | 'sin_archivo'
-  | 'por_vencer'
-  | 'vigente';
-
-interface CumplimientoVehicleDoc {
-  vehiculo_id: string;
-  plate: string;
-  tipo: string;
-  estado: EstadoDocumento;
-  fecha_vencimiento: string | null;
-}
-
-interface CumplimientoDriverDoc {
-  conductor_id: string;
-  full_name: string;
-  rut: string;
-  tipo: string;
-  estado: EstadoDocumento;
-  fecha_vencimiento: string | null;
-}
-
-interface CumplimientoResponse {
-  resumen: {
-    vencidos: number;
-    por_vencer_30d: number;
-    faltantes: number;
-    incompletos: number;
-    total_pendientes: number;
-  };
-  vehiculos: CumplimientoVehicleDoc[];
-  conductores: CumplimientoDriverDoc[];
-}
+type EstadoDocumento = EstadoDocumentoPendiente;
 
 /** `/app/cumplimiento`: dirección anterior; lleva a la vista Documentos de Flota. */
 export function CumplimientoRoute() {
@@ -83,9 +48,10 @@ export function CumplimientoRoute() {
  * Documentos de camiones y conductores que están vencidos, faltan o vencen
  * pronto: la vista «Documentos» de `/app/flota`
  * (`.specs/frente5-fusion-pantallas` §1). Quien la monta ya comprobó que la
- * empresa es transportista.
+ * empresa es transportista. Con `puedeSubir`, cada fila lleva al formulario
+ * que la resuelve (`.specs/frente7-flota-diaria` §2).
  */
-export function PanelCumplimiento() {
+export function PanelCumplimiento({ puedeSubir }: { puedeSubir: boolean }) {
   const scope = useEmpresaScope();
   const q = useQuery({
     queryKey: scope.key('cumplimiento'),
@@ -184,13 +150,29 @@ export function PanelCumplimiento() {
                               {d.fecha_vencimiento ?? '—'}
                             </Td>
                             <Td>
-                              <Link
-                                to="/app/vehiculos/$id"
-                                params={{ id: d.vehiculo_id }}
-                                className="text-primary-600 text-sm hover:underline"
-                              >
-                                Abrir vehículo →
-                              </Link>
+                              <AccionesFila
+                                puedeSubir={puedeSubir}
+                                subir={
+                                  <Link
+                                    to="/app/flota/documentos/subir"
+                                    search={{ de: 'vehiculo', id: d.vehiculo_id, tipo: d.tipo }}
+                                    aria-label={`Subir ${VEHICLE_DOC_LABELS[d.tipo] ?? d.tipo} de la patente ${d.plate}`}
+                                    className={ENLACE_FILA}
+                                  >
+                                    Subir documento
+                                  </Link>
+                                }
+                                ficha={
+                                  <Link
+                                    to="/app/vehiculos/$id"
+                                    params={{ id: d.vehiculo_id }}
+                                    aria-label={`Abrir ficha de la patente ${d.plate}`}
+                                    className={ENLACE_FICHA}
+                                  >
+                                    Abrir ficha
+                                  </Link>
+                                }
+                              />
                             </Td>
                           </tr>
                         ))}
@@ -228,13 +210,29 @@ export function PanelCumplimiento() {
                               {d.fecha_vencimiento ?? '—'}
                             </Td>
                             <Td>
-                              <Link
-                                to="/app/conductores/$id"
-                                params={{ id: d.conductor_id }}
-                                className="text-primary-600 text-sm hover:underline"
-                              >
-                                Abrir conductor →
-                              </Link>
+                              <AccionesFila
+                                puedeSubir={puedeSubir}
+                                subir={
+                                  <Link
+                                    to="/app/flota/documentos/subir"
+                                    search={{ de: 'conductor', id: d.conductor_id, tipo: d.tipo }}
+                                    aria-label={`Subir ${DRIVER_DOC_LABELS[d.tipo] ?? d.tipo} de ${d.full_name}`}
+                                    className={ENLACE_FILA}
+                                  >
+                                    Subir documento
+                                  </Link>
+                                }
+                                ficha={
+                                  <Link
+                                    to="/app/conductores/$id"
+                                    params={{ id: d.conductor_id }}
+                                    aria-label={`Abrir ficha de ${d.full_name}`}
+                                    className={ENLACE_FICHA}
+                                  >
+                                    Abrir ficha
+                                  </Link>
+                                }
+                              />
                             </Td>
                           </tr>
                         ))}
@@ -250,11 +248,32 @@ export function PanelCumplimiento() {
             La columna «Estado» se calcula automáticamente y es la misma de Booster Fleet:{' '}
             <strong>Vencido</strong> si la fecha ya pasó, <strong>Falta el documento</strong> si un
             obligatorio no se ha subido, <strong>Por vencer</strong> si vence en los próximos 30
-            días. Carga o renueva los documentos desde el detalle del vehículo o conductor.
+            días. «Subir documento» registra el documento nuevo con su fecha de vencimiento.
           </p>
         </>
       )}
     </section>
+  );
+}
+
+const ENLACE_FILA = 'whitespace-nowrap font-medium text-primary-700 text-sm hover:underline';
+const ENLACE_FICHA = 'whitespace-nowrap text-neutral-600 text-sm hover:underline';
+
+/** «Subir documento» para quien puede escribir, y siempre el enlace a la ficha. */
+function AccionesFila({
+  puedeSubir,
+  subir,
+  ficha,
+}: {
+  puedeSubir: boolean;
+  subir: ReactNode;
+  ficha: ReactNode;
+}) {
+  return (
+    <span className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
+      {puedeSubir ? subir : null}
+      {ficha}
+    </span>
   );
 }
 
