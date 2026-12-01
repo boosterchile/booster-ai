@@ -50,6 +50,7 @@ import {
   formasParaPublicar,
   resolverAsignacionAlPublicar,
 } from '../services/asignacion-al-publicar.js';
+import { invitadoDirecta, transportistasConocidos } from '../services/asignacion-directa.js';
 import { buscarReemplazo } from '../services/buscar-reemplazo.js';
 import { desglosePropuesto, leerComercialViaje } from '../services/cambio-carga-comercial.js';
 import { cambiaComercial } from '../services/cambio-carga-valores.js';
@@ -423,6 +424,15 @@ export function createTripRequestsV2Routes(opts: {
       publicadaEn: new Date(),
       inicioVentana: new Date(input.pickup_window.start_at),
       formasActivas: appConfig.ASIGNACION_FORMAS_ACTIVAS,
+      // «Directa»: el invitado debe ser un transportista con un viaje entregado
+      // para este generador (criterio 8 de la spec) y poder recibir cargas hoy.
+      invitado:
+        input.asignacion?.forma === 'directa' && input.asignacion.transportista_empresa_id
+          ? await invitadoDirecta(opts.db, {
+              generadorEmpresaId: auth.activeMembership.empresa.id,
+              transportistaEmpresaId: input.asignacion.transportista_empresa_id,
+            })
+          : undefined,
     });
     if (!asignacion.ok) {
       return c.json({ error: asignacion.code, code: asignacion.code }, 422);
@@ -631,6 +641,32 @@ export function createTripRequestsV2Routes(opts: {
         formasActivas: appConfig.ASIGNACION_FORMAS_ACTIVAS,
       }),
     );
+  });
+
+  // ---------------------------------------------------------------------
+  // GET /transportistas-conocidos — a quién puede invitar el generador en la
+  // forma «Directa» (ADR-095, decisión 5): transportistas con un viaje
+  // entregado para su empresa y que hoy pueden recibir cargas.
+  // ---------------------------------------------------------------------
+  app.get('/transportistas-conocidos', async (c) => {
+    const auth = requireShipperAuth(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    return await withBusinessSpan({ name: 'asignacion.transportistas_conocidos' }, async (span) => {
+      const conocidos = await transportistasConocidos(opts.db, {
+        generadorEmpresaId: auth.activeMembership.empresa.id,
+      });
+      setResultAttributes(span, { 'booster.asignacion.conocidos': conocidos.length });
+      return c.json({
+        transportistas: conocidos.map((t) => ({
+          empresa_id: t.empresaId,
+          nombre: t.nombre,
+          viajes_entregados: t.viajesEntregados,
+          ultimo_entregado_en: t.ultimoEntregadoEn,
+        })),
+      });
+    });
   });
 
   // ---------------------------------------------------------------------
@@ -906,9 +942,24 @@ export function createTripRequestsV2Routes(opts: {
       };
     }
 
+    // ADR-095 §1, «Directa»: a quién invitó el generador.
+    let transportistaInvitado: { empresa_id: string; nombre: string } | null = null;
+    if (trip.transportistaInvitadoEmpresaId) {
+      // rls-allowlist: nombre de la empresa que este generador invitó en su propia carga.
+      const [invitada] = await opts.db
+        .select({ id: empresasTable.id, nombre: empresasTable.legalName })
+        .from(empresasTable)
+        .where(eq(empresasTable.id, trip.transportistaInvitadoEmpresaId))
+        .limit(1);
+      transportistaInvitado = invitada
+        ? { empresa_id: invitada.id, nombre: invitada.nombre }
+        : null;
+    }
+
     return c.json({
       trip_request: {
         ...serializeTripDetail(trip, auth.userContext, cambioPendiente, desgloseCambio),
+        transportista_invitado: transportistaInvitado,
         comercial,
         anulacion,
         cancelacion,
@@ -1948,6 +1999,8 @@ function serializeTripDetail(
     // ADR-095: forma de asignar y plazo para elegir.
     forma_asignacion: row.formaAsignacion,
     plazo_eleccion_hasta: row.plazoEleccionHasta,
+    // «Directa»: a qué forma pasa la carga si el invitado no acepta.
+    forma_si_no_acepta: row.formaSiNoAcepta,
     // editar-anular-cargas: datos libres (el generador los ve y los edita).
     consignee: {
       name: row.consigneeName,

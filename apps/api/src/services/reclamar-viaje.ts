@@ -146,6 +146,10 @@ async function reclamarViajeInner(opts: ReclamarViajeOptions): Promise<ReclamarV
   ) {
     throw new ViajeNoReclamableError(tripId, trip.status);
   }
+  // ADR-095 §1: una carga «Directa» es solo para el transportista invitado.
+  if (trip.formaAsignacion === 'directa') {
+    throw new ViajeNoReclamableError(tripId, 'carga_directa');
+  }
   if (!trip.originRegionCode) {
     throw new ViajeNoReclamableError(tripId, 'sin_region_origen');
   }

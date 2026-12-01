@@ -63,6 +63,14 @@ vi.mock('../../src/services/offer-actions.js', () => {
   };
 });
 
+const rechazoDirectaMock = vi.fn(async () => false);
+const reemplazoMock = vi.fn(async () => ({ ofertas: 2 }));
+vi.mock('../../src/services/asignacion-directa.js', () => ({
+  alRechazarInvitacion: (...a: unknown[]) => rechazoDirectaMock(...(a as [])),
+}));
+vi.mock('../../src/services/buscar-reemplazo.js', () => ({
+  buscarReemplazo: (...a: unknown[]) => reemplazoMock(...(a as [])),
+}));
 vi.mock('../../src/services/eleccion-transportista.js', () => ({
   retirarPostulacion: vi.fn(),
 }));
@@ -581,6 +589,39 @@ describe('POST /offers/:id/reject — permisos por rol', () => {
     const res = await rechazar(role, permiso);
     expect(res.status).toBe(200);
     expect(actions.rejectOffer).toHaveBeenCalledTimes(1);
+  });
+
+  it('rechazar la invitación de una carga «Directa» la manda a buscar transportista', async () => {
+    const actions = await import('../../src/services/offer-actions.js');
+    vi.mocked(actions.rejectOffer).mockResolvedValueOnce({
+      id: 'off-1',
+      tripId: 'trip-directa',
+      status: 'rechazada',
+      respondedAt: new Date(),
+      rejectionReason: null,
+    } as Awaited<ReturnType<typeof actions.rejectOffer>>);
+    rechazoDirectaMock.mockResolvedValueOnce(true);
+    const res = await rechazar('dueno', false);
+    expect(res.status).toBe(200);
+    expect(rechazoDirectaMock).toHaveBeenCalledWith(expect.anything(), {
+      tripId: 'trip-directa',
+      empresaId: expect.any(String),
+    });
+    expect(reemplazoMock).toHaveBeenCalledWith(expect.objectContaining({ tripId: 'trip-directa' }));
+  });
+
+  it('rechazar una oferta común no relanza el matching', async () => {
+    const actions = await import('../../src/services/offer-actions.js');
+    vi.mocked(actions.rejectOffer).mockResolvedValueOnce({
+      id: 'off-1',
+      tripId: 'trip-1',
+      status: 'rechazada',
+      respondedAt: new Date(),
+      rejectionReason: null,
+    } as Awaited<ReturnType<typeof actions.rejectOffer>>);
+    const res = await rechazar('dueno', false);
+    expect(res.status).toBe(200);
+    expect(reemplazoMock).not.toHaveBeenCalled();
   });
 });
 

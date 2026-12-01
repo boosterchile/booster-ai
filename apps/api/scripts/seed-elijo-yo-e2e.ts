@@ -13,6 +13,9 @@
  * IV y un camión activo; el de «Uno» se ajusta mejor a una carga de 10 t, así
  * que el matching lo ordena primero.
  *
+ * Deja además un viaje ya entregado por «Uno» para la generadora: así es un
+ * transportista conocido y se le puede invitar en la forma «Directa».
+ *
  * Idempotente: las cargas de la generadora de una corrida anterior quedan
  * canceladas y las ofertas de los dos transportistas, vencidas.
  *
@@ -21,6 +24,7 @@
  */
 process.env.FIREBASE_AUTH_EMULATOR_HOST ??= '127.0.0.1:9099';
 
+import { randomUUID } from 'node:crypto';
 import { createLogger } from '@booster-ai/logger';
 import { and, eq, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -28,6 +32,7 @@ import { Redis } from 'ioredis';
 import pg from 'pg';
 import * as schema from '../src/db/schema.js';
 import {
+  assignments,
   empresas,
   memberships,
   offers,
@@ -269,6 +274,44 @@ async function main(): Promise<void> {
       .update(offers)
       .set({ status: 'expirada', postulacionViva: false })
       .where(inArray(offers.empresaId, transportistas));
+
+    // Un viaje ya entregado por «Uno» para la generadora: lo deja como
+    // transportista conocido, a quien puede invitar en la forma «Directa».
+    const [uno] = transportistas;
+    if (uno) {
+      const hace = (dias: number) => new Date(Date.now() - dias * 86_400_000);
+      const [entregado] = await db
+        .insert(trips)
+        .values({
+          trackingCode: `BOO-${randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase()}`,
+          generadorCargaEmpresaId: generadora.empresaId,
+          createdByUserId: generadora.userId,
+          originAddressRaw: 'Miraflores 475, Coquimbo',
+          originRegionCode: REGION,
+          destinationAddressRaw: 'Av. Balmaceda 1111, La Serena',
+          destinationRegionCode: REGION,
+          cargoType: 'carga_seca',
+          cargoWeightKg: 8000,
+          pickupDateRaw: 'elijo-yo-e2e-entregado',
+          pickupWindowStart: hace(6),
+          pickupWindowEnd: hace(6),
+          proposedPriceClp: 150000,
+          status: 'entregado',
+        })
+        .returning({ id: trips.id });
+      if (!entregado) {
+        throw new Error('no se insertó el viaje entregado de la prueba');
+      }
+      await db.insert(assignments).values({
+        tripId: entregado.id,
+        empresaId: uno,
+        agreedPriceClp: 150000,
+        status: 'entregado',
+        acceptedAt: hace(7),
+        pickedUpAt: hace(6),
+        deliveredAt: hace(5),
+      });
+    }
 
     await limpiarRateLimitsLogin();
     logger.info({ transportistas: transportistas.length }, 'seed elijo-yo listo');

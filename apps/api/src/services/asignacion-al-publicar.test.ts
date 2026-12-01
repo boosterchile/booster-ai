@@ -68,6 +68,134 @@ describe('resolverAsignacionAlPublicar', () => {
   });
 });
 
+describe('resolverAsignacionAlPublicar con «Directa»', () => {
+  const INVITADO = '0b5f4c1e-2a3d-4e6f-8a9b-1c2d3e4f5a6b';
+  const directa = { ...base, formasActivas: ['elijo_yo', 'directa'] };
+  const conocido = { conocido: true, disponible: true };
+  const pedido = { forma: 'directa' as const, transportista_empresa_id: INVITADO };
+
+  it('guarda al invitado, el plazo de la invitación y a qué forma pasa si no acepta', () => {
+    expect(resolverAsignacionAlPublicar({ ...directa, pedido, invitado: conocido })).toEqual({
+      ok: true,
+      valores: {
+        formaAsignacion: 'directa',
+        plazoEleccionHasta: en(24 * HORA),
+        invitadosMax: null,
+        transportistaInvitadoEmpresaId: INVITADO,
+        // Por defecto, la forma que corresponde al tipo de carga: programada → «Elijo yo».
+        formaSiNoAcepta: 'elijo_yo',
+      },
+    });
+  });
+
+  it('una carga inmediata pasa por defecto a la automática', () => {
+    const r = resolverAsignacionAlPublicar({
+      ...directa,
+      inicioVentana: en(10 * HORA),
+      pedido,
+      invitado: conocido,
+    });
+    expect(r).toMatchObject({
+      ok: true,
+      valores: { formaSiNoAcepta: 'automatica', plazoEleccionHasta: en(30 * MIN) },
+    });
+  });
+
+  it('respeta la forma siguiente y el plazo que eligió el generador', () => {
+    const r = resolverAsignacionAlPublicar({
+      ...directa,
+      pedido: { ...pedido, si_no_acepta: 'automatica', plazo_minutos: 120 },
+      invitado: conocido,
+    });
+    expect(r).toMatchObject({
+      ok: true,
+      valores: { formaSiNoAcepta: 'automatica', plazoEleccionHasta: en(2 * HORA) },
+    });
+  });
+
+  it('con «Elijo yo» apagada, la forma siguiente por defecto es la automática y pedirla se rechaza', () => {
+    const soloDirecta = { ...base, formasActivas: ['directa'] };
+    expect(
+      resolverAsignacionAlPublicar({ ...soloDirecta, pedido, invitado: conocido }),
+    ).toMatchObject({ ok: true, valores: { formaSiNoAcepta: 'automatica' } });
+    expect(
+      resolverAsignacionAlPublicar({
+        ...soloDirecta,
+        pedido: { ...pedido, si_no_acepta: 'elijo_yo' },
+        invitado: conocido,
+      }),
+    ).toEqual({ ok: false, code: 'forma_siguiente_no_disponible' });
+  });
+
+  it('con el retiro a menos de 2 h 30 se puede invitar, y la forma siguiente es la automática', () => {
+    const r = resolverAsignacionAlPublicar({
+      ...directa,
+      inicioVentana: en(2 * HORA),
+      pedido,
+      invitado: conocido,
+    });
+    expect(r).toMatchObject({
+      ok: true,
+      valores: { formaSiNoAcepta: 'automatica', plazoEleccionHasta: en(HORA) },
+    });
+  });
+
+  it('se rechaza sin invitado, con uno que no es conocido y con uno que no está disponible', () => {
+    expect(
+      resolverAsignacionAlPublicar({
+        ...directa,
+        pedido: { forma: 'directa' },
+        invitado: conocido,
+      }),
+    ).toEqual({ ok: false, code: 'falta_transportista_invitado' });
+    expect(resolverAsignacionAlPublicar({ ...directa, pedido })).toEqual({
+      ok: false,
+      code: 'transportista_no_conocido',
+    });
+    expect(
+      resolverAsignacionAlPublicar({
+        ...directa,
+        pedido,
+        invitado: { conocido: false, disponible: true },
+      }),
+    ).toEqual({ ok: false, code: 'transportista_no_conocido' });
+    expect(
+      resolverAsignacionAlPublicar({
+        ...directa,
+        pedido,
+        invitado: { conocido: true, disponible: false },
+      }),
+    ).toEqual({ ok: false, code: 'transportista_no_disponible' });
+  });
+
+  it('apagada se rechaza, aunque el invitado sea conocido', () => {
+    expect(resolverAsignacionAlPublicar({ ...base, pedido, invitado: conocido })).toEqual({
+      ok: false,
+      code: 'forma_no_activa',
+    });
+  });
+});
+
+describe('formasParaPublicar con «Directa»', () => {
+  it('encendida se ofrece siempre, también con el retiro a menos de 2 h 30', () => {
+    const f = (horas: number) =>
+      formasParaPublicar({
+        ahora: AHORA,
+        inicioVentana: en(horas * HORA),
+        formasActivas: ['elijo_yo', 'directa'],
+      });
+    expect(f(72).formas).toEqual(['automatica', 'elijo_yo', 'directa']);
+    expect(f(2).formas).toEqual(['automatica', 'directa']);
+    // Lo que se propone marcado no cambia: «Directa» nunca es la sugerida.
+    expect(f(72).por_defecto).toBe('elijo_yo');
+    expect(f(72).si_no_acepta).toEqual({
+      formas: ['automatica', 'elijo_yo'],
+      por_defecto: 'elijo_yo',
+    });
+    expect(f(2).si_no_acepta).toEqual({ formas: ['automatica'], por_defecto: 'automatica' });
+  });
+});
+
 describe('formasParaPublicar', () => {
   it('con «Elijo yo» apagada solo se ofrece la automática', () => {
     expect(
@@ -88,6 +216,7 @@ describe('formasParaPublicar', () => {
       por_defecto: 'elijo_yo',
       plazo_por_defecto_minutos: 24 * 60,
       invitados_por_defecto: 5,
+      si_no_acepta: { formas: ['automatica', 'elijo_yo'], por_defecto: 'elijo_yo' },
     });
   });
 

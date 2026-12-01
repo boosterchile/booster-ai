@@ -5,6 +5,7 @@ import {
   formasDisponibles,
   modalidadPorPlazo,
   plazoEleccion,
+  plazoInvitacionDirecta,
 } from '@booster-ai/matching-algorithm';
 import type { AsignacionInput } from '@booster-ai/shared-schemas';
 
@@ -18,21 +19,64 @@ import type { AsignacionInput } from '@booster-ai/shared-schemas';
  */
 
 /** Formas cuyo flujo ya está construido, además de la automática. */
-export const FORMAS_CONSTRUIDAS: readonly FormaAsignacion[] = ['elijo_yo'];
+export const FORMAS_CONSTRUIDAS: readonly FormaAsignacion[] = ['elijo_yo', 'directa'];
+
+/** Formas a las que puede pasar una carga «Directa» si el invitado no acepta. */
+export type FormaSiguiente = 'automatica' | 'elijo_yo';
+
+/**
+ * Lo que quien llama sabe del transportista invitado: si el generador ya tuvo
+ * un viaje entregado con él (criterio 8) y si hoy puede recibir cargas (activo,
+ * con el servicio de ofertas y sin suspensión).
+ */
+export interface InvitadoDirecta {
+  conocido: boolean;
+  disponible: boolean;
+}
 
 export interface AsignacionGuardada {
   formaAsignacion: FormaAsignacion;
   plazoEleccionHasta: Date | null;
   /** NULL = todos los que cumplen (o no aplica, en la automática). */
   invitadosMax: number | null;
+  /** Solo en «Directa»: a quién se invita. */
+  transportistaInvitadoEmpresaId?: string;
+  /** Solo en «Directa»: a qué forma pasa la carga si el invitado no acepta. */
+  formaSiNoAcepta?: FormaSiguiente;
 }
 
 export type ResultadoAsignacionAlPublicar =
   | { ok: true; valores: AsignacionGuardada }
   | {
       ok: false;
-      code: 'forma_no_activa' | 'forma_no_disponible' | 'sin_tiempo_para_elegir' | 'plazo_invalido';
+      code:
+        | 'forma_no_activa'
+        | 'forma_no_disponible'
+        | 'sin_tiempo_para_elegir'
+        | 'plazo_invalido'
+        | 'falta_transportista_invitado'
+        | 'transportista_no_conocido'
+        | 'transportista_no_disponible'
+        | 'forma_siguiente_no_disponible';
     };
+
+/**
+ * Formas a las que puede pasar una carga «Directa»: siempre la automática, y
+ * «Elijo yo» si está encendida y queda tiempo para elegir. Por defecto, la que
+ * corresponde al tipo de carga (decisión 6 de la spec).
+ */
+export function formasSiguientes(input: {
+  publicadaEn: Date;
+  inicioVentana: Date;
+  formasActivas: readonly string[];
+}): { formas: FormaSiguiente[]; por_defecto: FormaSiguiente } {
+  const momentos = { publicadaEn: input.publicadaEn, inicioVentana: input.inicioVentana };
+  const conElijoYo =
+    input.formasActivas.includes('elijo_yo') && formasDisponibles(momentos).includes('elijo_yo');
+  const formas: FormaSiguiente[] = conElijoYo ? ['automatica', 'elijo_yo'] : ['automatica'];
+  const sugerida = formaPorDefecto(modalidadPorPlazo(momentos));
+  return { formas, por_defecto: sugerida === 'elijo_yo' && conElijoYo ? 'elijo_yo' : 'automatica' };
+}
 
 const AUTOMATICA: AsignacionGuardada = {
   formaAsignacion: 'automatica',
@@ -45,6 +89,8 @@ export function resolverAsignacionAlPublicar(input: {
   publicadaEn: Date;
   inicioVentana: Date;
   formasActivas: readonly string[];
+  /** Solo para «Directa»: lo que se sabe del invitado. Ausente = no es conocido. */
+  invitado?: InvitadoDirecta | undefined;
 }): ResultadoAsignacionAlPublicar {
   const { pedido, publicadaEn, inicioVentana, formasActivas } = input;
   if (!pedido || pedido.forma === 'automatica') {
@@ -57,6 +103,39 @@ export function resolverAsignacionAlPublicar(input: {
     return { ok: false, code: 'forma_no_disponible' };
   }
   const momentos = { publicadaEn, inicioVentana };
+  if (pedido.forma === 'directa') {
+    if (!pedido.transportista_empresa_id) {
+      return { ok: false, code: 'falta_transportista_invitado' };
+    }
+    if (!input.invitado?.conocido) {
+      return { ok: false, code: 'transportista_no_conocido' };
+    }
+    if (!input.invitado.disponible) {
+      return { ok: false, code: 'transportista_no_disponible' };
+    }
+    const siguientes = formasSiguientes({ ...momentos, formasActivas });
+    const siguiente = pedido.si_no_acepta ?? siguientes.por_defecto;
+    if (!siguientes.formas.includes(siguiente)) {
+      return { ok: false, code: 'forma_siguiente_no_disponible' };
+    }
+    const invitacion = plazoInvitacionDirecta({
+      ...momentos,
+      ...(pedido.plazo_minutos !== undefined ? { minutos: pedido.plazo_minutos } : {}),
+    });
+    if (!invitacion.ok) {
+      return { ok: false, code: invitacion.motivo };
+    }
+    return {
+      ok: true,
+      valores: {
+        formaAsignacion: 'directa',
+        plazoEleccionHasta: invitacion.hasta,
+        invitadosMax: null,
+        transportistaInvitadoEmpresaId: pedido.transportista_empresa_id,
+        formaSiNoAcepta: siguiente,
+      },
+    };
+  }
   if (!formasDisponibles(momentos).includes(pedido.forma)) {
     return { ok: false, code: 'sin_tiempo_para_elegir' };
   }
@@ -88,6 +167,8 @@ export interface FormasParaPublicar {
   /** Plazo para elegir que se propone, en minutos. NULL si no queda tiempo. */
   plazo_por_defecto_minutos: number | null;
   invitados_por_defecto: number;
+  /** A qué forma puede pasar una carga «Directa» si el invitado no acepta. */
+  si_no_acepta: { formas: FormaSiguiente[]; por_defecto: FormaSiguiente };
 }
 
 /** Lo que la pantalla de publicar ofrece en «Cómo se asigna». */
@@ -113,5 +194,6 @@ export function formasParaPublicar(input: {
       ? Math.round((plazo.hasta.getTime() - input.ahora.getTime()) / 60_000)
       : null,
     invitados_por_defecto: INVITADOS_POR_DEFECTO,
+    si_no_acepta: formasSiguientes({ ...momentos, formasActivas: input.formasActivas }),
   };
 }
