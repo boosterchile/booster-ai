@@ -1,6 +1,6 @@
 # Spec — Las RPM no prueban motor en marcha con la llave en 0 y sin carga
 
-**Estado**: borrador para el PO (2026-12-01). La decisión de §4 espera su visto.
+**Estado**: aceptada por el PO el 2026-12-01, con D1 «solo si carga».
 **Pedido**: el PO, el 2026-12-01, tras ver FHJS10 en la vista en vivo.
 **Cambia**: la regla 1 de `.specs/indicador-motor-en-vivo/spec.md` §3 (aceptada el 2026-12-01). El
 resto de esa spec sigue igual.
@@ -55,7 +55,7 @@ Casos:
 - Llave 1 con RPM 703 → `en_marcha`, fuente `rpm` (igual que antes; con la llave en 1 no se
   distingue una RPM pegada).
 
-## 4. Decisión del PO
+## 4. Decisión del PO (aceptada el 2026-12-01: «solo si carga»)
 
 - **D1 — Con la llave en 0, las RPM cuentan solo si el alternador carga.** Alternativa: descartar
   las RPM solo cuando el voltaje externo cae bajo 9 V (el caso de FHJS10, sin tocar los segundos
