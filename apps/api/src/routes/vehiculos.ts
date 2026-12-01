@@ -13,7 +13,6 @@ import {
   chileanPlateSchema,
   crearCargaCombustibleBodySchema,
   derivarUnidadDesdeTipoLegacy,
-  fuenteCombustibleCanSchema,
   interpretCanLvcan,
   interpretDallasTemperature,
   pedirABoosterBodySchema,
@@ -23,13 +22,12 @@ import {
   unitTypeSchema,
   validarCoherenciaUnidadVehiculo,
 } from '@booster-ai/shared-schemas';
+import type { FuenteDetectada } from '@booster-ai/shared-schemas';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { z } from 'zod';
-import { tieneAccesoPlataforma } from '../auth/acceso-plataforma.js';
 import { ctxDeUserContext, puedeGestionarFlota, veSoloSuViaje } from '../auth/capacidades.js';
-import { config as appConfig } from '../config.js';
 import type { Db } from '../db/client.js';
 import {
   asignacionConConductor,
@@ -49,6 +47,11 @@ import { zValidator } from '../lib/validation.js';
 import { getBusinessCounter } from '../observability/business-metrics.js';
 import { setResultAttributes, withBusinessSpan } from '../observability/business-span.js';
 import {
+  fuenteDetectadaDe,
+  fuenteDetectadaSql,
+  leerFuenteDetectada,
+} from '../services/analisis-combustible.js';
+import {
   anularCargaCombustible,
   listarCargasCombustible,
   registrarCargaCombustible,
@@ -58,7 +61,6 @@ import { obtenerTrazaVehiculo } from '../services/obtener-traza-vehiculo.js';
 import { pedirABooster } from '../services/solicitudes-booster.js';
 import { queryUltimaPosicionGpsValida } from '../services/ultima-posicion-gps.js';
 import { ultimasPosicionesDeVehiculos } from '../services/ultimas-posiciones-vehiculos.js';
-import type { UserContext } from '../services/user-context.js';
 import { obtenerClimaActual } from '../services/weather-api.js';
 
 /**
@@ -152,7 +154,6 @@ const createBodySchema = z.object({
   curb_weight_kg: z.number().int().positive().max(50_000).nullable().optional(),
   consumption_l_per_100km_baseline: z.number().positive().max(99.99).nullable().optional(),
   capacidad_estanque_l: capacidadEstanqueLInputSchema,
-  fuente_combustible_can: fuenteCombustibleCanSchema.optional(),
   /** Unidad de un tercero (ADR-090 / matching-desde-la-carga §3.10). */
   es_de_tercero: z.boolean().optional(),
 });
@@ -540,36 +541,6 @@ export function createVehiculosRoutes(opts: {
       403,
     );
 
-  /**
-   * `.specs/frente2-cierre` §3.4 (D3 del PO): la fuente CAN de combustible la
-   * configura el personal de Booster, no la empresa. Vale la cuenta con acceso
-   * al panel (la misma regla de `requirePlatformAdmin`) o la sesión impersonada
-   * por ella: el `impersonation-write-guard` ya comprobó que quien impersona
-   * sigue con acceso al panel y que la empresa admite escrituras.
-   */
-  function fuenteSoloPersonalBooster(
-    userContext: UserContext,
-    body: { fuente_combustible_can?: string | undefined },
-  ): boolean {
-    if (body.fuente_combustible_can === undefined) {
-      return false;
-    }
-    const esPersonalBooster =
-      userContext.impersonatedBy != null ||
-      tieneAccesoPlataforma(userContext.user, appConfig.BOOSTER_PLATFORM_ADMIN_EMAILS);
-    return !esPersonalBooster;
-  }
-
-  const respuestaFuenteProhibida = (c: Context) =>
-    c.json(
-      {
-        error: 'forbidden',
-        code: 'fuente_can_solo_booster',
-        message: 'La fuente CAN de combustible la configura Booster. Pídela con «Pedir a Booster».',
-      },
-      403,
-    );
-
   function requireOwnerOrAdminRole(c: Context) {
     const auth = requireAuth(c);
     if (!auth.ok) {
@@ -609,7 +580,8 @@ export function createVehiculosRoutes(opts: {
         model: vehicles.model,
         fuel_type: vehicles.fuelType,
         capacidad_estanque_l: vehicles.capacidadEstanqueL,
-        fuente_combustible_can: vehicles.fuenteCombustibleCan,
+        // Lo que manda el equipo (`.specs/fuente-combustible-por-datos`, D2).
+        fuente_detectada: fuenteDetectadaSql,
         curb_weight_kg: vehicles.curbWeightKg,
         consumption_l_per_100km_baseline: vehicles.consumptionLPer100kmBaseline,
         teltonika_imei: vehicles.teltonikaImei,
@@ -625,7 +597,7 @@ export function createVehiculosRoutes(opts: {
       vehicles: rows.map((row) => ({
         ...row,
         capacidad_estanque_l: row.capacidad_estanque_l ?? null,
-        fuente_combustible_can: row.fuente_combustible_can ?? 'sin_sensor',
+        fuente_detectada: leerFuenteDetectada(row.fuente_detectada),
       })),
     });
   });
@@ -732,9 +704,6 @@ export function createVehiculosRoutes(opts: {
     }
     const body = c.req.valid('json');
     const empresaId = auth.activeMembership.empresa.id;
-    if (fuenteSoloPersonalBooster(auth.userContext, body)) {
-      return respuestaFuenteProhibida(c);
-    }
     if (estanqueSoloDuenoAdmin(auth.activeMembership.membership.role, body)) {
       return respuestaEstanqueProhibido(c);
     }
@@ -795,7 +764,6 @@ export function createVehiculosRoutes(opts: {
           model: body.model ?? null,
           fuelType: body.fuel_type ?? null,
           capacidadEstanqueL: body.capacidad_estanque_l ?? null,
-          fuenteCombustibleCan: body.fuente_combustible_can ?? 'sin_sensor',
           curbWeightKg: body.curb_weight_kg ?? null,
           consumptionLPer100kmBaseline:
             body.consumption_l_per_100km_baseline != null
@@ -830,7 +798,8 @@ export function createVehiculosRoutes(opts: {
           'unit_type derivado desde vehicle_type en create (fix C1, ADR-073 §Caveat C1 runtime)',
         );
       }
-      return c.json({ vehicle: serializeVehicle(created) }, 201);
+      // Un vehículo recién creado no tiene análisis: no hay fuente detectada.
+      return c.json({ vehicle: serializeVehicle(created, null) }, 201);
     } catch (err) {
       const code = pgErrorCode(err);
       if (code === '23505') {
@@ -1066,7 +1035,9 @@ export function createVehiculosRoutes(opts: {
     if (!row) {
       return c.json({ error: 'vehicle_not_found' }, 404);
     }
-    return c.json({ vehicle: serializeVehicle(row) });
+    return c.json({
+      vehicle: serializeVehicle(row, await fuenteDetectadaDe(opts.db, row.id)),
+    });
   });
 
   // ---------------------------------------------------------------------
@@ -1080,9 +1051,6 @@ export function createVehiculosRoutes(opts: {
     const id = c.req.param('id');
     const body = c.req.valid('json');
     const empresaId = auth.activeMembership.empresa.id;
-    if (fuenteSoloPersonalBooster(auth.userContext, body)) {
-      return respuestaFuenteProhibida(c);
-    }
     if (estanqueSoloDuenoAdmin(auth.activeMembership.membership.role, body)) {
       return respuestaEstanqueProhibido(c);
     }
@@ -1164,9 +1132,6 @@ export function createVehiculosRoutes(opts: {
     if (body.capacidad_estanque_l !== undefined) {
       updates.capacidadEstanqueL = body.capacidad_estanque_l;
     }
-    if (body.fuente_combustible_can !== undefined) {
-      updates.fuenteCombustibleCan = body.fuente_combustible_can;
-    }
     if (body.curb_weight_kg !== undefined) {
       updates.curbWeightKg = body.curb_weight_kg;
     }
@@ -1227,7 +1192,9 @@ export function createVehiculosRoutes(opts: {
         { vehicleId: id, plate: updated.plate, empresaId, fields: Object.keys(updates) },
         'vehículo actualizado',
       );
-      return c.json({ vehicle: serializeVehicle(updated) });
+      return c.json({
+        vehicle: serializeVehicle(updated, await fuenteDetectadaDe(opts.db, updated.id)),
+      });
     } catch (err) {
       const code = pgErrorCode(err);
       if (code === '23505') {
@@ -1550,7 +1517,7 @@ export function createVehiculosRoutes(opts: {
             });
 
             return c.json({
-              vehicle: serializeVehicle(updated),
+              vehicle: serializeVehicle(updated, await fuenteDetectadaDe(tx, updated.id)),
               reconciliacion,
               reemplazado_anterior: reemplazadoAnterior,
               ...(reasociadoDesde ? { reasociado_desde: reasociadoDesde } : {}),
@@ -1615,7 +1582,9 @@ export function createVehiculosRoutes(opts: {
     }
 
     opts.logger.info({ vehicleId: id, plate: updated.plate, empresaId }, 'vehículo retirado');
-    return c.json({ vehicle: serializeVehicle(updated) });
+    return c.json({
+      vehicle: serializeVehicle(updated, await fuenteDetectadaDe(opts.db, updated.id)),
+    });
   });
 
   // ---------------------------------------------------------------------
@@ -2004,7 +1973,10 @@ export function createVehiculosRoutes(opts: {
   return app;
 }
 
-function serializeVehicle(row: typeof vehicles.$inferSelect) {
+function serializeVehicle(
+  row: typeof vehicles.$inferSelect,
+  fuenteDetectada: FuenteDetectada | null,
+) {
   return {
     id: row.id,
     plate: row.plate,
@@ -2019,7 +1991,7 @@ function serializeVehicle(row: typeof vehicles.$inferSelect) {
     model: row.model,
     fuel_type: row.fuelType,
     capacidad_estanque_l: row.capacidadEstanqueL ?? null,
-    fuente_combustible_can: row.fuenteCombustibleCan ?? 'sin_sensor',
+    fuente_detectada: fuenteDetectada,
     curb_weight_kg: row.curbWeightKg,
     consumption_l_per_100km_baseline: row.consumptionLPer100kmBaseline,
     teltonika_imei: row.teltonikaImei,

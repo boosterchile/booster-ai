@@ -223,16 +223,11 @@ function FilaCamion({
   onAlternar: () => void;
 }) {
   const a = fila.analisis;
-  const fuente =
-    fila.fuente_combustible_can === 'sin_sensor'
-      ? 'Sin sensor'
-      : `IO ${fila.fuente_combustible_can}`;
   return (
     <tr data-testid={`combustible-${fila.patente}`} className="align-top">
       <td className="px-3 py-2">
         <span className="block font-mono text-neutral-900">{fila.patente}</span>
         <span className="block text-neutral-600 text-xs">{fila.empresa.nombre}</span>
-        <span className="block text-neutral-600 text-xs">Configurado: {fuente}</span>
         {a ? (
           <span
             data-testid={`detectada-${fila.patente}`}

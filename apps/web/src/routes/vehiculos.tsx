@@ -1,5 +1,6 @@
 import {
   type BodyType,
+  type FuenteDetectada,
   MENSAJE_CAPACIDAD_ESTANQUE,
   bodyTypeSchema,
   chileanPlateSchema,
@@ -22,7 +23,6 @@ import { CargasCombustibleSeccion } from '../components/cargas-combustible-secci
 import { PedirABooster } from '../components/pedir-a-booster.js';
 import { VehiculoHub } from '../components/vehiculo-hub.js';
 import { VehiculosLista } from '../components/vehiculos-lista.js';
-import { useImpersonation } from '../hooks/use-impersonation.js';
 import type { MeResponse } from '../hooks/use-me.js';
 import { useScrollToFirstError } from '../hooks/use-scroll-to-first-error.js';
 import { ApiError, api } from '../lib/api-client.js';
@@ -59,13 +59,15 @@ type FuelType =
   | 'hidrogeno';
 
 type VehicleStatus = 'activo' | 'mantenimiento' | 'retirado';
-type FuenteCombustibleCan = '84' | '83' | '89' | 'sin_sensor';
-
-const FUENTE_CAN_LABELS: Record<FuenteCombustibleCan, string> = {
-  sin_sensor: 'Sin sensor',
-  '84': 'IO 84 — nivel en porcentaje',
-  '83': 'IO 83 — consumo acumulado',
-  '89': 'IO 89 — nivel en porcentaje',
+/**
+ * Lo que envía el equipo, detectado desde los datos
+ * (`.specs/fuente-combustible-por-datos`, D2): nadie la elige.
+ */
+const TEXTO_FUENTE_DETECTADA: Record<FuenteDetectada, string> = {
+  contador_y_nivel: 'Consumo del motor y nivel del estanque',
+  contador: 'Consumo del motor',
+  nivel: 'Nivel del estanque',
+  ninguna: 'No envía combustible',
 };
 
 interface Vehicle {
@@ -83,7 +85,7 @@ interface Vehicle {
   curb_weight_kg: number | null;
   consumption_l_per_100km_baseline: string | null;
   capacidad_estanque_l?: number | null;
-  fuente_combustible_can?: FuenteCombustibleCan | null;
+  fuente_detectada?: FuenteDetectada | null;
   teltonika_imei: string | null;
   /** Unidad de un tercero (ADR-090 / matching-desde-la-carga §3.10). */
   es_de_tercero: boolean;
@@ -133,16 +135,6 @@ const STATUS_LABELS: Record<VehicleStatus, string> = {
   mantenimiento: 'Mantenimiento',
   retirado: 'Retirado',
 };
-
-/**
- * `.specs/frente2-cierre` §3.4 (D3 del PO): la fuente CAN de combustible la
- * configura el personal de Booster, en su sesión o impersonando a la empresa.
- * El API aplica la misma regla (`fuente_can_solo_booster`).
- */
-function usePuedeEditarFuenteCan(me: MeOnboarded): boolean {
-  const impersonacion = useImpersonation();
-  return me.user.is_platform_admin === true || impersonacion.active === true;
-}
 
 // =============================================================================
 // /app/vehiculos — lista
@@ -209,13 +201,12 @@ function VehiculoNuevoPage({ me }: { me: MeOnboarded }) {
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const canEditEstanque = flagsDe(me).borrarFlota;
-  const canEditFuente = usePuedeEditarFuenteCan(me);
 
   const createM = useMutation({
     mutationFn: async (input: VehicleFormValues) => {
       return await api.post<{ vehicle: Vehicle }>(
         '/vehiculos',
-        vehicleFormToBody(input, { estanque: canEditEstanque, fuente: canEditFuente }),
+        vehicleFormToBody(input, { estanque: canEditEstanque }),
       );
     },
     onSuccess: () => {
@@ -248,7 +239,6 @@ function VehiculoNuevoPage({ me }: { me: MeOnboarded }) {
       <VehicleForm
         mode="create"
         canEditEstanque={canEditEstanque}
-        canEditFuente={canEditFuente}
         onSubmit={(values) => {
           setError(null);
           createM.mutate(values);
@@ -299,7 +289,6 @@ function VehiculoDetallePage({ me }: { me: MeOnboarded }) {
   // (requireOwnerOrAdminRole, vehiculos.ts) — misma frontera que canDelete,
   // separado en su propia constante para no acoplar semánticas distintas.
   const canManageDispositivo = flags.borrarFlota;
-  const canEditFuente = usePuedeEditarFuenteCan(me);
   const empresa = me.active_membership?.empresa;
   const puedeVerTrayectos = Boolean(empresa?.is_transportista && flags.administrar);
 
@@ -357,7 +346,7 @@ function VehiculoDetallePage({ me }: { me: MeOnboarded }) {
     mutationFn: async (input: VehicleFormValues) => {
       return await api.patch<{ vehicle: Vehicle }>(
         `/vehiculos/${id}`,
-        vehicleFormToBody(input, { estanque: canManageDispositivo, fuente: canEditFuente }),
+        vehicleFormToBody(input, { estanque: canManageDispositivo }),
       );
     },
     onSuccess: () => {
@@ -520,12 +509,13 @@ function VehiculoDetallePage({ me }: { me: MeOnboarded }) {
                     mode="edit"
                     initial={vehicleToFormValues(vehicleQ.data)}
                     canEditEstanque={canManageDispositivo}
-                    canEditFuente={canEditFuente}
+                    fuenteDetectada={vehicleQ.data.fuente_detectada ?? null}
                     accionFuente={
-                      canWrite ? (
+                      // D3: si el equipo no envía combustible, se pide que lo configuren.
+                      canWrite && vehicleQ.data.fuente_detectada === 'ninguna' ? (
                         <PedirABooster
                           vehiculoId={vehicleQ.data.id}
-                          tipo="configurar_fuente_combustible"
+                          tipo="configurar_equipo_combustible"
                         />
                       ) : null
                     }
@@ -855,7 +845,6 @@ interface VehicleFormValues {
   curb_weight_kg: string;
   consumption_l_per_100km_baseline: string;
   capacidad_estanque_l: string;
-  fuente_combustible_can: FuenteCombustibleCan;
   es_de_tercero: boolean;
   vehicle_status?: VehicleStatus;
 }
@@ -873,7 +862,6 @@ const EMPTY_FORM: VehicleFormValues = {
   curb_weight_kg: '',
   consumption_l_per_100km_baseline: '',
   capacidad_estanque_l: '',
-  fuente_combustible_can: 'sin_sensor',
   es_de_tercero: false,
 };
 
@@ -891,7 +879,6 @@ function vehicleToFormValues(v: Vehicle): VehicleFormValues {
     curb_weight_kg: v.curb_weight_kg != null ? String(v.curb_weight_kg) : '',
     consumption_l_per_100km_baseline: v.consumption_l_per_100km_baseline ?? '',
     capacidad_estanque_l: v.capacidad_estanque_l != null ? String(v.capacidad_estanque_l) : '',
-    fuente_combustible_can: v.fuente_combustible_can ?? 'sin_sensor',
     es_de_tercero: v.es_de_tercero ?? false,
     vehicle_status: v.status,
   };
@@ -946,7 +933,6 @@ const API_FIELD_LABELS: Record<string, string> = {
   curb_weight_kg: 'Peso vacío (kg)',
   consumption_l_per_100km_baseline: 'Consumo base (L / 100 km)',
   capacidad_estanque_l: 'Capacidad del estanque (L)',
-  fuente_combustible_can: 'Fuente CAN de combustible',
   es_de_tercero: 'Unidad de un tercero',
   vehicle_status: 'Estado',
 };
@@ -970,7 +956,7 @@ function vehicleMutationErrorMessage(err: Error): string {
 
 function vehicleFormToBody(
   v: VehicleFormValues,
-  incluir: { estanque: boolean; fuente: boolean },
+  incluir: { estanque: boolean },
 ): Record<string, unknown> {
   // El servidor también normaliza vía chileanPlateSchema, pero normalizar
   // del lado del cliente nos da consistencia visual: si el usuario ingresa
@@ -1010,9 +996,6 @@ function vehicleFormToBody(
     const capacidad = v.capacidad_estanque_l.trim();
     body.capacidad_estanque_l = capacidad === '' ? null : Number(capacidad);
   }
-  if (incluir.fuente) {
-    body.fuente_combustible_can = v.fuente_combustible_can;
-  }
   return body;
 }
 
@@ -1020,7 +1003,7 @@ function VehicleForm({
   mode,
   initial,
   canEditEstanque,
-  canEditFuente,
+  fuenteDetectada,
   accionFuente,
   onSubmit,
   submitting,
@@ -1031,9 +1014,12 @@ function VehicleForm({
   mode: 'create' | 'edit';
   initial?: VehicleFormValues;
   canEditEstanque: boolean;
-  /** Solo el personal de Booster edita la fuente CAN (`.specs/frente2-cierre` §3.4). */
-  canEditFuente: boolean;
-  /** «Pedir a Booster» junto a la fuente en solo lectura; en el alta no hay vehículo aún. */
+  /**
+   * Lo que envía el equipo (`.specs/fuente-combustible-por-datos`, D2). Solo en
+   * la edición: un vehículo nuevo todavía no tiene datos.
+   */
+  fuenteDetectada?: FuenteDetectada | null;
+  /** «Pedir que configuren el equipo» (D3), solo si no envía combustible. */
   accionFuente?: ReactNode;
   onSubmit: (values: VehicleFormValues) => void;
   submitting: boolean;
@@ -1055,7 +1041,6 @@ function VehicleForm({
   useScrollToFirstError(errors, submitCount);
 
   const vehicleStatus = watch('vehicle_status');
-  const fuenteActual = watch('fuente_combustible_can');
 
   /**
    * Validación cliente completa: patente (schema compartido) + rangos
@@ -1288,7 +1273,7 @@ function VehicleForm({
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <p className="col-span-full mb-1 font-medium text-neutral-900 text-sm">
-            Estanque y fuente CAN
+            Estanque y combustible
           </p>
           <fieldset disabled={disabled || !canEditEstanque} className="min-w-0 border-0 p-0">
             <FormField
@@ -1310,35 +1295,22 @@ function VehicleForm({
               )}
             />
           </fieldset>
-          {canEditFuente ? (
-            <FormField
-              label="Fuente CAN de combustible"
-              hint="Sin sensor no calculamos litros. No adivinamos el IO."
-              render={({ id, describedBy }) => (
-                <select
-                  id={id}
-                  aria-describedby={describedBy}
-                  {...register('fuente_combustible_can')}
-                  className={fieldInputClass(false)}
-                >
-                  {(Object.keys(FUENTE_CAN_LABELS) as FuenteCombustibleCan[]).map((fuente) => (
-                    <option key={fuente} value={fuente}>
-                      {FUENTE_CAN_LABELS[fuente]}
-                    </option>
-                  ))}
-                </select>
-              )}
-            />
-          ) : (
-            <dl className="min-w-0 space-y-1">
-              <dt className="font-medium text-neutral-700 text-sm">Fuente CAN de combustible</dt>
+          {mode === 'edit' ? (
+            <dl className="min-w-0 space-y-1" data-testid="fuente-detectada">
+              <dt className="font-medium text-neutral-700 text-sm">
+                Combustible que envía el equipo
+              </dt>
               <dd className="text-neutral-900 text-sm">
-                {FUENTE_CAN_LABELS[fuenteActual] ?? FUENTE_CAN_LABELS.sin_sensor}
+                {fuenteDetectada
+                  ? TEXTO_FUENTE_DETECTADA[fuenteDetectada]
+                  : 'Todavía sin datos del equipo'}
               </dd>
-              <dd className="text-neutral-600 text-xs">Lo configura Booster</dd>
+              <dd className="text-neutral-600 text-xs">
+                Booster lo lee de los datos del equipo, no se configura.
+              </dd>
               {accionFuente ? <dd>{accionFuente}</dd> : null}
             </dl>
-          )}
+          ) : null}
         </div>
         {!disabled && !canEditEstanque ? (
           <p className="text-neutral-600 text-sm">

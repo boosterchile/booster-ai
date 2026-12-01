@@ -564,7 +564,7 @@ function makeVehicleRow(
     capacity_kg: number;
     status: 'activo' | 'mantenimiento' | 'retirado';
     capacidad_estanque_l: number | null;
-    fuente_combustible_can: '84' | '83' | '89' | 'sin_sensor';
+    fuente_detectada: 'contador_y_nivel' | 'contador' | 'nivel' | 'ninguna' | null;
     body_type: string | null;
     es_de_tercero: boolean;
   }> = {},
@@ -1691,14 +1691,11 @@ describe('VehiculoDetallePage — hub', () => {
     }
   });
 
-  it('dueño ve la fuente CAN en solo lectura («Lo configura Booster») y el PATCH no la manda', async () => {
+  it('dueño ve lo que envía el equipo en solo lectura y el PATCH no manda fuente (D2)', async () => {
     vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
       if (path === '/vehiculos/veh-1') {
         return {
-          vehicle: makeVehicleRow({
-            capacidad_estanque_l: 200,
-            fuente_combustible_can: '84',
-          }),
+          vehicle: makeVehicleRow({ capacidad_estanque_l: 200, fuente_detectada: 'nivel' }),
         };
       }
       return {} as never;
@@ -1710,28 +1707,31 @@ describe('VehiculoDetallePage — hub', () => {
     wrap(<VehiculosDetalleRoute />);
     const capacidad = await screen.findByLabelText('Capacidad del estanque (L)');
     expect(capacidad).toHaveValue(200);
-    expect(screen.queryByRole('combobox', { name: 'Fuente CAN de combustible' })).toBeNull();
-    expect(screen.getByText('IO 84 — nivel en porcentaje')).toBeInTheDocument();
-    expect(screen.getByText('Lo configura Booster')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /fuente/i })).toBeNull();
+    const fuente = within(screen.getByTestId('fuente-detectada'));
+    expect(fuente.getByText('Nivel del estanque')).toBeInTheDocument();
+    expect(fuente.getByText(/no se configura/)).toBeInTheDocument();
+    // El equipo sí envía combustible: no hay nada que pedir.
+    expect(screen.queryByRole('button', { name: 'Pedir que configuren el equipo' })).toBeNull();
     fireEvent.change(capacidad, { target: { value: '180' } });
     fireEvent.click(screen.getByRole('button', { name: /guardar cambios/i }));
     await waitFor(() => expect(patch).toHaveBeenCalled());
     const body = patch.mock.calls[0]?.[1] as Record<string, unknown>;
     expect(body.capacidad_estanque_l).toBe(180);
-    expect(body.fuente_combustible_can).toBeUndefined();
+    expect(body).not.toHaveProperty('fuente_combustible_can');
   });
 
-  it('dueño pide a Booster la fuente CAN desde la ficha y ve «Pedido a Booster»', async () => {
+  it('si el equipo no envía combustible, el dueño pide que lo configuren (D3)', async () => {
     vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
       if (path === '/vehiculos/veh-1') {
-        return { vehicle: makeVehicleRow({ fuente_combustible_can: 'sin_sensor' }) };
+        return { vehicle: makeVehicleRow({ fuente_detectada: 'ninguna' }) };
       }
       return {} as never;
     });
     const post = vi.spyOn(api, 'post').mockResolvedValue({
       solicitud: {
         id: '77777777-7777-4777-8777-777777777777',
-        tipo: 'configurar_fuente_combustible',
+        tipo: 'configurar_equipo_combustible',
         estado: 'abierta',
         vehiculo_id: 'veh-1',
         creada_en: '2026-11-26T12:00:00.000Z',
@@ -1739,61 +1739,48 @@ describe('VehiculoDetallePage — hub', () => {
     });
     providedContext = { kind: 'onboarded', me: makeMe() };
     wrap(<VehiculosDetalleRoute />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Pedir a Booster' }));
+    expect(await screen.findByText('No envía combustible')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Pedir que configuren el equipo' }));
     await waitFor(() =>
       expect(post).toHaveBeenCalledWith('/vehiculos/veh-1/pedir-booster', {
-        tipo: 'configurar_fuente_combustible',
+        tipo: 'configurar_equipo_combustible',
       }),
     );
     expect(await screen.findByText('Pedido a Booster')).toBeInTheDocument();
   });
 
-  it('el personal de Booster impersonando edita la fuente CAN y el PATCH la persiste', async () => {
-    impersonando = true;
+  it('sin análisis todavía lo dice, sin botón para pedir', async () => {
     vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
       if (path === '/vehiculos/veh-1') {
-        return {
-          vehicle: makeVehicleRow({
-            capacidad_estanque_l: 200,
-            fuente_combustible_can: '84',
-          }),
-        };
+        return { vehicle: makeVehicleRow({ fuente_detectada: null }) };
       }
       return {} as never;
     });
-    const patch = vi.spyOn(api, 'patch').mockResolvedValue({
-      vehicle: makeVehicleRow(),
+    providedContext = { kind: 'onboarded', me: makeMe() };
+    wrap(<VehiculosDetalleRoute />);
+    expect(await screen.findByText('Todavía sin datos del equipo')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pedir que configuren el equipo' })).toBeNull();
+  });
+
+  it('el personal de Booster impersonando tampoco elige la fuente', async () => {
+    impersonando = true;
+    vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === '/vehiculos/veh-1') {
+        return { vehicle: makeVehicleRow({ fuente_detectada: 'contador_y_nivel' }) };
+      }
+      return {} as never;
     });
     providedContext = { kind: 'onboarded', me: makeMe() };
     wrap(<VehiculosDetalleRoute />);
-    const capacidad = await screen.findByLabelText('Capacidad del estanque (L)');
-    expect(capacidad).toHaveValue(200);
-    expect(screen.queryByRole('button', { name: 'Pedir a Booster' })).toBeNull();
-    expect(screen.getByLabelText('Fuente CAN de combustible')).toHaveValue('84');
-    fireEvent.change(capacidad, { target: { value: '180' } });
-    fireEvent.change(screen.getByLabelText('Fuente CAN de combustible'), {
-      target: { value: '83' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: /guardar cambios/i }));
-    await waitFor(() => expect(patch).toHaveBeenCalled());
-    const body = patch.mock.calls[0]?.[1] as {
-      capacidad_estanque_l: number;
-      fuente_combustible_can: string;
-      capacity_kg: number;
-    };
-    expect(body.capacidad_estanque_l).toBe(180);
-    expect(body.fuente_combustible_can).toBe('83');
-    expect(body.capacity_kg).toBe(5000);
+    expect(await screen.findByText('Consumo del motor y nivel del estanque')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /fuente/i })).toBeNull();
   });
 
   it('despachador ve el estanque pero no puede editarlo ni mandarlo', async () => {
     vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
       if (path === '/vehiculos/veh-1') {
         return {
-          vehicle: makeVehicleRow({
-            capacidad_estanque_l: 200,
-            fuente_combustible_can: '89',
-          }),
+          vehicle: makeVehicleRow({ capacidad_estanque_l: 200, fuente_detectada: 'ninguna' }),
         };
       }
       return {} as never;
@@ -1811,35 +1798,34 @@ describe('VehiculoDetallePage — hub', () => {
     const capacidad = await screen.findByLabelText('Capacidad del estanque (L)');
     expect(capacidad).toBeDisabled();
     expect(capacidad).toHaveValue(200);
-    expect(screen.queryByRole('combobox', { name: 'Fuente CAN de combustible' })).toBeNull();
-    expect(screen.getByText('IO 89 — nivel en porcentaje')).toBeInTheDocument();
-    expect(screen.getByText('Lo configura Booster')).toBeInTheDocument();
-    // El despachador es gestor: también puede pedir a Booster.
-    expect(screen.getByRole('button', { name: 'Pedir a Booster' })).toBeEnabled();
+    expect(screen.queryByRole('combobox', { name: /fuente/i })).toBeNull();
+    expect(screen.getByText('No envía combustible')).toBeInTheDocument();
+    // El despachador es gestor: también puede pedir que configuren el equipo.
+    expect(screen.getByRole('button', { name: 'Pedir que configuren el equipo' })).toBeEnabled();
     expect(screen.getByText(/solo el dueño o un administrador puede cambiar/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /guardar cambios/i }));
     await waitFor(() => expect(patch).toHaveBeenCalled());
     const body = patch.mock.calls[0]?.[1] as Record<string, unknown>;
     expect(body.capacidad_estanque_l).toBeUndefined();
-    expect(body.fuente_combustible_can).toBeUndefined();
+    expect(body).not.toHaveProperty('fuente_combustible_can');
     expect(body.capacity_kg).toBe(5000);
   });
 
-  it('al crear un vehículo el dueño no manda la fuente CAN: la configura Booster', async () => {
+  it('al crear un vehículo no se elige ni se muestra fuente: todavía no hay datos del equipo', async () => {
     const post = vi.spyOn(api, 'post').mockResolvedValue({ vehicle: makeVehicleRow() });
     providedContext = { kind: 'onboarded', me: makeMe() };
     wrap(<VehiculosNuevoRoute />);
-    expect(await screen.findByText('Lo configura Booster')).toBeInTheDocument();
-    expect(screen.queryByRole('combobox', { name: 'Fuente CAN de combustible' })).toBeNull();
-    // En el alta todavía no hay vehículo al que pedirle la configuración.
-    expect(screen.queryByRole('button', { name: 'Pedir a Booster' })).toBeNull();
+    expect(await screen.findByLabelText('Capacidad del estanque (L)')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /fuente/i })).toBeNull();
+    expect(screen.queryByTestId('fuente-detectada')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Pedir que configuren el equipo' })).toBeNull();
     fireEvent.change(screen.getByLabelText(/^Patente/), { target: { value: 'BCDF12' } });
     fireEvent.change(screen.getByLabelText(/^Carrocería/), { target: { value: 'plano' } });
     fireEvent.change(screen.getByLabelText(/^Capacidad \(kg\)/), { target: { value: '5000' } });
     fireEvent.click(screen.getByRole('button', { name: /crear vehículo/i }));
     await waitFor(() => expect(post).toHaveBeenCalled());
     const body = post.mock.calls[0]?.[1] as Record<string, unknown>;
-    expect(body.fuente_combustible_can).toBeUndefined();
+    expect(body).not.toHaveProperty('fuente_combustible_can');
     expect(body).toHaveProperty('capacidad_estanque_l');
   });
 });

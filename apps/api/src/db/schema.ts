@@ -3788,7 +3788,7 @@ export const solicitudesBooster = pgTable(
     empresaIdx: index('idx_solicitudes_booster_empresa').on(table.empresaId),
     tipoCheck: check(
       'chk_solicitudes_booster_tipo',
-      sql`${table.tipo} IN ('configurar_fuente_combustible')`,
+      sql`${table.tipo} IN ('configurar_fuente_combustible', 'configurar_equipo_combustible')`,
     ),
     estadoCheck: check(
       'chk_solicitudes_booster_estado',
