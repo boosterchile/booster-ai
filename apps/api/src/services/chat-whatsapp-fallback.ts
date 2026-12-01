@@ -43,6 +43,7 @@ import {
 } from '@booster-ai/notification-fan-out';
 import type { WhatsAppContentSender } from '@booster-ai/whatsapp-client';
 import { and, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { viajeDeLaAsignacion } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { assignments, chatMessages, memberships, trips, users } from '../db/schema.js';
 import { pickOperationalWhatsappRecipients } from './pick-whatsapp-recipients.js';
@@ -100,7 +101,7 @@ export async function procesarMensajesNoLeidos(opts: {
     })
     .from(chatMessages)
     .innerJoin(assignments, eq(assignments.id, chatMessages.assignmentId))
-    .innerJoin(trips, eq(trips.id, assignments.tripId))
+    .innerJoin(trips, viajeDeLaAsignacion())
     .innerJoin(users, eq(users.id, chatMessages.senderUserId))
     .where(
       and(

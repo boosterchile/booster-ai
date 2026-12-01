@@ -23,6 +23,7 @@
 
 import type { Logger } from '@booster-ai/logger';
 import { eq } from 'drizzle-orm';
+import { viajeDeLaAsignacion } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { assignments, trips } from '../db/schema.js';
 import { RoutesApiError, computeRoutes } from './routes-api.js';
@@ -59,7 +60,7 @@ export async function persistEcoRoutePolyline(opts: {
       destinationAddress: trips.destinationAddressRaw,
     })
     .from(assignments)
-    .innerJoin(trips, eq(trips.id, assignments.tripId))
+    .innerJoin(trips, viajeDeLaAsignacion())
     .where(eq(assignments.id, assignmentId))
     .limit(1);
 

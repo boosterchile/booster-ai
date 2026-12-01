@@ -1,4 +1,5 @@
 import { and, eq, isNotNull, ne, sql } from 'drizzle-orm';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { vehiculoDeAsignacion } from '../db/configuracion-de-asignacion.js';
 import { assignments, empresas, tripMetrics, trips, vehicles } from '../db/schema.js';
@@ -72,7 +73,7 @@ export async function indicadoresNegocio(opts: {
   const filasMedidos = await db
     .select({ n: sql<string>`count(distinct ${vehiculoDeAsignacion})` })
     .from(assignments)
-    .innerJoin(tripMetrics, eq(tripMetrics.tripId, assignments.tripId))
+    .innerJoin(tripMetrics, asignacionDelViaje(tripMetrics.tripId))
     .where(empresaId ? and(eq(assignments.empresaId, empresaId), medido) : medido);
 
   let documentosPendientes = 0;

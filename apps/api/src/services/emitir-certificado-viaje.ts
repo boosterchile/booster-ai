@@ -33,6 +33,7 @@ import {
 } from '@booster-ai/certificate-generator';
 import type { Logger } from '@booster-ai/logger';
 import { eq, sql } from 'drizzle-orm';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { vehiculoDeAsignacion } from '../db/configuracion-de-asignacion.js';
 import {
@@ -142,7 +143,7 @@ export async function armarDatosEmision(opts: {
       deliveryDistanceM: assignments.deliveryDistanceM,
     })
     .from(assignments)
-    .where(eq(assignments.tripId, tripId))
+    .where(asignacionDelViaje(tripId))
     .limit(1);
   const assignment = assignmentRows[0];
 

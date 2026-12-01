@@ -23,6 +23,7 @@ import {
 } from '@booster-ai/carbon-calculator';
 import type { Logger } from '@booster-ai/logger';
 import { and, eq, isNull, sql } from 'drizzle-orm';
+import { viajeDeLaAsignacion } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { assignments, metricasRuta, tripEvents, tripMetrics, trips, users } from '../db/schema.js';
 import {
@@ -175,7 +176,7 @@ async function preparar(
     const servicios = await db
       .select({ trip: trips, metrics: tripMetrics, pickedUpAt: assignments.pickedUpAt })
       .from(assignments)
-      .innerJoin(trips, eq(trips.id, assignments.tripId))
+      .innerJoin(trips, viajeDeLaAsignacion())
       .innerJoin(tripMetrics, eq(tripMetrics.tripId, trips.id))
       .where(eq(assignments.rutaId, rutaId))
       .orderBy(trips.createdAt, trips.id);

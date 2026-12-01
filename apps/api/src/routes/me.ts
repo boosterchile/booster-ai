@@ -4,6 +4,7 @@ import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { correoEnListaRespaldo, tieneAccesoPlataforma } from '../auth/acceso-plataforma.js';
 import { config as appConfig } from '../config.js';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { asignacionConConductor, vehiculoDeAsignacion } from '../db/configuracion-de-asignacion.js';
 import {
@@ -402,7 +403,7 @@ export function createMeRoutes(opts: { db: Db; logger: Logger }) {
         rutaId: assignments.rutaId,
       })
       .from(assignments)
-      .innerJoin(trips, eq(trips.id, assignments.tripId))
+      .innerJoin(trips, asignacionDelViaje())
       .leftJoin(empresas, eq(empresas.id, assignments.empresaId))
       .leftJoin(vehicles, eq(vehicles.id, vehiculoDeAsignacion))
       .where(and(asignacionConConductor(user.id), inArray(assignments.status, ACTIVE_STATUSES)))
@@ -458,7 +459,7 @@ export function createMeRoutes(opts: { db: Db; logger: Logger }) {
             .innerJoin(
               assignments,
               and(
-                eq(assignments.tripId, paradasRuta.tripId),
+                asignacionDelViaje(paradasRuta.tripId),
                 eq(assignments.rutaId, paradasRuta.rutaId),
               ),
             )

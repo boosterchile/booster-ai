@@ -34,6 +34,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 // `appConfig` (no `config`) para no chocar con el `config` de cert que
 // recibe la función como opt parameter (`opts.config: Partial<EmitirCertificadoConfig>`).
 import { config as appConfig } from '../config.js';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import {
   assignments,
@@ -193,7 +194,7 @@ export async function confirmarEntregaViaje(opts: {
         deliveredAt: assignments.deliveredAt,
       })
       .from(assignments)
-      .where(eq(assignments.tripId, tripId))
+      .where(asignacionDelViaje(tripId))
       .limit(1);
     const assignment = assignmentRows[0];
 
@@ -312,7 +313,7 @@ export async function confirmarEntregaViaje(opts: {
         deliveryPositionSource: evidencia.fuente,
         deliveryReceiverName: receptorNombre,
       })
-      .where(and(eq(assignments.id, assignment.id), eq(assignments.tripId, tripId)));
+      .where(and(eq(assignments.id, assignment.id), asignacionDelViaje(tripId)));
 
     // (8) Audit event — quién/cómo confirmó.
     // El enum tripEventSourceEnum acepta 'web' | 'whatsapp' | 'api' | 'sistema'.
@@ -451,7 +452,7 @@ export async function confirmarEntregaViaje(opts: {
     const asgForLiq = await db
       .select({ id: assignments.id })
       .from(assignments)
-      .where(eq(assignments.tripId, tripId))
+      .where(asignacionDelViaje(tripId))
       .limit(1);
     const assignmentIdForLiq = asgForLiq[0]?.id;
     if (assignmentIdForLiq) {

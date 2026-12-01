@@ -3,6 +3,7 @@ import type { Logger } from '@booster-ai/logger';
 import { and, asc, desc, eq, gt, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { asignacionDelViaje, viajeDeLaAsignacion } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { asignacionConVehiculo } from '../db/configuracion-de-asignacion.js';
 import {
@@ -213,8 +214,8 @@ export function createAdminFlotaPlataformaRoutes(opts: { db: Db; logger: Logger 
             certificateIssuedAt: tripMetrics.certificateIssuedAt,
           })
           .from(assignments)
-          .innerJoin(trips, eq(trips.id, assignments.tripId))
-          .leftJoin(tripMetrics, eq(tripMetrics.tripId, assignments.tripId))
+          .innerJoin(trips, asignacionDelViaje())
+          .leftJoin(tripMetrics, viajeDeLaAsignacion(tripMetrics.tripId))
           .where(asignacionConVehiculo(vehiculoId))
           .orderBy(desc(assignments.acceptedAt))
           .limit(MAX_VIAJES);

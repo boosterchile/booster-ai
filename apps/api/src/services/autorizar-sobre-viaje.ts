@@ -1,4 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { conductorDeAsignacion } from '../db/configuracion-de-asignacion.js';
 import { assignments, trips } from '../db/schema.js';
@@ -52,7 +53,7 @@ export async function autorizarSobreViaje(
     .select({ empresaId: assignments.empresaId, driverUserId: conductorDeAsignacion })
     .from(assignments)
     .where(
-      and(eq(assignments.tripId, tripId), inArray(assignments.status, ASSIGNMENT_ESTADOS_VIGENTES)),
+      and(asignacionDelViaje(tripId), inArray(assignments.status, ASSIGNMENT_ESTADOS_VIGENTES)),
     )
     .limit(1);
   const asg = asgRows[0];

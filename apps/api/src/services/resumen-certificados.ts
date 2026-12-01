@@ -1,5 +1,6 @@
 import type { Presentacion } from '@booster-ai/certificate-generator';
 import { type SQL, and, eq, isNotNull, sql } from 'drizzle-orm';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { assignments, tripMetrics, trips } from '../db/schema.js';
 import { presentacionDesdeMetricas } from './presentacion-huella.js';
@@ -77,7 +78,7 @@ export async function resumenCertificados(opts: {
     })
     .from(tripMetrics)
     .innerJoin(trips, eq(trips.id, tripMetrics.tripId))
-    .leftJoin(assignments, eq(assignments.tripId, trips.id))
+    .leftJoin(assignments, asignacionDelViaje())
     .where(and(...condiciones))
     .groupBy(tripMetrics.certificationLevel, tripMetrics.routeDataSource, tripMetrics.coveragePct);
 

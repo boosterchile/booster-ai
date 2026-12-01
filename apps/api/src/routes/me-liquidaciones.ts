@@ -4,6 +4,7 @@ import { desc, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { denegarFinanzas } from '../auth/capacidades.js';
 import { config as appConfig } from '../config.js';
+import { viajeDeLaAsignacion } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { assignments, liquidaciones, trips } from '../db/schema.js';
 import { leerPagoViaje } from '../services/mandato-cobro/eventos-pago.js';
@@ -81,7 +82,7 @@ export function createMeLiquidacionesRoutes(opts: { db: Db; logger: Logger }) {
       })
       .from(liquidaciones)
       .innerJoin(assignments, eq(assignments.id, liquidaciones.asignacionId))
-      .innerJoin(trips, eq(trips.id, assignments.tripId))
+      .innerJoin(trips, viajeDeLaAsignacion())
       .where(eq(liquidaciones.empresaCarrierId, empresaCarrierId))
       .orderBy(desc(liquidaciones.createdAt))
       .limit(100);
