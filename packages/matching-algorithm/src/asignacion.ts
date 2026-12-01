@@ -161,3 +161,60 @@ export function consecuenciaDesistimiento(
   }
   return { tipo: 'suspension', dias: 30, revision: true, puntos };
 }
+
+export interface SuspensionPorHistorial {
+  /** Hasta cuándo la empresa no recibe cargas de Booster Spot. NULL = no está suspendida. */
+  hasta: Date | null;
+  /** Hay una suspensión de 30 días vigente: la cuenta queda en revisión. */
+  revision: boolean;
+  /** Puntos de los últimos 90 días (una no presentación vale dos). */
+  puntos: number;
+}
+
+/**
+ * La suspensión que le corresponde a una empresa por todo su historial, a la
+ * fecha `ahora`. Cada desistimiento tardío que cuenta se evalúa con los 90
+ * días anteriores a él; si le toca una suspensión, corre desde ese
+ * desistimiento. Se calcula de nuevo cada vez que el historial cambia
+ * (un desistimiento nuevo, una causa acreditada o rechazada): así acreditar
+ * una causa levanta la suspensión que ese desistimiento había causado.
+ */
+export function suspensionPorHistorial(
+  historial: readonly DesistimientoPrevio[],
+  ahora: Date,
+): SuspensionPorHistorial {
+  let hasta: Date | null = null;
+  let revision = false;
+  for (const d of historial) {
+    if (!d.tardio || d.causaAcreditada || d.en.getTime() > ahora.getTime()) {
+      continue;
+    }
+    const consecuencia = consecuenciaDesistimiento(
+      historial.filter((otro) => otro.en.getTime() <= d.en.getTime()),
+      d.en,
+    );
+    if (consecuencia.tipo !== 'suspension') {
+      continue;
+    }
+    const fin = new Date(d.en.getTime() + consecuencia.dias * DIA_MS);
+    if (fin.getTime() <= ahora.getTime()) {
+      continue;
+    }
+    if (!hasta || fin.getTime() > hasta.getTime()) {
+      hasta = fin;
+    }
+    revision = revision || consecuencia.revision;
+  }
+  return { hasta, revision, puntos: consecuenciaDesistimiento(historial, ahora).puntos };
+}
+
+/** Cuánto baja el puntaje del matching cada punto de desistimiento tardío. */
+export const PENALIZACION_PUNTAJE_POR_DESISTIMIENTO = 100;
+
+/**
+ * Cada desistimiento tardío baja la posición en el orden del matching
+ * (ADR-095 §4). El puntaje va de 0 a 1000.
+ */
+export function puntajeConDesistimientos(puntaje: number, puntos: number): number {
+  return Math.max(0, puntaje - PENALIZACION_PUNTAJE_POR_DESISTIMIENTO * Math.max(0, puntos));
+}

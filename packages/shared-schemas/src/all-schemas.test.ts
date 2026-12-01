@@ -459,6 +459,9 @@ describe('tripEvent — whitelist guardrail (Sprint S1a T1.2)', () => {
     'postulacion_retirada',
     'transportista_elegido',
     'plazo_eleccion_vencido',
+    'transportista_desistio',
+    'no_presentacion_declarada',
+    'desistimiento_resuelto',
   ] as const;
 
   it(`tripEventTypeSchema tiene exactamente ${EXPECTED_TRIP_EVENT_TYPES.length} valores (whitelist)`, () => {

@@ -2,6 +2,12 @@ import { DEFAULT_WEIGHTS_V2, type WeightsV2 } from '@booster-ai/matching-algorit
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { config as appConfig } from '../../src/config.js';
 
+// ADR-095 §4: el matching consulta quién desistió y sus puntos. Sin efecto acá.
+vi.mock('../../src/services/desistimiento-transportista.js', () => ({
+  empresasQueDesistieron: vi.fn(async () => []),
+  puntosDeDesistimiento: vi.fn(async () => new Map()),
+}));
+
 /**
  * Tests del wire v2 del orchestrator de matching (ADR-033).
  *

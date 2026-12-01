@@ -8,9 +8,10 @@ import {
   type SolicitudRanking,
   type VehicleCandidate,
   compararCandidatas,
+  puntajeConDesistimientos,
 } from '@booster-ai/matching-algorithm';
 import { esEstadoViaje, puedeTransicionar } from '@booster-ai/trip-state-machine';
-import { and, eq, gte, inArray } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, lte, notInArray, or } from 'drizzle-orm';
 import { config as appConfig } from '../config.js';
 import type { Db } from '../db/client.js';
 import {
@@ -24,6 +25,7 @@ import {
 } from '../db/schema.js';
 import { getBusinessCounter } from '../observability/business-metrics.js';
 import { setResultAttributes, withBusinessSpan } from '../observability/business-span.js';
+import { empresasQueDesistieron, puntosDeDesistimiento } from './desistimiento-transportista.js';
 import { type ModoElegibilidad, cargarCandidatasPorCarga } from './matching-elegibilidad.js';
 import { type RankeadorMatching, rankeadorLocal } from './matching-ranking.js';
 import { buildCandidateV2, lookupCarriersForV2 } from './matching-v2-lookups.js';
@@ -202,6 +204,9 @@ async function runMatchingInner(opts: RunMatchingOptions): Promise<MatchingResul
         return await finalizeNoCandidates(tx, trip.id, 'no_carrier_in_origin_region');
       }
 
+      const ahora = new Date();
+      const desistieron = await empresasQueDesistieron(tx, trip.id);
+
       // Filtrar empresas que efectivamente son transportistas activos.
       const candidateEmpresas = await tx
         .select()
@@ -214,6 +219,11 @@ async function runMatchingInner(opts: RunMatchingOptions): Promise<MatchingResul
             // servicios-por-empresa: sin el servicio de ofertas de carga la
             // empresa no es candidata, aunque tenga zona y vehículo.
             eq(empresas.recibeOfertasCarga, true),
+            // ADR-095 §4: una empresa suspendida por desistimientos tardíos no
+            // recibe cargas de Booster Spot hasta que termine la suspensión.
+            or(isNull(empresas.spotSuspendidaHasta), lte(empresas.spotSuspendidaHasta, ahora)),
+            // Quien desistió de esta carga no vuelve a ser invitado a ella.
+            ...(desistieron.length > 0 ? [notInArray(empresas.id, desistieron)] : []),
           ),
         );
       if (candidateEmpresas.length === 0) {
@@ -358,11 +368,18 @@ async function runMatchingInner(opts: RunMatchingOptions): Promise<MatchingResul
           precioPublicadoClp: trip.proposedPriceClp,
           comisionPctAplicada: trip.comisionPctAplicada,
         }) ?? 0;
+      // ADR-095 §4: cada desistimiento tardío baja la posición de la empresa
+      // en el orden que ve el generador. No cambia a quién se invita.
+      const puntos = await puntosDeDesistimiento(
+        tx,
+        resultado.top.map((c) => c.empresaId),
+        ahora,
+      );
       const offerRowsToInsert = resultado.top.map((c) => ({
         tripId: trip.id,
         empresaId: c.empresaId,
         suggestedVehicleId: c.vehicleId,
-        score: c.scoreInt,
+        score: puntajeConDesistimientos(c.scoreInt, puntos.get(c.empresaId) ?? 0),
         status: 'pendiente' as const,
         proposedPriceClp: proposedPrice,
         expiresAt,

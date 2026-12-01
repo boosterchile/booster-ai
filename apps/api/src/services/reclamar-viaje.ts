@@ -8,6 +8,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { empresas, offers, trips, zones } from '../db/schema.js';
 import { setResultAttributes, withBusinessSpan } from '../observability/business-span.js';
+import { empresasQueDesistieron } from './desistimiento-transportista.js';
 import type { NotifyTrackingLinkEmailDeps } from './notify-tracking-link-email.js';
 import type { NotifyTrackingLinkDeps } from './notify-tracking-link.js';
 import { type AcceptOfferResult, TripNotAcceptableError, acceptOffer } from './offer-actions.js';
@@ -104,6 +105,7 @@ async function reclamarViajeInner(opts: ReclamarViajeOptions): Promise<ReclamarV
       id: empresas.id,
       isTransportista: empresas.isTransportista,
       status: empresas.status,
+      spotSuspendidaHasta: empresas.spotSuspendidaHasta,
     })
     .from(empresas)
     .where(eq(empresas.id, empresaId))
@@ -111,6 +113,10 @@ async function reclamarViajeInner(opts: ReclamarViajeOptions): Promise<ReclamarV
   const empresa = empresaRows[0];
   if (!empresa || !empresa.isTransportista || empresa.status !== 'activa') {
     throw new EmpresaNoTransportistaError(empresaId);
+  }
+  // ADR-095 §4: suspendida por desistimientos tardíos, no toma cargas de Booster Spot.
+  if (empresa.spotSuspendidaHasta && empresa.spotSuspendidaHasta.getTime() > Date.now()) {
+    throw new ViajeNoReclamableError(tripId, 'empresa_suspendida');
   }
 
   const tripRows = await db
@@ -142,6 +148,10 @@ async function reclamarViajeInner(opts: ReclamarViajeOptions): Promise<ReclamarV
   }
   if (!trip.originRegionCode) {
     throw new ViajeNoReclamableError(tripId, 'sin_region_origen');
+  }
+  // Quien desistió de esta carga no la vuelve a tomar.
+  if ((await empresasQueDesistieron(db, tripId)).includes(empresaId)) {
+    throw new ViajeNoReclamableError(tripId, 'desistio_de_esta_carga');
   }
   // ADR-094, frente 3: el precio canónico del reclamo es lo que recibe el
   // transportista (precio del viaje menos la comisión congelada). Sin tasa

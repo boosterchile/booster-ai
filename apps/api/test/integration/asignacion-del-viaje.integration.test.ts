@@ -15,9 +15,8 @@ import { type TestDbHandle, createTestDb } from '../helpers/test-db.js';
  * frente 4 parte 1): con dos asignaciones en un viaje, la del que desistió
  * (sustituida) y la del reemplazo, «la asignación del viaje» es la segunda.
  *
- * El UNIQUE de `viaje_id` sigue en la tabla hasta la parte 2. Cada prueba lo
- * quita dentro de una transacción que se revierte, para ensayar el estado que
- * la parte 2 deja y no tocar la base de las demás pruebas.
+ * La migración 0100 quitó el UNIQUE de `viaje_id`. Cada prueba corre en una
+ * transacción que se revierte, para no dejar filas a las demás pruebas.
  */
 describe('integration: la asignación del viaje con una asignación sustituida (0099)', () => {
   let handle: TestDbHandle;

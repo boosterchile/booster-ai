@@ -1,6 +1,6 @@
 import type { Logger } from '@booster-ai/logger';
 import { and, eq } from 'drizzle-orm';
-import { viajeDeLaAsignacion } from '../db/asignacion-del-viaje.js';
+import { asignacionDelViaje, viajeDeLaAsignacion } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { vehiculoDeAsignacion } from '../db/configuracion-de-asignacion.js';
 import { assignments, tripMetrics, trips, vehicles } from '../db/schema.js';
@@ -71,7 +71,7 @@ export async function obtenerTrazaCarga(opts: {
       distanciaEstimada: tripMetrics.distanceKmEstimated,
     })
     .from(assignments)
-    .innerJoin(trips, viajeDeLaAsignacion())
+    .innerJoin(trips, asignacionDelViaje())
     .innerJoin(vehicles, eq(vehicles.id, vehiculoDeAsignacion))
     .leftJoin(tripMetrics, viajeDeLaAsignacion(tripMetrics.tripId))
     .where(and(eq(assignments.id, assignmentId), eq(assignments.empresaId, empresaId)))

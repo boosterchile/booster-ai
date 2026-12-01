@@ -6,6 +6,12 @@ import {
   runMatching,
 } from '../../src/services/matching.js';
 
+// ADR-095 §4: el matching consulta quién desistió y sus puntos. Sin efecto acá.
+vi.mock('../../src/services/desistimiento-transportista.js', () => ({
+  empresasQueDesistieron: vi.fn(async () => []),
+  puntosDeDesistimiento: vi.fn(async () => new Map()),
+}));
+
 const noop = (): void => undefined;
 const noopLogger = {
   trace: noop,

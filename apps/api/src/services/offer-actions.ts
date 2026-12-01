@@ -20,6 +20,7 @@ import {
 import { setResultAttributes, withBusinessSpan } from '../observability/business-span.js';
 import { calcularMetricasEstimadas } from './calcular-metricas-viaje.js';
 import { crearRutaDeAsignacion } from './crear-ruta-de-asignacion.js';
+import { soltarEnlaceDeSeguimiento } from './enlace-de-seguimiento-heredado.js';
 import {
   type NotifyTrackingLinkEmailDeps,
   notifyTrackingLinkEmailAtAssignment,
@@ -198,6 +199,10 @@ export async function asignarOfertaEnTx(
   // Phase 5 PR-L1 — generamos `publicTrackingToken` UUID v4 al insert
   // para habilitar el tracking público del consignee/shipper sin auth
   // (futuro WhatsApp template + página /tracking/:token).
+  //
+  // ADR-095 §4: si la carga viene de un desistimiento, la asignación nueva
+  // hereda el enlace de la anterior, para que el destinatario no lo pierda.
+  const heredada = await soltarEnlaceDeSeguimiento(tx, { tripId: offer.tripId, now });
   const [assignment] = await tx
     .insert(assignments)
     .values({
@@ -208,7 +213,8 @@ export async function asignarOfertaEnTx(
       status: 'asignado',
       agreedPriceClp: offer.proposedPriceClp,
       acceptedAt: now,
-      publicTrackingToken: randomUUID(),
+      publicTrackingToken: heredada?.token ?? randomUUID(),
+      trackingTokenExpiresAt: heredada?.expira ?? null,
     })
     .returning();
   if (!assignment) {

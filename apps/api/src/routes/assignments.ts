@@ -31,7 +31,11 @@ import {
   puedeAsignarViaje,
   veSoloSuViaje,
 } from '../auth/capacidades.js';
-import { asignacionDelViaje, viajeDeLaAsignacion } from '../db/asignacion-del-viaje.js';
+import {
+  asignacionDelViaje,
+  asignacionVigente,
+  viajeDeLaAsignacion,
+} from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import {
   asignacionConConductor,
@@ -39,6 +43,7 @@ import {
   vehiculoDeAsignacion,
 } from '../db/configuracion-de-asignacion.js';
 import {
+  CAUSAS_DESISTIMIENTO,
   assignments,
   empresas as empresasTable,
   posicionesMovilConductor,
@@ -62,6 +67,7 @@ import {
   VehicleNotAssignableError,
   asignarConductorAAssignment,
 } from '../services/asignar-conductor-a-assignment.js';
+import { buscarReemplazo } from '../services/buscar-reemplazo.js';
 import { calcularMetricasEstimadas } from '../services/calcular-metricas-viaje.js';
 import { cambiaComercial, cambiaHuella } from '../services/cambio-carga-valores.js';
 import { explicarCoberturaCero } from '../services/clasificar-cobertura-cero.js';
@@ -71,6 +77,14 @@ import {
 } from '../services/confirmar-entrega-viaje.js';
 import { confirmarRecogidaViaje } from '../services/confirmar-recogida-viaje.js';
 import { coordenadaGpsValidaSql } from '../services/coordenada-gps.js';
+import {
+  type DesistimientoListado,
+  HORAS_PARA_EVIDENCIA,
+  desistirDeViaje,
+  listarDesistimientosDeEmpresa,
+  puedeSubirEvidencia,
+  registrarEvidencia,
+} from '../services/desistimiento-transportista.js';
 import {
   type EcoRoutingDeps,
   evaluarEcoRoutingAsignacion,
@@ -85,6 +99,7 @@ import { getAssignmentEcoRoute } from '../services/get-assignment-eco-route.js';
 import { listarMensajesCortos, marcarMensajesLeidos } from '../services/mensajes-cortos.js';
 import type { EmailSender } from '../services/notifications/email-sender.js';
 import { notifyCambioCarga } from '../services/notify-cambio-carga.js';
+import type { NotifyOfferDeps } from '../services/notify-offer.js';
 import { obtenerTrazaCarga } from '../services/obtener-traza-carga.js';
 import { precioOfertaTransportista } from '../services/precio-oferta.js';
 import { presentacionDesdeMetricas } from '../services/presentacion-huella.js';
@@ -244,8 +259,41 @@ export function createAssignmentsRoutes(opts: {
    * una evaluación best-effort. Ausente → `driver-position` no evalúa.
    */
   ecoRouting?: EcoRoutingDeps | undefined;
+  /**
+   * Aviso de oferta a los transportistas: lo usa el matching que busca
+   * reemplazo cuando el asignado desiste (ADR-095 §4). Ausente: las ofertas
+   * se crean sin avisar.
+   */
+  notify?: NotifyOfferDeps | undefined;
 }) {
   const app = new Hono();
+
+  /**
+   * ADR-095 §5: desiste quien gestiona la transportista (dueño, administrador
+   * o despachador). El conductor y el visualizador no.
+   */
+  const denegarDesistir = (c: Context, userContext: Parameters<typeof ctxDeUserContext>[0]) => {
+    const ctx = ctxDeUserContext(userContext);
+    return ctx && puedeAsignarViaje(ctx)
+      ? null
+      : c.json(
+          { error: 'forbidden', code: 'capability_denied', capability: 'puedeAsignarViaje' },
+          403,
+        );
+  };
+
+  const desistimientoDto = (d: DesistimientoListado) => ({
+    id: d.id,
+    tracking_code: d.trackingCode,
+    origen: d.origen,
+    destino: d.destino,
+    desistido_en: d.desistidoEn,
+    tardio: d.tardio,
+    no_presentacion: d.noPresentacion,
+    causa: d.causa,
+    tiene_respaldo: d.tieneEvidencia,
+    resolucion: d.resolucion,
+  });
 
   function requireCarrierAuth(c: Context) {
     const userContext = c.get('userContext');
@@ -299,6 +347,202 @@ export function createAssignmentsRoutes(opts: {
   // eso cambia se agrega un `limit` explícito — un tope implícito acá sería
   // peor que ninguno, porque escondería servicios sin avisar.
   // ---------------------------------------------------------------------
+  // ---------------------------------------------------------------------
+  // Desistimiento del transportista (ADR-095 §4;
+  // `.specs/asignacion-el-generador-elige`, frente 4).
+  //
+  // GET  /desistimientos — los de la empresa en los últimos 90 días, con su
+  //   suspensión vigente si la hay.
+  // POST /desistimientos/:id/evidencia — respaldo de la causa declarada
+  //   (JPEG o PNG, 8 MB), dentro de 24 horas.
+  // POST /:id/desistir — más abajo, junto a las demás acciones del viaje.
+  //
+  // Solo quien gestiona la transportista (ADR-095 §5): el conductor no.
+  // ---------------------------------------------------------------------
+  app.get('/desistimientos', async (c) => {
+    const auth = requireCarrierAuth(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const sinPermiso = denegarDesistir(c, auth.userContext);
+    if (sinPermiso) {
+      return sinPermiso;
+    }
+    const r = await listarDesistimientosDeEmpresa(opts.db, {
+      empresaId: auth.activeMembership.empresa.id,
+    });
+    const ahora = Date.now();
+    return c.json({
+      suspension: {
+        hasta: r.suspension.hasta,
+        en_revision: r.suspension.revision,
+        puntos: r.suspension.puntos,
+      },
+      desistimientos: r.desistimientos.map((d) => ({
+        ...desistimientoDto(d),
+        puede_subir_respaldo:
+          d.resolucion === 'pendiente' &&
+          ahora - d.desistidoEn.getTime() <= HORAS_PARA_EVIDENCIA * 3_600_000,
+      })),
+    });
+  });
+
+  app.post('/desistimientos/:id/evidencia', async (c) => {
+    const auth = requireCarrierAuth(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const sinPermiso = denegarDesistir(c, auth.userContext);
+    if (sinPermiso) {
+      return sinPermiso;
+    }
+    const desistimientoId = c.req.param('id');
+    const empresaId = auth.activeMembership.empresa.id;
+    return await withBusinessSpan(
+      {
+        name: 'asignacion.desistimiento_evidencia',
+        attributes: { 'booster.desistimiento_id': desistimientoId },
+      },
+      async (span) => {
+        const responder = (
+          status: 400 | 404 | 409 | 413 | 500 | 503,
+          body: { error: string; code: string; [k: string]: unknown },
+        ) => {
+          setResultAttributes(span, { 'booster.desistimiento.evidencia': body.code });
+          return c.json(body, status);
+        };
+        const permitido = await puedeSubirEvidencia(opts.db, { desistimientoId, empresaId });
+        if (!permitido.ok) {
+          return responder(permitido.code === 'desistimiento_not_found' ? 404 : 409, {
+            error: permitido.code,
+            code: permitido.code,
+          });
+        }
+        if (!opts.deliveryEvidenceBucket) {
+          opts.logger.error(
+            { desistimientoId },
+            'DELIVERY_EVIDENCE_BUCKET ausente: respaldo no guardado',
+          );
+          return responder(503, { error: 'storage_unavailable', code: 'storage_unavailable' });
+        }
+        const formData = await c.req.formData().catch(() => null);
+        const file = formData?.get('file');
+        if (!(file instanceof File)) {
+          return responder(400, { error: 'file_missing', code: 'file_missing' });
+        }
+        if (file.size > MAX_FOTO_ENTREGA_BYTES) {
+          return responder(413, {
+            error: 'file_too_large',
+            code: 'file_too_large',
+            max_bytes: MAX_FOTO_ENTREGA_BYTES,
+          });
+        }
+        const validado = await validarArchivoSubido(file);
+        if (!validado.ok) {
+          return responder(validado.status, validado.body);
+        }
+        if (validado.mime === 'application/pdf') {
+          return responder(400, { error: 'mime_not_allowed', code: 'mime_not_allowed' });
+        }
+        let ruta: string;
+        try {
+          ruta = await guardarFotoEntrega({
+            bucket: opts.deliveryEvidenceBucket,
+            assignmentId: desistimientoId,
+            buffer: validado.buffer,
+            mime: validado.mime,
+            carpeta: 'desistimientos',
+          });
+        } catch (err) {
+          opts.logger.error(
+            { err, desistimientoId },
+            'no se pudo guardar el respaldo del desistimiento',
+          );
+          return responder(500, { error: 'upload_failed', code: 'upload_failed' });
+        }
+        const r = await registrarEvidencia(opts.db, { desistimientoId, empresaId, ruta });
+        if (!r.ok) {
+          return responder(409, { error: r.code, code: r.code });
+        }
+        setResultAttributes(span, { 'booster.desistimiento.evidencia': 'guardada' });
+        return c.json({ ok: true }, 201);
+      },
+    );
+  });
+
+  const desistirBodySchema = z.object({
+    causa: z.enum(CAUSAS_DESISTIMIENTO).optional(),
+    causa_detalle: z.string().trim().max(500).optional(),
+  });
+
+  app.post('/:id/desistir', zValidator('json', desistirBodySchema), async (c) => {
+    const auth = requireCarrierAuth(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const sinPermiso = denegarDesistir(c, auth.userContext);
+    if (sinPermiso) {
+      return sinPermiso;
+    }
+    const assignmentId = c.req.param('id');
+    const body = c.req.valid('json');
+    return await withBusinessSpan(
+      { name: 'asignacion.desistir', attributes: { 'booster.assignment_id': assignmentId } },
+      async (span) => {
+        const r = await desistirDeViaje(
+          { db: opts.db, logger: opts.logger },
+          {
+            assignmentId,
+            empresaId: auth.activeMembership.empresa.id,
+            userId: auth.userContext.user.id,
+            causa: body.causa,
+            causaDetalle: body.causa_detalle,
+          },
+        );
+        if (!r.ok) {
+          setResultAttributes(span, { 'booster.desistimiento.resultado': r.code });
+          return r.code === 'assignment_not_found'
+            ? c.json({ error: r.code, code: r.code }, 404)
+            : c.json({ error: r.code, code: r.code, estado: r.estado }, 409);
+        }
+        const d = r.desistimiento;
+        setResultAttributes(span, {
+          'booster.desistimiento.resultado': 'registrado',
+          'booster.desistimiento.tardio': d.tardio,
+        });
+        getBusinessCounter('asignacion_desistimientos_total').add(1, {
+          tipo: 'desistimiento',
+          tardio: String(d.tardio),
+          con_causa: String(d.causa !== null),
+        });
+        // ADR-095 §4: Booster busca reemplazo de inmediato.
+        const reemplazo = await buscarReemplazo({
+          db: opts.db,
+          logger: opts.logger,
+          tripId: d.tripId,
+          notify: opts.notify,
+        });
+        return c.json({
+          desistimiento: {
+            id: d.id,
+            tracking_code: d.trackingCode,
+            tardio: d.tardio,
+            motivo_tardio: d.motivoTardio,
+            causa: d.causa,
+            // Con causa declarada no cuenta mientras Booster no la resuelva.
+            cuenta: d.tardio && d.causa === null,
+          },
+          suspension: {
+            hasta: d.suspension.hasta,
+            en_revision: d.suspension.revision,
+            puntos: d.suspension.puntos,
+          },
+          reemplazo_ofertado_a: reemplazo?.ofertas ?? 0,
+        });
+      },
+    );
+  });
+
   // ---------------------------------------------------------------------
   // GET /assignments/huella-mes — huella de los viajes de la empresa
   // transportista certificados en el mes en curso (hora de Santiago),
@@ -570,7 +814,7 @@ export function createAssignmentsRoutes(opts: {
         shipperLegalName: empresaShipper.legalName,
       })
       .from(assignments)
-      .innerJoin(trips, viajeDeLaAsignacion())
+      .innerJoin(trips, asignacionDelViaje())
       .leftJoin(empresasTable, eq(empresasTable.id, assignments.empresaId))
       .leftJoin(empresaShipper, eq(empresaShipper.id, trips.generadorCargaEmpresaId))
       .leftJoin(vehicles, eq(vehicles.id, vehiculoDeAsignacion))
@@ -1325,7 +1569,7 @@ export function createAssignmentsRoutes(opts: {
         teltonikaImeiEspejo: vehicles.teltonikaImeiEspejo,
       })
       .from(assignments)
-      .innerJoin(trips, viajeDeLaAsignacion())
+      .innerJoin(trips, asignacionDelViaje())
       .leftJoin(tripMetrics, eq(tripMetrics.tripId, trips.id))
       .leftJoin(vehicles, eq(vehicles.id, vehiculoDeAsignacion))
       .where(eq(assignments.id, assignmentId))
@@ -1612,7 +1856,7 @@ export function createAssignmentsRoutes(opts: {
         originLongitude: trips.originLongitude,
       })
       .from(assignments)
-      .innerJoin(trips, viajeDeLaAsignacion())
+      .innerJoin(trips, asignacionDelViaje())
       .where(eq(assignments.id, assignmentId))
       .limit(1);
     if (!assignment) {
@@ -1838,7 +2082,7 @@ export function createAssignmentsRoutes(opts: {
       })
       .from(assignments)
       .leftJoin(tripMetrics, viajeDeLaAsignacion(tripMetrics.tripId))
-      .where(eq(assignments.id, assignmentId))
+      .where(and(eq(assignments.id, assignmentId), asignacionVigente))
       .limit(1);
 
     if (!row) {
@@ -1900,7 +2144,7 @@ export function createAssignmentsRoutes(opts: {
       })
       .from(assignments)
       .leftJoin(tripMetrics, viajeDeLaAsignacion(tripMetrics.tripId))
-      .where(eq(assignments.id, assignmentId))
+      .where(and(eq(assignments.id, assignmentId), asignacionVigente))
       .limit(1);
 
     if (!row) {

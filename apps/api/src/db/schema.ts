@@ -396,6 +396,9 @@ export const tripEventTypeEnum = pgEnum('tipo_evento_viaje', [
   'postulacion_retirada',
   'transportista_elegido',
   'plazo_eleccion_vencido',
+  'transportista_desistio',
+  'no_presentacion_declarada',
+  'desistimiento_resuelto',
 ]);
 
 export const tripEventSourceEnum = pgEnum('origen_evento_viaje', [
@@ -1667,15 +1670,19 @@ export const offers = pgTable(
 );
 
 /**
- * Assignment = offer aceptada. Una sola por viaje (UNIQUE).
+ * Assignment = offer aceptada. Una sola vigente por viaje (0099, 0100).
  */
 export const assignments = pgTable(
   'asignaciones',
   {
     id: uuid('id').primaryKey().defaultRandom(),
+    /**
+     * Sin UNIQUE desde la 0100 (ADR-095 §4): un viaje acumula la asignación de
+     * quien desistió y la del reemplazo. Una sola sin sustituir, por el índice
+     * `uq_asignaciones_viaje_vigente`.
+     */
     tripId: uuid('viaje_id')
       .notNull()
-      .unique()
       .references(() => trips.id, { onDelete: 'restrict' }),
     /**
      * Nullable desde 0085 (BARH-24): viaje propio no pasa por oferta.
