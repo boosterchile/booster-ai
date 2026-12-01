@@ -2,7 +2,9 @@ import {
   type DeviationReason,
   type DeviationStatus,
   type FuelPoint,
+  type SourceCensus,
   analyzeFuel,
+  detectFuelSource,
   levelConsumption,
   reconcilePeriod,
   reconcileRefuels,
@@ -13,7 +15,9 @@ import {
   type ConsumoNivelEntrada,
   DIAS_ANALISIS_COMBUSTIBLE,
   type DesviacionConfirmadaEntrada,
+  type DeteccionFuente,
   type EstadoDesviacion,
+  type FuenteDetectada,
   type MotivoDesviacion,
   VERSION_METODO_COMBUSTIBLE,
   analisisCombustibleSchema,
@@ -66,6 +70,13 @@ const ORIGEN = {
   declared: 'declarada',
   none: 'ninguna',
 } as const;
+
+const FUENTE_DETECTADA: Record<ReturnType<typeof detectFuelSource>['source'], FuenteDetectada> = {
+  counter_and_level: 'contador_y_nivel',
+  counter: 'contador',
+  level: 'nivel',
+  none: 'ninguna',
+};
 
 const ZONA = 'America/Santiago';
 
@@ -178,6 +189,101 @@ export async function leerSerieCombustible(
   return puntos.reverse();
 }
 
+const numeroSqlSchema = z.union([z.string(), z.number()]).nullable();
+const instanteSqlSchema = z.union([z.string(), z.date()]).nullable();
+
+const filaCensoSchema = z.object({
+  puntos: numeroSqlSchema,
+  puntos83: numeroSqlSchema,
+  ultima83: instanteSqlSchema,
+  avance83: numeroSqlSchema,
+  puntos89: numeroSqlSchema,
+  ultima89: instanteSqlSchema,
+  distintos89: numeroSqlSchema,
+});
+
+function instanteMs(valor: string | Date | null): number | null {
+  if (valor == null) {
+    return null;
+  }
+  const ms = (valor instanceof Date ? valor : new Date(valor)).getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/** Una fila del censo como entrada de la detección. IO 83 viene en décimas de litro. */
+export function filaACenso(fila: unknown): SourceCensus {
+  const f = filaCensoSchema.parse(fila);
+  const avance = numero(f.avance83);
+  return {
+    points: numero(f.puntos) ?? 0,
+    counterPoints: numero(f.puntos83) ?? 0,
+    counterLastMs: instanteMs(f.ultima83),
+    counterAdvanceL: avance != null ? avance / 10 : null,
+    levelPoints: numero(f.puntos89) ?? 0,
+    levelLastMs: instanteMs(f.ultima89),
+    levelDistinct: numero(f.distintos89) ?? 0,
+  };
+}
+
+/**
+ * Qué IO de combustible manda un camión en la ventana, con una sola consulta
+ * agregada y sin leer la serie (`.specs/fuente-combustible-por-datos`). Un
+ * valor que no es número no cuenta como lectura.
+ */
+export async function leerCensoFuente(
+  db: Db,
+  vehiculoId: string,
+  desde: Date,
+  hasta: Date,
+): Promise<SourceCensus> {
+  const t = telemetryPoints;
+  const c83 = sql`CASE WHEN ${t.ioData} ->> '83' ~ '^[0-9]+(\.[0-9]+)?$' THEN (${t.ioData} ->> '83')::numeric END`;
+  const n89 = sql`CASE WHEN ${t.ioData} ->> '89' ~ '^[0-9]+(\.[0-9]+)?$' THEN (${t.ioData} ->> '89')::numeric END`;
+  // rls-allowlist: trabajo programado de Booster; el vehículo viene de la flota activa.
+  const resultado: { rows: unknown[] } = await db.execute(sql`
+    SELECT
+      count(*) AS puntos,
+      count(${c83}) AS puntos83,
+      max(${t.timestampDevice}) FILTER (WHERE ${c83} IS NOT NULL) AS ultima83,
+      max(${c83}) - min(${c83}) AS avance83,
+      count(${n89}) AS puntos89,
+      max(${t.timestampDevice}) FILTER (WHERE ${n89} IS NOT NULL) AS ultima89,
+      count(DISTINCT ${n89}) AS distintos89
+    FROM ${t}
+    WHERE ${t.vehicleId} = ${vehiculoId}
+      AND ${t.timestampDevice} >= ${desde}
+      AND ${t.timestampDevice} <= ${hasta}
+  `);
+  return filaACenso(resultado.rows[0]);
+}
+
+function porcentaje(fraccion: number): number {
+  return Math.round(fraccion * 1000) / 10;
+}
+
+/** La detección de la fuente (D5) con los datos que la justifican, como se guarda. */
+export function deteccionDesdeCenso(censo: SourceCensus, ahora: Date): DeteccionFuente {
+  const d = detectFuelSource(censo, ahora.getTime());
+  return {
+    fuente: FUENTE_DETECTADA[d.source],
+    puntos: censo.points,
+    contador: {
+      detectado: d.counter,
+      porcentaje_puntos: porcentaje(d.counterShare),
+      ultima_lectura_en:
+        censo.counterLastMs != null ? new Date(censo.counterLastMs).toISOString() : null,
+      avance_l: censo.counterAdvanceL != null ? redondear1(censo.counterAdvanceL) : null,
+    },
+    nivel: {
+      detectado: d.level,
+      porcentaje_puntos: porcentaje(d.levelShare),
+      ultima_lectura_en:
+        censo.levelLastMs != null ? new Date(censo.levelLastMs).toISOString() : null,
+      valores_distintos: censo.levelDistinct,
+    },
+  };
+}
+
 export interface CargaParaAnalisis {
   id: string;
   cargadaEn: Date;
@@ -194,6 +300,8 @@ export function armarAnalisisCombustible(opts: {
   capacidadDeclaradaL: number | null;
   /** La fuente CAN provisionada del camión; null se guarda como `sin_sensor`. */
   fuenteCombustibleCan: string | null;
+  /** Lo que envía el equipo en la ventana (`.specs/fuente-combustible-por-datos`). */
+  deteccion: DeteccionFuente;
   cargas: readonly CargaParaAnalisis[];
   desde: Date;
   hasta: Date;
@@ -265,6 +373,7 @@ export function armarAnalisisCombustible(opts: {
     hasta: opts.hasta.toISOString(),
     puntos: opts.puntos.length,
     fuente_combustible_can: opts.fuenteCombustibleCan ?? 'sin_sensor',
+    fuente_detectada: opts.deteccion,
     calibracion: {
       litros_por_punto: lpp != null ? Math.round(lpp * 100) / 100 : null,
       origen: ORIGEN[cal.source],
@@ -334,6 +443,7 @@ export interface VehiculoParaAnalisis {
 
 export interface DepsAnalisisFlota {
   listarVehiculos: () => Promise<VehiculoParaAnalisis[]>;
+  leerCenso: (vehiculoId: string, desde: Date, hasta: Date) => Promise<SourceCensus>;
   leerSerie: (vehiculoId: string, desde: Date, hasta: Date) => Promise<FuelPoint[]>;
   leerCargas: (vehiculoId: string, desde: Date, hasta: Date) => Promise<CargaParaAnalisis[]>;
   guardar: (fila: {
@@ -356,20 +466,43 @@ export async function analizarCombustibleFlota(opts: {
   ahora: Date;
   logger: LoggerMinimo;
   deps: DepsAnalisisFlota;
-}): Promise<{ analizados: number; fallidos: number; confirmadas: number }> {
+}): Promise<{
+  analizados: number;
+  fallidos: number;
+  confirmadas: number;
+  detectadas: Record<FuenteDetectada, number>;
+}> {
   const hasta = opts.ahora;
   const desde = new Date(hasta.getTime() - DIAS_ANALISIS_COMBUSTIBLE * MS_DIA);
   let analizados = 0;
   let fallidos = 0;
   let confirmadas = 0;
+  const detectadas: Record<FuenteDetectada, number> = {
+    contador_y_nivel: 0,
+    contador: 0,
+    nivel: 0,
+    ninguna: 0,
+  };
   for (const vehiculo of await opts.deps.listarVehiculos()) {
     try {
-      const puntos = await opts.deps.leerSerie(vehiculo.id, desde, hasta);
+      const deteccion = deteccionDesdeCenso(
+        await opts.deps.leerCenso(vehiculo.id, desde, hasta),
+        opts.ahora,
+      );
+      detectadas[deteccion.fuente] += 1;
+      // La serie se lee si el camión manda combustible, o si está configurado
+      // como hasta hoy (entrega 1: lo que ve el cliente no cambia).
+      const configurado = (vehiculo.fuenteCombustibleCan ?? 'sin_sensor') !== 'sin_sensor';
+      const puntos =
+        configurado || deteccion.fuente !== 'ninguna'
+          ? await opts.deps.leerSerie(vehiculo.id, desde, hasta)
+          : [];
       const cargas = await opts.deps.leerCargas(vehiculo.id, desde, hasta);
       const analisis = armarAnalisisCombustible({
         puntos,
         capacidadDeclaradaL: vehiculo.capacidadEstanqueL,
         fuenteCombustibleCan: vehiculo.fuenteCombustibleCan,
+        deteccion,
         cargas,
         desde,
         hasta,
@@ -387,10 +520,10 @@ export async function analizarCombustibleFlota(opts: {
     }
   }
   opts.logger.info(
-    { analizados, fallidos, confirmadas },
+    { analizados, fallidos, confirmadas, detectadas },
     'análisis de combustible de la flota listo',
   );
-  return { analizados, fallidos, confirmadas };
+  return { analizados, fallidos, confirmadas, detectadas };
 }
 
 /** Las dependencias reales del trabajo, contra la base. */
@@ -406,13 +539,9 @@ export function depsAnalisisDb(db: Db): DepsAnalisisFlota {
           fuenteCombustibleCan: vehicles.fuenteCombustibleCan,
         })
         .from(vehicles)
-        .where(
-          and(
-            isNotNull(vehicles.teltonikaImei),
-            ne(vehicles.fuenteCombustibleCan, 'sin_sensor'),
-            ne(vehicles.vehicleStatus, 'retirado'),
-          ),
-        );
+        // Todos los camiones con equipo: la fuente se detecta desde los datos
+        // (`.specs/fuente-combustible-por-datos`).
+        .where(and(isNotNull(vehicles.teltonikaImei), ne(vehicles.vehicleStatus, 'retirado')));
       return filas.map((f) => ({
         id: f.id,
         empresaId: f.empresaId,
@@ -420,6 +549,7 @@ export function depsAnalisisDb(db: Db): DepsAnalisisFlota {
         fuenteCombustibleCan: f.fuenteCombustibleCan,
       }));
     },
+    leerCenso: (vehiculoId, desde, hasta) => leerCensoFuente(db, vehiculoId, desde, hasta),
     leerSerie: (vehiculoId, desde, hasta) => leerSerieCombustible(db, vehiculoId, desde, hasta),
     leerCargas: async (vehiculoId, desde, hasta) => {
       // rls-allowlist: trabajo programado de Booster; el vehículo viene de la flota activa.
@@ -473,7 +603,12 @@ export function leerResultado(resultado: unknown): AnalisisCombustible | null {
   return leido.data;
 }
 
-/** Los análisis guardados de los camiones de una empresa, por vehículo. */
+/**
+ * Los análisis guardados de los camiones de una empresa, por vehículo, para
+ * Booster Fleet. Entrega 1 de `.specs/fuente-combustible-por-datos`: el trabajo
+ * analiza también los camiones en `sin_sensor` que mandan combustible, pero el
+ * cliente sigue viendo solo los configurados hasta la entrega 2.
+ */
 export async function leerAnalisisDeEmpresa(
   db: Db,
   empresaId: string,
@@ -488,7 +623,7 @@ export async function leerAnalisisDeEmpresa(
   const porVehiculo = new Map<string, AnalisisCombustible>();
   for (const fila of filas) {
     const analisis = leerResultado(fila.resultado);
-    if (analisis) {
+    if (analisis && analisis.fuente_combustible_can !== 'sin_sensor') {
       porVehiculo.set(fila.vehiculoId, analisis);
     }
   }

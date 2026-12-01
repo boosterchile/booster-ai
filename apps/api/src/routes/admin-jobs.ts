@@ -88,6 +88,8 @@ const recordatorioCambioCounter = getBusinessCounter('solicitud_cambio_recordato
 const recordatorioVehiculoCounter = getBusinessCounter('vehiculo_pendiente_recordatorio_total');
 const combustibleAnalisisCounter = getBusinessCounter('combustible_analisis_total');
 const combustibleConfirmadaCounter = getBusinessCounter('combustible_desviacion_confirmada_total');
+/** fuente-combustible-por-datos: camiones por fuente detectada en cada corrida. */
+const combustibleFuenteDetectadaCounter = getBusinessCounter('combustible_fuente_detectada_total');
 /** asignacion-el-generador-elige §4.6: cargas que pasaron a `expirado`, por motivo. */
 const cargasExpiradasCounter = getBusinessCounter('cargas_expiradas_total');
 
@@ -351,6 +353,9 @@ export function createAdminJobsRoutes(opts: {
       combustibleAnalisisCounter.add(resultado.analizados, { resultado: 'ok' });
       combustibleAnalisisCounter.add(resultado.fallidos, { resultado: 'error' });
       combustibleConfirmadaCounter.add(resultado.confirmadas);
+      for (const [fuente, camiones] of Object.entries(resultado.detectadas)) {
+        combustibleFuenteDetectadaCounter.add(camiones, { fuente });
+      }
       return c.json({ ok: true, ...resultado });
     });
   });

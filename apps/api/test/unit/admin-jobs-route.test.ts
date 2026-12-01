@@ -257,11 +257,18 @@ describe('POST /admin/jobs/analizar-combustible', () => {
       analizados: 6,
       fallidos: 1,
       confirmadas: 0,
+      detectadas: { contador_y_nivel: 4, contador: 0, nivel: 2, ninguna: 1 },
     });
     const app = await buildApp();
     const res = await app.request('/admin/jobs/analizar-combustible', { method: 'POST' });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, analizados: 6, fallidos: 1, confirmadas: 0 });
+    expect(await res.json()).toEqual({
+      ok: true,
+      analizados: 6,
+      fallidos: 1,
+      confirmadas: 0,
+      detectadas: { contador_y_nivel: 4, contador: 0, nivel: 2, ninguna: 1 },
+    });
     expect(depsAnalisisDb).toHaveBeenCalledOnce();
     expect(analizarCombustibleFlota).toHaveBeenCalledWith(
       expect.objectContaining({ deps: { marca: 'deps-db' }, ahora: expect.any(Date) }),

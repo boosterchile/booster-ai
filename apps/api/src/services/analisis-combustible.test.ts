@@ -1,6 +1,7 @@
 import { SeriesBuilder, honestCycles } from '@booster-ai/fuel-deviation/fixture';
 import {
   type AnalisisCombustible,
+  type DeteccionFuente,
   VERSION_METODO_COMBUSTIBLE,
   analisisCombustibleSchema,
 } from '@booster-ai/shared-schemas';
@@ -12,9 +13,29 @@ import {
   balancesMesDe,
   consumosNivelDe,
   desviacionesConfirmadasDe,
+  deteccionDesdeCenso,
+  filaACenso,
   filaASerie,
   inicioMesSantiago,
 } from './analisis-combustible.js';
+
+/** Un camión que manda contador y nivel en todos sus puntos. */
+const DETECCION: DeteccionFuente = {
+  fuente: 'contador_y_nivel',
+  puntos: 1000,
+  contador: {
+    detectado: true,
+    porcentaje_puntos: 100,
+    ultima_lectura_en: '2026-11-29T11:59:00.000Z',
+    avance_l: 900,
+  },
+  nivel: {
+    detectado: true,
+    porcentaje_puntos: 100,
+    ultima_lectura_en: '2026-11-29T11:59:00.000Z',
+    valores_distintos: 80,
+  },
+};
 
 /** Las series del generador parten el 1 de noviembre de 2026 a las 12:00 UTC. */
 function camion(opts: { motor?: boolean } = {}) {
@@ -35,6 +56,7 @@ function armar(
     puntos: s.points,
     capacidadDeclaradaL: 560,
     fuenteCombustibleCan: '83',
+    deteccion: DETECCION,
     cargas: [],
     desde,
     hasta: ahora,
@@ -160,6 +182,7 @@ describe('armarAnalisisCombustible', () => {
       puntos: [],
       capacidadDeclaradaL: null,
       fuenteCombustibleCan: '83',
+      deteccion: DETECCION,
       cargas: [],
       desde: new Date('2026-10-30T12:00:00Z'),
       hasta: ahora,
@@ -213,8 +236,8 @@ describe('consumo por nivel en el análisis (plan 3c)', () => {
     expect(armar(camion().drive(60, 60, 20)).consumo_nivel).toBeNull();
   });
 
-  it('la versión del método es la 2', () => {
-    expect(VERSION_METODO_COMBUSTIBLE).toBe(2);
+  it('la versión del método es la 3: guarda la fuente detectada', () => {
+    expect(VERSION_METODO_COMBUSTIBLE).toBe(3);
   });
 });
 
@@ -309,6 +332,17 @@ describe('filaASerie', () => {
   });
 });
 
+/** El censo de 30 días de un camión que manda contador y nivel en todos sus puntos. */
+const CENSO_CONTADOR_Y_NIVEL = {
+  points: 40_000,
+  counterPoints: 40_000,
+  counterLastMs: Date.parse('2026-11-29T11:59:00Z'),
+  counterAdvanceL: 3000,
+  levelPoints: 40_000,
+  levelLastMs: Date.parse('2026-11-29T11:59:00Z'),
+  levelDistinct: 90,
+};
+
 describe('analizarCombustibleFlota', () => {
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const vehiculos = [
@@ -325,6 +359,7 @@ describe('analizarCombustibleFlota', () => {
       logger,
       deps: {
         listarVehiculos: async () => vehiculos,
+        leerCenso: async () => CENSO_CONTADOR_Y_NIVEL,
         leerSerie: async (id) => {
           if (id === 'v-2') {
             throw new Error('timeout de la base');
@@ -335,7 +370,12 @@ describe('analizarCombustibleFlota', () => {
         guardar,
       },
     });
-    expect(resultado).toEqual({ analizados: 2, fallidos: 1, confirmadas: 0 });
+    expect(resultado).toEqual({
+      analizados: 2,
+      fallidos: 1,
+      confirmadas: 0,
+      detectadas: { contador_y_nivel: 3, contador: 0, nivel: 0, ninguna: 0 },
+    });
     expect(guardar.mock.calls.map((c) => c[0].vehiculoId)).toEqual(['v-1', 'v-3']);
     expect(logger.error).toHaveBeenCalledTimes(1);
   });
@@ -348,6 +388,7 @@ describe('analizarCombustibleFlota', () => {
       logger,
       deps: {
         listarVehiculos: async () => [vehiculos[2] as (typeof vehiculos)[number]],
+        leerCenso: async () => CENSO_CONTADOR_Y_NIVEL,
         leerSerie,
         leerCargas: async () => [],
         guardar,
@@ -364,6 +405,229 @@ describe('analizarCombustibleFlota', () => {
   });
 });
 
+describe('analizarCombustibleFlota con la fuente detectada', () => {
+  const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+  const SIN_NADA = {
+    points: 500,
+    counterPoints: 0,
+    counterLastMs: null,
+    counterAdvanceL: null,
+    levelPoints: 0,
+    levelLastMs: null,
+    levelDistinct: 0,
+  };
+  const SOLO_NIVEL = {
+    ...SIN_NADA,
+    points: 40_000,
+    levelPoints: 40_000,
+    levelLastMs: Date.parse('2026-11-29T11:59:00Z'),
+    levelDistinct: 90,
+  };
+
+  it('un camión en sin_sensor que no manda combustible se guarda sin leer la serie', async () => {
+    const leerSerie = vi.fn().mockResolvedValue([]);
+    const guardar = vi.fn().mockResolvedValue(undefined);
+    const resultado = await analizarCombustibleFlota({
+      ahora: new Date('2026-11-29T12:00:00Z'),
+      logger,
+      deps: {
+        listarVehiculos: async () => [
+          {
+            id: 'v-9',
+            empresaId: 'e-1',
+            capacidadEstanqueL: null,
+            fuenteCombustibleCan: 'sin_sensor',
+          },
+        ],
+        leerCenso: async () => SIN_NADA,
+        leerSerie,
+        leerCargas: async () => [],
+        guardar,
+      },
+    });
+    expect(leerSerie).not.toHaveBeenCalled();
+    const analisis = guardar.mock.calls[0]?.[0].analisis as AnalisisCombustible;
+    expect(analisis.puntos).toBe(0);
+    expect(analisis.fuente_combustible_can).toBe('sin_sensor');
+    expect(analisis.fuente_detectada.fuente).toBe('ninguna');
+    expect(analisisCombustibleSchema.parse(analisis)).toEqual(analisis);
+    expect(resultado.detectadas).toEqual({
+      contador_y_nivel: 0,
+      contador: 0,
+      nivel: 0,
+      ninguna: 1,
+    });
+  });
+
+  it('un camión en sin_sensor que manda el nivel se analiza completo', async () => {
+    const serie = honestCycles(camion({ motor: false }), 3).points;
+    const leerSerie = vi.fn().mockResolvedValue(serie);
+    const guardar = vi.fn().mockResolvedValue(undefined);
+    const resultado = await analizarCombustibleFlota({
+      ahora: new Date('2026-11-29T12:00:00Z'),
+      logger,
+      deps: {
+        listarVehiculos: async () => [
+          {
+            id: 'v-8',
+            empresaId: 'e-1',
+            capacidadEstanqueL: 560,
+            fuenteCombustibleCan: 'sin_sensor',
+          },
+        ],
+        leerCenso: async () => SOLO_NIVEL,
+        leerSerie,
+        leerCargas: async () => [],
+        guardar,
+      },
+    });
+    expect(leerSerie).toHaveBeenCalledTimes(1);
+    const analisis = guardar.mock.calls[0]?.[0].analisis as AnalisisCombustible;
+    expect(analisis.puntos).toBe(serie.length);
+    expect(analisis.fuente_detectada.fuente).toBe('nivel');
+    expect(resultado.detectadas.nivel).toBe(1);
+  });
+
+  it('un camión configurado se sigue analizando aunque no mande combustible (entrega 1)', async () => {
+    const leerSerie = vi.fn().mockResolvedValue([]);
+    await analizarCombustibleFlota({
+      ahora: new Date('2026-11-29T12:00:00Z'),
+      logger,
+      deps: {
+        listarVehiculos: async () => [
+          { id: 'v-7', empresaId: 'e-1', capacidadEstanqueL: 700, fuenteCombustibleCan: '89' },
+        ],
+        leerCenso: async () => SIN_NADA,
+        leerSerie,
+        leerCargas: async () => [],
+        guardar: vi.fn().mockResolvedValue(undefined),
+      },
+    });
+    expect(leerSerie).toHaveBeenCalledTimes(1);
+  });
+
+  it('un censo que falla cuenta como camión fallido y no corta a los demás', async () => {
+    const guardar = vi.fn().mockResolvedValue(undefined);
+    const resultado = await analizarCombustibleFlota({
+      ahora: new Date('2026-11-29T12:00:00Z'),
+      logger,
+      deps: {
+        listarVehiculos: async () => [
+          {
+            id: 'v-1',
+            empresaId: 'e-1',
+            capacidadEstanqueL: null,
+            fuenteCombustibleCan: 'sin_sensor',
+          },
+          {
+            id: 'v-2',
+            empresaId: 'e-1',
+            capacidadEstanqueL: null,
+            fuenteCombustibleCan: 'sin_sensor',
+          },
+        ],
+        leerCenso: async (id) => {
+          if (id === 'v-1') {
+            throw new Error('timeout de la base');
+          }
+          return SIN_NADA;
+        },
+        leerSerie: async () => [],
+        leerCargas: async () => [],
+        guardar,
+      },
+    });
+    expect(resultado.fallidos).toBe(1);
+    expect(resultado.analizados).toBe(1);
+    expect(guardar.mock.calls.map((c) => c[0].vehiculoId)).toEqual(['v-2']);
+  });
+});
+
+describe('filaACenso', () => {
+  it('lee los conteos como texto, los instantes como fecha y el 83 en décimas de litro', () => {
+    expect(
+      filaACenso({
+        puntos: '127389',
+        puntos83: '127389',
+        ultima83: new Date('2026-12-01T17:00:00Z'),
+        avance83: '45590',
+        puntos89: '127389',
+        ultima89: '2026-12-01T17:00:00.000Z',
+        distintos89: '99',
+      }),
+    ).toEqual({
+      points: 127_389,
+      counterPoints: 127_389,
+      counterLastMs: Date.parse('2026-12-01T17:00:00Z'),
+      counterAdvanceL: 4559,
+      levelPoints: 127_389,
+      levelLastMs: Date.parse('2026-12-01T17:00:00Z'),
+      levelDistinct: 99,
+    });
+  });
+
+  it('sin lecturas: nulos y ceros', () => {
+    expect(
+      filaACenso({
+        puntos: '0',
+        puntos83: '0',
+        ultima83: null,
+        avance83: null,
+        puntos89: '0',
+        ultima89: null,
+        distintos89: '0',
+      }),
+    ).toEqual({
+      points: 0,
+      counterPoints: 0,
+      counterLastMs: null,
+      counterAdvanceL: null,
+      levelPoints: 0,
+      levelLastMs: null,
+      levelDistinct: 0,
+    });
+  });
+
+  it('una fila con otra forma no pasa', () => {
+    expect(() => filaACenso({ puntos: { raro: true } })).toThrow();
+  });
+});
+
+describe('deteccionDesdeCenso', () => {
+  it('guarda la fuente con los datos que la justifican', () => {
+    const ahora = new Date('2026-12-01T18:00:00Z');
+    expect(
+      deteccionDesdeCenso(
+        {
+          points: 140_402,
+          counterPoints: 67_700,
+          counterLastMs: Date.parse('2026-12-01T17:00:00Z'),
+          counterAdvanceL: 4369.04,
+          levelPoints: 67_800,
+          levelLastMs: Date.parse('2026-12-01T17:00:00Z'),
+          levelDistinct: 78,
+        },
+        ahora,
+      ),
+    ).toEqual({
+      fuente: 'contador_y_nivel',
+      puntos: 140_402,
+      contador: {
+        detectado: true,
+        porcentaje_puntos: 48.2,
+        ultima_lectura_en: '2026-12-01T17:00:00.000Z',
+        avance_l: 4369,
+      },
+      nivel: {
+        detectado: true,
+        porcentaje_puntos: 48.3,
+        ultima_lectura_en: '2026-12-01T17:00:00.000Z',
+        valores_distintos: 78,
+      },
+    });
+  });
+});
+
 describe('desviacionesConfirmadasDe', () => {
   function base(): AnalisisCombustible {
     const ahora = new Date('2026-11-29T12:00:00Z');
@@ -371,6 +635,7 @@ describe('desviacionesConfirmadasDe', () => {
       puntos: [],
       capacidadDeclaradaL: 560,
       fuenteCombustibleCan: '83',
+      deteccion: DETECCION,
       cargas: [],
       desde: new Date('2026-10-30T12:00:00Z'),
       hasta: ahora,
@@ -496,6 +761,7 @@ describe('balancesMesDe', () => {
         puntos: [],
         capacidadDeclaradaL: 560,
         fuenteCombustibleCan: '83',
+        deteccion: DETECCION,
         cargas: [],
         desde: new Date('2026-10-30T12:00:00Z'),
         hasta: ahora,
@@ -567,6 +833,7 @@ describe('consumosNivelDe (plan 3c)', () => {
         puntos: [],
         capacidadDeclaradaL: 560,
         fuenteCombustibleCan: fuente,
+        deteccion: DETECCION,
         cargas: [],
         desde: new Date('2026-10-30T12:00:00Z'),
         hasta: ahora,
