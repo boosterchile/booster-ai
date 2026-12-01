@@ -43,12 +43,18 @@ describe('precioDeOfertaDeTransportista (ADR-095 §3, «Pido ofertas»)', () => 
 
   it('todo neto hasta el tope se acepta, su precio no pasa del máximo y liquida ese neto', () => {
     const tasas = [0, 0.5, 1, 3.33, 5, 7.5, 10, 12, 19.99, 20, 33.33, 49.99, 50];
+    // Sin `expect` dentro del recorrido: son más de 100.000 casos y la
+    // aserción de vitest por caso lo hace lento con cobertura. Los que fallan
+    // se juntan y se afirman una vez.
+    const fallas: string[] = [];
     let revisadas = 0;
     for (const comisionPct of tasas) {
       for (let precioMaximoClp = 1; precioMaximoClp <= 3_000; precioMaximoClp += 1) {
+        const caso = `máximo ${precioMaximoClp}, tasa ${comisionPct}`;
         const tope = maximoNetoTransportista({ precioMaximoClp, comisionPct });
         if (tope === null) {
-          throw new Error('con máximo siempre hay tope');
+          fallas.push(`${caso}: sin tope`);
+          continue;
         }
         for (const netoClp of [tope, tope - 1, Math.ceil(tope / 2), 1]) {
           // Con máximos de pocos pesos el tope puede ser 0: no hay oferta posible.
@@ -56,26 +62,24 @@ describe('precioDeOfertaDeTransportista (ADR-095 §3, «Pido ofertas»)', () => 
             continue;
           }
           const r = precioDeOfertaDeTransportista({ netoClp, comisionPct, precioMaximoClp });
-          if (!r.ok) {
-            throw new Error(
-              `rechazó ${netoClp} con máximo ${precioMaximoClp} y tasa ${comisionPct}`,
-            );
-          }
-          expect(r.precioViajeClp).toBeLessThanOrEqual(precioMaximoClp);
-          expect(
-            calcularLiquidacionV4({ precioViajeClp: r.precioViajeClp, comisionPct })
-              .precioTransportistaClp,
-          ).toBe(netoClp);
           revisadas += 1;
+          if (!r.ok) {
+            fallas.push(`${caso}: rechazó ${netoClp}`);
+          } else if (r.precioViajeClp > precioMaximoClp) {
+            fallas.push(`${caso}: ${netoClp} da ${r.precioViajeClp}, sobre el máximo`);
+          } else if (
+            calcularLiquidacionV4({ precioViajeClp: r.precioViajeClp, comisionPct })
+              .precioTransportistaClp !== netoClp
+          ) {
+            fallas.push(`${caso}: ${r.precioViajeClp} no liquida ${netoClp}`);
+          }
         }
-        const sobre = precioDeOfertaDeTransportista({
-          netoClp: tope + 1,
-          comisionPct,
-          precioMaximoClp,
-        });
-        expect(sobre.ok).toBe(false);
+        if (precioDeOfertaDeTransportista({ netoClp: tope + 1, comisionPct, precioMaximoClp }).ok) {
+          fallas.push(`${caso}: aceptó ${tope + 1}, sobre el tope`);
+        }
       }
     }
+    expect(fallas.slice(0, 10)).toEqual([]);
     expect(revisadas).toBeGreaterThan(100_000);
   });
 });
