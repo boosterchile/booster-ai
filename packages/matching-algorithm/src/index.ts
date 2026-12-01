@@ -150,3 +150,7 @@ export {
 // configuraciones de la flota. Todavía no la usa el matching en producción.
 export * from './elegibilidad/index.js';
 export * from './asignacion.js';
+
+// Retornos vacíos y kilómetros vacíos evitados del mes
+// (`.specs/retornos-vacios/spec.md`).
+export * from './retornos.js';
