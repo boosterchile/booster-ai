@@ -63,7 +63,8 @@ const MAXIMO_CLP = 200_000;
 const pesos = (n: number) => `$ ${n.toLocaleString('es-CL')}`;
 /** El monto escrito con o sin espacio tras el signo, como lo pinta cada pantalla. */
 const comoMonto = (n: number) =>
-  new RegExp(`\\$\\s?${n.toLocaleString('es-CL').replace(/\./g, '\\.')}(?!\\d)`);
+  // Los miles van como grupos de dígitos unidos por un punto literal.
+  new RegExp(`\\$\\s?${n.toLocaleString('es-CL').split('.').join('[.]')}(?!\\d)`);
 
 /** Lee un monto «$ 160.000» de un texto. */
 function monto(texto: string): number {
