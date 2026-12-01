@@ -139,7 +139,7 @@ ADR-095 §4 pide que, cuando el transportista desiste, la carga vuelva a buscar 
 - La carga del generador: el panel «Elegir transportista» con los postulantes en orden y la confirmación antes de asignar. El estado se lee «Esperando tu elección».
 - Ofertas del transportista: «Postular» en vez de «Aceptar oferta», la sección «Tus postulaciones» con «Retirar postulación», y el aviso de las que el generador no eligió.
 
-**Prueba E2E** (criterio 12): `apps/web/e2e-conductor/elijo-yo.spec.ts`, con `seed:elijo-yo-e2e`. La carga se siembra ya publicada porque la forma está apagada en el api del E2E; publicar con la forma lo cubren las pruebas del api y del formulario.
+**Prueba E2E** (criterio 12): `apps/web/e2e-conductor/elijo-yo.spec.ts`, con `seed:elijo-yo-e2e` (las tres empresas, sin carga). El api del E2E corre con `ASIGNACION_FORMAS_ACTIVAS=elijo_yo` (`e2e-pr.yml`, con permiso del PO del 2026-11-30): el generador publica con la forma desde el formulario y el matching invita a los dos transportistas.
 
 **Falta en el frente 3**: los avisos de §4.5 (al generador cuando alguien postula o vence el plazo; al transportista cuando lo eligen o no). Hoy cada parte lo ve al abrir su pantalla, que se refresca cada 30 segundos. Y encender la forma en el api del E2E para que la prueba también publique: es una variable en `.github/workflows/e2e-pr.yml`, archivo de quality gates que necesita el permiso del PO.
 
@@ -156,7 +156,7 @@ ADR-095 §4 pide que, cuando el transportista desiste, la carga vuelva a buscar 
 9. Un transportista asignado desiste antes del retiro y la carga vuelve a buscar transportista con las mismas condiciones. El desistimiento a menos de 2 horas queda registrado como tardío; el segundo tardío en 90 días deja a la empresa fuera del matching por 7 días y el tercero por 30.
 10. Un conductor no puede postular, elegir ni desistir (403).
 11. La configuración comercial rechaza una tasa mayor que 50 %.
-12. Una prueba E2E recorre «Elijo yo» con un generador y dos transportistas: los dos postulan, el generador elige a uno, el otro ve que no fue elegido y el viaje sigue hasta la entrega.
+12. Una prueba E2E recorre «Elijo yo» con un generador y dos transportistas: el generador publica con la forma, los dos postulan, el generador elige a uno, el otro ve que no fue elegido y el viaje sigue hasta la entrega.
 
 ## 7. Riesgos
 
