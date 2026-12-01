@@ -12,7 +12,6 @@ import { puedeVerBoosterFleet } from '../components/booster-fleet/use-panel.js';
 import { FleetMap, type FleetMapVehicle } from '../components/map/FleetMap.js';
 import type { MeResponse } from '../hooks/use-me.js';
 import { api } from '../lib/api-client.js';
-import { flagsDe } from '../lib/capacidades.js';
 import { useEmpresaScope } from '../lib/empresa-activa.js';
 import { cuentaEstadoFlota, etiquetaDispositivo } from '../lib/estado-dispositivo.js';
 import type { VistaFlota } from '../lib/vistas-flota.js';
@@ -90,7 +89,6 @@ export function PantallaFlota({
 }: { me: MeOnboarded; base: '/app/flota' | '/app/booster-fleet' }) {
   const empresa = me.active_membership?.empresa;
   const pedida = (useSearch({ strict: false }) as { vista?: VistaFlota }).vista;
-  const flags = flagsDe(me);
 
   if (!empresa?.is_transportista) {
     return (
@@ -149,13 +147,6 @@ export function PantallaFlota({
             Ver conductores
           </Link>
         </li>
-        {flags.administrar && (
-          <li>
-            <Link to="/app/trayectos" className="font-medium text-primary-700 hover:underline">
-              Trayectos
-            </Link>
-          </li>
-        )}
       </ul>
     </div>
   );

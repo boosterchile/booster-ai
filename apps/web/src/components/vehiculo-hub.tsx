@@ -224,7 +224,11 @@ export function VehiculoHub({
             </Link>
           ) : null}
           {conImei && puedeVerTrayectos ? (
-            <Link to="/app/trayectos" search={{ vehiculo: vehicleId }} className={BTN_TEXTO}>
+            <Link
+              to="/app/vehiculos/$id/trayectos"
+              params={{ id: vehicleId }}
+              className={BTN_TEXTO}
+            >
               Ver trayectos
             </Link>
           ) : null}
@@ -852,8 +856,9 @@ function LinkEnVivo({ vehicleId }: { vehicleId: string }) {
 function LinkDetalle({ vehicleId, trayectoId }: { vehicleId: string; trayectoId: string }) {
   return (
     <Link
-      to="/app/trayectos"
-      search={{ detalle: trayectoId, vehiculo: vehicleId }}
+      to="/app/vehiculos/$id/trayectos"
+      params={{ id: vehicleId }}
+      search={{ detalle: trayectoId }}
       className="text-primary-700 text-sm underline"
     >
       Ver detalle

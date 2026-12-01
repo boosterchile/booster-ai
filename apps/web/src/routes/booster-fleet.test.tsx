@@ -376,7 +376,7 @@ describe('BoosterFleetRoute', () => {
     expect(descripcion).toHaveTextContent('-34.9800, -71.2300');
     expect(screen.getByRole('link', { name: 'Ver la desviación' })).toHaveAttribute(
       'href',
-      `/app/booster-fleet/vehiculos/${VEHICULO}`,
+      `/app/vehiculos/${VEHICULO}`,
     );
     expect(screen.getByText(/ventana de telemetría vino cortada/)).toBeInTheDocument();
     expect(container.textContent ?? '').not.toMatch(/robo/i);
