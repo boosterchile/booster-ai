@@ -2,7 +2,7 @@
 
 **Slug:** `fuente-combustible-por-datos`
 **Pedido:** PO, 2026-12-01 («escribe la spec para detectar la fuente desde los datos»), después de preguntar para qué sirven `sin_sensor` y las alternativas, y por qué hay que pedírselo a Booster. Frente fuera de slot por pedido del PO (`CLAUDE.md`, ciclo de trabajo 1).
-**Estado:** propuesta. Las decisiones D1 a D5 son del PO; el primer commit de código espera su visto.
+**Estado:** aceptada por el PO el 2026-12-01: D1 a D5 tal como vienen recomendadas (D4 no se hace en esta spec).
 **Revierte:** en `.specs/capacidad-estanque-fuente-can/spec.md`, la línea del brief «No se adivina la fuente desde el censo en runtime» y la autodetección de su «Fuera de alcance». En `.specs/desviacion-combustible-confiable/spec.md`, la autodetección de su «Fuera de alcance». Ningún ADR fija la fuente manual (revisado `docs/adr/` el 2026-12-01).
 **No cambia:** `.specs/huella-lee-can-por-datos/` (la huella ya lee el 83 por datos), el método de `packages/fuel-deviation` y las decisiones D1 a D4 de la desviación confiable.
 
