@@ -1,5 +1,4 @@
 import type { Logger } from '@booster-ai/logger';
-import { fuenteCombustibleCanSchema } from '@booster-ai/shared-schemas';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
@@ -19,9 +18,12 @@ const idSchema = z.string().uuid();
 const consultas = getBusinessCounter('solicitudes_booster_consultas_total');
 const resueltas = getBusinessCounter('solicitud_booster_resuelta_total');
 
-const resolverBodySchema = z
-  .object({ fuente_combustible_can: fuenteCombustibleCanSchema.optional() })
-  .strict();
+/**
+ * El cuerpo es opcional y no lleva datos (`.specs/fuente-combustible-por-datos`
+ * D3): la fuente se detecta desde los datos. Un campo de más, como la fuente
+ * que mandaba una versión anterior de la pantalla, se ignora.
+ */
+const resolverBodySchema = z.object({});
 
 export function createAdminSolicitudesBoosterRoutes(opts: { db: Db; logger: Logger }): Hono {
   const app = new Hono();
@@ -59,8 +61,7 @@ export function createAdminSolicitudesBoosterRoutes(opts: { db: Db; logger: Logg
     if (!id.success) {
       return noExiste();
     }
-    // Cuerpo opcional (`.specs/frente2-cierre` D3): la fuente CAN que el
-    // personal de Booster configuró; se escribe en el camión al resolver.
+    // Cuerpo opcional y sin datos; si viene, tiene que ser un objeto JSON.
     const crudo = await c.req.text();
     let json: unknown = {};
     if (crudo.trim() !== '') {
@@ -77,7 +78,6 @@ export function createAdminSolicitudesBoosterRoutes(opts: { db: Db; logger: Logg
         400,
       );
     }
-    const fuente = cuerpo.data.fuente_combustible_can;
     return withBusinessSpan(
       { name: 'solicitudes_booster.resolver', attributes: { 'booster.solicitud_id': id.data } },
       async (span) => {
@@ -86,7 +86,6 @@ export function createAdminSolicitudesBoosterRoutes(opts: { db: Db; logger: Logg
           db: opts.db,
           id: id.data,
           resueltaPor,
-          ...(fuente ? { fuenteCombustibleCan: fuente } : {}),
         });
         setResultAttributes(span, { 'booster.solicitud.resultado': r.resultado });
         if (r.resultado === 'no_existe') {

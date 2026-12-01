@@ -92,26 +92,21 @@ describe('PlatformAdminSolicitudesRoute', () => {
     expect(await screen.findByText('No hay solicitudes abiertas.')).toBeInTheDocument();
   });
 
-  it('con la fuente CAN elegida, «Marcar resuelta» la manda para dejarla en el camión (D3)', async () => {
-    vi.spyOn(api, 'get')
-      .mockResolvedValueOnce({ solicitudes: [solicitud({})] })
-      .mockResolvedValueOnce({ solicitudes: [] });
-    const post = vi.spyOn(api, 'post').mockResolvedValue({
-      solicitud: {
-        id: '33333333-3333-4333-8333-333333333333',
-        tipo: 'configurar_fuente_combustible',
-        estado: 'resuelta',
-        resuelta_en: '2026-11-26T16:00:00.000Z',
-        resuelta_por: 'admin',
-      },
+  it('ya no se elige una fuente al resolver: la fuente se detecta desde los datos (D3)', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      solicitudes: [
+        solicitud({ tipo: 'configurar_equipo_combustible' }),
+        solicitud({ id: '44444444-4444-4444-8444-444444444444' }),
+      ],
     });
     wrap(<PlatformAdminSolicitudesRoute />);
-    await userEvent.selectOptions(await screen.findByTestId('solicitud-fuente-can'), '83');
-    await userEvent.click(screen.getByRole('button', { name: 'Marcar resuelta' }));
-    expect(post).toHaveBeenCalledWith(
-      '/admin/plataforma/solicitudes/33333333-3333-4333-8333-333333333333/resolver',
-      { fuente_combustible_can: '83' },
-    );
+    expect(
+      await screen.findByText('Configurar el equipo para que envíe combustible'),
+    ).toBeInTheDocument();
+    // Una solicitud vieja se sigue nombrando como se pidió.
+    expect(screen.getByText('Configurar la fuente CAN de combustible')).toBeInTheDocument();
+    expect(screen.queryByTestId('solicitud-fuente-can')).toBeNull();
+    expect(screen.queryByRole('combobox')).toBeNull();
   });
 
   it('«Marcar resuelta» la resuelve y vuelve a leer la lista', async () => {

@@ -715,6 +715,13 @@
       "when": 1782604800440,
       "tag": "0101_oferta_sin_precio",
       "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1782691200440,
+      "tag": "0102_solicitud_configurar_equipo",
+      "breakpoints": true
     }
   ]
 }

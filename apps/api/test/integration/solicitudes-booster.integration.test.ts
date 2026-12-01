@@ -265,51 +265,38 @@ describe('integration: solicitudes a Booster (0091)', () => {
       expect(nueva.solicitud.id).not.toBe(solicitud.id);
     });
 
-    test('resolver con la fuente CAN la deja configurada en el camión, en la misma transacción', async () => {
+    test('el tipo nuevo (0102) se pide y se resuelve sin tocar el camión', async () => {
       const { empresa, vehiculo } = await crearFlota();
-      const { solicitud } = await pedirABooster({
-        db: handle.db,
-        empresaId: empresa.id,
-        vehiculoId: vehiculo.id,
-        tipo: 'configurar_fuente_combustible',
-        creadaPor: duenoId,
-      });
-      const r = await resolverSolicitud({
-        db: handle.db,
-        id: solicitud.id,
-        resueltaPor: adminId,
-        fuenteCombustibleCan: '83',
-      });
-      expect(r.resultado).toBe('resuelta');
-      const [v] = await handle.db
+      const [antes] = await handle.db
         .select({ fuente: schema.vehicles.fuenteCombustibleCan })
         .from(schema.vehicles)
         .where(eq(schema.vehicles.id, vehiculo.id));
-      expect(v?.fuente).toBe('83');
+      const { solicitud, creada } = await pedirABooster({
+        db: handle.db,
+        empresaId: empresa.id,
+        vehiculoId: vehiculo.id,
+        tipo: 'configurar_equipo_combustible',
+        creadaPor: duenoId,
+      });
+      expect(creada).toBe(true);
+      expect(solicitud.tipo).toBe('configurar_equipo_combustible');
+      const r = await resolverSolicitud({ db: handle.db, id: solicitud.id, resueltaPor: adminId });
+      expect(r.resultado).toBe('resuelta');
+      const [despues] = await handle.db
+        .select({ fuente: schema.vehicles.fuenteCombustibleCan })
+        .from(schema.vehicles)
+        .where(eq(schema.vehicles.id, vehiculo.id));
+      expect(despues?.fuente).toBe(antes?.fuente);
     });
 
-    test('una solicitud ya resuelta no vuelve a escribir la fuente CAN', async () => {
+    test('un tipo fuera de la restricción no entra a la base', async () => {
       const { empresa, vehiculo } = await crearFlota();
-      const { solicitud } = await pedirABooster({
-        db: handle.db,
-        empresaId: empresa.id,
-        vehiculoId: vehiculo.id,
-        tipo: 'configurar_fuente_combustible',
-        creadaPor: duenoId,
-      });
-      await resolverSolicitud({ db: handle.db, id: solicitud.id, resueltaPor: adminId });
-      const r = await resolverSolicitud({
-        db: handle.db,
-        id: solicitud.id,
-        resueltaPor: adminId,
-        fuenteCombustibleCan: '89',
-      });
-      expect(r.resultado).toBe('ya_resuelta');
-      const [v] = await handle.db
-        .select({ fuente: schema.vehicles.fuenteCombustibleCan })
-        .from(schema.vehicles)
-        .where(eq(schema.vehicles.id, vehiculo.id));
-      expect(v?.fuente).not.toBe('89');
+      await expect(
+        handle.pool.query(
+          `INSERT INTO solicitudes_booster (empresa_id, vehiculo_id, tipo) VALUES ($1, $2, 'otra_cosa')`,
+          [empresa.id, vehiculo.id],
+        ),
+      ).rejects.toThrow(/chk_solicitudes_booster_tipo/);
     });
   });
 });

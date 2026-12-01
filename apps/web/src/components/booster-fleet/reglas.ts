@@ -2,7 +2,7 @@ import {
   CONFIGURACION_BOOSTER_FLEET,
   type PanelBoosterFleet,
   type SenalCombustible,
-  type TipoSolicitudBooster,
+  type TipoSolicitudPedible,
 } from '@booster-ai/shared-schemas';
 
 /**
@@ -162,7 +162,7 @@ export type AccionFlota =
   | { etiqueta: string; destino: Destino }
   | {
       etiqueta: string;
-      pedirBooster: { vehiculoId: string; tipo: TipoSolicitudBooster };
+      pedirBooster: { vehiculoId: string; tipo: TipoSolicitudPedible };
     };
 
 /** La acción de cada señal y a dónde lleva. `en_orden` no tiene acción. */
@@ -183,11 +183,11 @@ export function accionDe(vehiculo: VehiculoFlota): AccionFlota | null {
     case 'sin_movimiento':
       return { etiqueta: 'Ir al vehículo', destino: ficha };
     case 'sin_sensor':
-      // El equipo no envía combustible: lo resuelve Booster (D3 de `.specs/frente2-cierre`;
-      // la entrega 3 de `fuente-combustible-por-datos` cambia qué se pide).
+      // El equipo no envía combustible: se pide que Booster lo configure
+      // (D3 de `.specs/fuente-combustible-por-datos`).
       return {
-        etiqueta: 'Pedir a Booster',
-        pedirBooster: { vehiculoId: vehiculo.vehiculo_id, tipo: 'configurar_fuente_combustible' },
+        etiqueta: 'Pedir que configuren el equipo',
+        pedirBooster: { vehiculoId: vehiculo.vehiculo_id, tipo: 'configurar_equipo_combustible' },
       };
     case 'sin_calibrar':
       // Las cargas se registran en la ficha del camión (D1 de `fuente-combustible-por-datos`).

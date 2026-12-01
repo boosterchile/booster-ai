@@ -172,10 +172,10 @@ describe('accionDe', () => {
       destino: ficha,
     });
     expect(accionDe(vehiculo('A', { senal: 'sin_movimiento' }))?.etiqueta).toBe('Ir al vehículo');
-    // `.specs/frente2-cierre` §3.4 (D3): la fuente CAN la configura Booster.
+    // D3 de `.specs/fuente-combustible-por-datos`: se pide que configuren el equipo.
     expect(accionDe(vehiculo('A', { senal: 'sin_sensor' }))).toEqual({
-      etiqueta: 'Pedir a Booster',
-      pedirBooster: { vehiculoId: A, tipo: 'configurar_fuente_combustible' },
+      etiqueta: 'Pedir que configuren el equipo',
+      pedirBooster: { vehiculoId: A, tipo: 'configurar_equipo_combustible' },
     });
     // D1 de `fuente-combustible-por-datos`: solo nivel y sin calibrar → registrar cargas.
     expect(accionDe(vehiculo('A', { senal: 'sin_calibrar' }))).toEqual({

@@ -1,6 +1,7 @@
 import {
+  BOTON_PEDIR_SOLICITUD,
   type SolicitudBooster,
-  type TipoSolicitudBooster,
+  type TipoSolicitudPedible,
   respuestaPedirABoosterSchema,
 } from '@booster-ai/shared-schemas';
 import { Button, cn } from '@booster-ai/ui-components';
@@ -21,7 +22,7 @@ export function PedirABooster({
   className,
 }: {
   vehiculoId: string;
-  tipo: TipoSolicitudBooster;
+  tipo: TipoSolicitudPedible;
   /** Ya hay una solicitud abierta (el panel lo dice al recargar). */
   yaPedido?: boolean;
   className?: string;
@@ -55,7 +56,7 @@ export function PedirABooster({
         loading={pedir.isPending}
         onClick={() => pedir.mutate()}
       >
-        Pedir a Booster
+        {BOTON_PEDIR_SOLICITUD[tipo]}
       </Button>
       {pedir.isError ? (
         <span className="text-danger-700 text-xs">

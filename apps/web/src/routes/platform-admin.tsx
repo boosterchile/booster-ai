@@ -89,7 +89,7 @@ const ACCESOS: ReadonlyArray<{
   {
     to: '/app/platform-admin/solicitudes',
     title: 'Solicitudes a Booster',
-    desc: 'Lo que las empresas piden con «Pedir a Booster», como configurar la fuente CAN de combustible.',
+    desc: 'Lo que las empresas piden a Booster, como configurar el equipo para que envíe combustible.',
     testId: 'solicitudes-booster-link',
   },
   {

@@ -22,6 +22,7 @@ import {
   type NivelSinCalibrarEntrada,
   VERSION_METODO_COMBUSTIBLE,
   analisisCombustibleSchema,
+  fuenteDetectadaSchema,
   lecturaParaCliente,
 } from '@booster-ai/shared-schemas';
 import { type SQL, and, eq, gte, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
@@ -620,6 +621,38 @@ export const contadorDetectadoSql = sql<boolean>`coalesce((
   WHERE ${analisisCombustible.vehiculoId} = ${vehicles.id}
     AND ${analisisCombustible.versionMetodo} = ${VERSION_METODO_COMBUSTIBLE}
 ), false)`;
+
+/**
+ * La fuente detectada en el último análisis guardado del vehículo
+ * (`.specs/fuente-combustible-por-datos`, entrega 3). Subconsulta para un
+ * `select` sobre `vehicles`; se lee con `leerFuenteDetectada`.
+ */
+export const fuenteDetectadaSql = sql<unknown>`(
+  SELECT ${analisisCombustible.resultado} -> 'fuente_detectada' ->> 'fuente'
+  FROM ${analisisCombustible}
+  WHERE ${analisisCombustible.vehiculoId} = ${vehicles.id}
+    AND ${analisisCombustible.versionMetodo} = ${VERSION_METODO_COMBUSTIBLE}
+)`;
+
+/** Un valor que no es una fuente conocida (o sin análisis) se lee como null. */
+export function leerFuenteDetectada(valor: unknown): FuenteDetectada | null {
+  const leida = fuenteDetectadaSchema.safeParse(valor);
+  return leida.success ? leida.data : null;
+}
+
+/** La fuente detectada de un vehículo, para las respuestas que no la traen en su `select`. */
+export async function fuenteDetectadaDe(
+  db: Pick<Db, 'select'>,
+  vehiculoId: string,
+): Promise<FuenteDetectada | null> {
+  // rls-allowlist: el vehículo ya lo validó la ruta contra la empresa activa.
+  const filas = await db
+    .select({ fuente_detectada: fuenteDetectadaSql })
+    .from(vehicles)
+    .where(eq(vehicles.id, vehiculoId))
+    .limit(1);
+  return leerFuenteDetectada(filas[0]?.fuente_detectada);
+}
 
 /** Lee y valida un resultado guardado. Null si no valida o es de otra versión del método. */
 export function leerResultado(resultado: unknown): AnalisisCombustible | null {
