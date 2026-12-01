@@ -89,7 +89,7 @@ const logger = {
 function cadena(rows: unknown[]) {
   const chain: Record<string, unknown> = {};
   const self = () => chain;
-  for (const metodo of ['from', 'innerJoin', 'where', 'orderBy', 'limit']) {
+  for (const metodo of ['from', 'innerJoin', 'leftJoin', 'where', 'orderBy', 'limit']) {
     chain[metodo] = vi.fn(self);
   }
   chain.then = (resolve: (valor: unknown) => unknown, reject?: (error: unknown) => unknown) =>
