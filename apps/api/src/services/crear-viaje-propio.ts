@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Logger } from '@booster-ai/logger';
 import { type CrearViajePropioBody, crearViajePropioBodySchema } from '@booster-ai/shared-schemas';
 import { and, eq } from 'drizzle-orm';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import {
   type AssignmentRow,
@@ -57,7 +58,7 @@ async function tieneVinculoComercial(
   const rows = await db
     .select({ id: assignments.id })
     .from(assignments)
-    .innerJoin(trips, eq(trips.id, assignments.tripId))
+    .innerJoin(trips, asignacionDelViaje())
     .where(
       and(
         eq(assignments.empresaId, transportistaId),

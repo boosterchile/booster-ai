@@ -25,6 +25,7 @@
 
 import type { Logger } from '@booster-ai/logger';
 import { eq } from 'drizzle-orm';
+import { viajeDeLaAsignacion } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { assignments, trips } from '../db/schema.js';
 import type { IncidentType } from './reportar-incidente.js';
@@ -75,7 +76,7 @@ export async function notifyIncidentToShipper(opts: {
       shipperUserId: trips.createdByUserId,
     })
     .from(assignments)
-    .innerJoin(trips, eq(trips.id, assignments.tripId))
+    .innerJoin(trips, viajeDeLaAsignacion())
     .where(eq(assignments.id, assignmentId))
     .limit(1);
   const row = rows[0];

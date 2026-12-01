@@ -1,6 +1,7 @@
 import type { Logger } from '@booster-ai/logger';
 import { type CarrierCandidateV2, tierBoostFromSlug } from '@booster-ai/matching-algorithm';
 import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { assignments, carrierMemberships, offers, trips } from '../db/schema.js';
 
@@ -67,7 +68,7 @@ export async function lookupCarriersForV2(
       empresaCarrierId: assignments.empresaId,
     })
     .from(assignments)
-    .innerJoin(trips, eq(trips.id, assignments.tripId))
+    .innerJoin(trips, asignacionDelViaje())
     .where(
       and(
         inArray(assignments.empresaId, empresaIds),
@@ -87,7 +88,7 @@ export async function lookupCarriersForV2(
       matchRegionalUltimos7d: sql<number>`sum(case when ${trips.destinationRegionCode} = ${originRegionCode} then 1 else 0 end)::int`,
     })
     .from(assignments)
-    .innerJoin(trips, eq(trips.id, assignments.tripId))
+    .innerJoin(trips, asignacionDelViaje())
     .where(
       and(inArray(assignments.empresaId, empresaIds), gte(assignments.deliveredAt, sevenDaysAgo)),
     )

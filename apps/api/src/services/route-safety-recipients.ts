@@ -11,6 +11,7 @@
  */
 
 import { and, eq, inArray } from 'drizzle-orm';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { asignacionConVehiculo } from '../db/configuracion-de-asignacion.js';
 import { assignments, memberships, trips, users, vehicles } from '../db/schema.js';
@@ -67,7 +68,7 @@ export async function routeSafetyRecipients(opts: {
   const activeAssignmentRows = await db
     .select({ trackingCode: trips.trackingCode })
     .from(assignments)
-    .innerJoin(trips, eq(trips.id, assignments.tripId))
+    .innerJoin(trips, asignacionDelViaje())
     .where(
       and(asignacionConVehiculo(vehicle.id), inArray(assignments.status, ['asignado', 'recogido'])),
     )

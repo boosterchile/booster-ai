@@ -8,8 +8,8 @@
  * corta la posición fuera de `asignado | en_proceso`.
  */
 
-import { eq } from 'drizzle-orm';
 import { config as appConfig } from '../config.js';
+import { asignacionDelViaje, viajeDeLaAsignacion } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { vehiculoDeAsignacion } from '../db/configuracion-de-asignacion.js';
 import { assignments, trips } from '../db/schema.js';
@@ -61,8 +61,8 @@ export async function resolverEvidenciaEntrega(opts: {
       destLng: trips.destinationLongitude,
     })
     .from(assignments)
-    .innerJoin(trips, eq(trips.id, assignments.tripId))
-    .where(eq(assignments.tripId, tripId))
+    .innerJoin(trips, viajeDeLaAsignacion())
+    .where(asignacionDelViaje(tripId))
     .limit(1);
   const row = rows[0];
 

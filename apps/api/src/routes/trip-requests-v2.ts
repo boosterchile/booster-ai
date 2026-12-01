@@ -27,6 +27,7 @@ import type { Context } from 'hono';
 import { z } from 'zod';
 import { ctxDeUserContext, denegarEditarCarga, denegarPublicarCarga } from '../auth/capacidades.js';
 import { config as appConfig } from '../config.js';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { conductorDeAsignacion, vehiculoDeAsignacion } from '../db/configuracion-de-asignacion.js';
 import {
@@ -590,7 +591,7 @@ export function createTripRequestsV2Routes(opts: {
       })
       .from(trips)
       .leftJoin(tripMetrics, eq(tripMetrics.tripId, trips.id))
-      .leftJoin(assignments, eq(assignments.tripId, trips.id))
+      .leftJoin(assignments, asignacionDelViaje())
       .leftJoin(empresasTable, eq(empresasTable.id, assignments.empresaId))
       .where(
         and(
@@ -792,7 +793,7 @@ export function createTripRequestsV2Routes(opts: {
       .leftJoin(empresasTable, eq(empresasTable.id, assignments.empresaId))
       .leftJoin(vehicles, eq(vehicles.id, vehiculoDeAsignacion))
       .leftJoin(usersTable, eq(usersTable.id, conductorDeAsignacion))
-      .where(eq(assignments.tripId, id))
+      .where(asignacionDelViaje(id))
       .limit(1);
 
     const [metricsRow] = await opts.db
@@ -964,7 +965,7 @@ export function createTripRequestsV2Routes(opts: {
     const [row] = await opts.db
       .select({ uri: assignments.deliveryEvidenceUrl })
       .from(trips)
-      .innerJoin(assignments, eq(assignments.tripId, trips.id))
+      .innerJoin(assignments, asignacionDelViaje())
       .where(
         and(
           eq(trips.id, c.req.param('id')),
@@ -1006,7 +1007,7 @@ export function createTripRequestsV2Routes(opts: {
     const [row] = await opts.db
       .select({ assignmentId: assignments.id })
       .from(trips)
-      .innerJoin(assignments, eq(assignments.tripId, trips.id))
+      .innerJoin(assignments, asignacionDelViaje())
       .where(
         and(
           eq(trips.id, c.req.param('id')),

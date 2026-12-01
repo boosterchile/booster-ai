@@ -1,6 +1,7 @@
 import { type TipoCombustible, calcularEmptyBackhaul } from '@booster-ai/carbon-calculator';
 import type { Logger } from '@booster-ai/logger';
 import { and, asc, eq, gt, lt, ne, sql } from 'drizzle-orm';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { asignacionConVehiculo, vehiculoDeAsignacion } from '../db/configuracion-de-asignacion.js';
 import { assignments, tripMetrics, trips, vehicles } from '../db/schema.js';
@@ -151,7 +152,7 @@ export async function actualizarFactorMatchingViaje(opts: {
       deliveredAt: assignments.deliveredAt,
     })
     .from(assignments)
-    .where(eq(assignments.tripId, tripId))
+    .where(asignacionDelViaje(tripId))
     .limit(1);
   const assignment = asgRows[0];
   if (!assignment?.vehicleId || !assignment.deliveredAt) {
@@ -210,7 +211,7 @@ export async function actualizarFactorMatchingViaje(opts: {
       originRegionCode: trips.originRegionCode,
     })
     .from(trips)
-    .innerJoin(assignments, eq(assignments.tripId, trips.id))
+    .innerJoin(assignments, asignacionDelViaje())
     .where(
       and(
         asignacionConVehiculo(assignment.vehicleId),

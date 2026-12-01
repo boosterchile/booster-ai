@@ -9,6 +9,7 @@ import {
   repartirPorActividad,
 } from '@booster-ai/carbon-calculator';
 import { eq, inArray, sql } from 'drizzle-orm';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { type NewMetricasRutaRow, assignments, metricasRuta, tripMetrics } from '../db/schema.js';
 
@@ -300,7 +301,7 @@ export async function guardarMetricasDeRuta(
   const [asignacion] = await tx
     .select({ rutaId: assignments.rutaId })
     .from(assignments)
-    .where(eq(assignments.tripId, tripId))
+    .where(asignacionDelViaje(tripId))
     .limit(1);
   const rutaId = asignacion?.rutaId ?? null;
   if (rutaId === null) {

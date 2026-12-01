@@ -4,6 +4,7 @@ import {
 } from '@booster-ai/carbon-calculator';
 import type { Logger } from '@booster-ai/logger';
 import { and, asc, eq, gt, isNotNull, isNull, sql } from 'drizzle-orm';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { vehiculoDeAsignacion } from '../db/configuracion-de-asignacion.js';
 import {
@@ -51,7 +52,7 @@ export async function contarCandidatosBackfill(db: Db): Promise<number> {
   const rows = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(tripMetrics)
-    .innerJoin(assignments, eq(assignments.tripId, tripMetrics.tripId))
+    .innerJoin(assignments, asignacionDelViaje(tripMetrics.tripId))
     .innerJoin(vehicles, eq(vehicles.id, vehiculoDeAsignacion))
     .innerJoin(trips, eq(trips.id, tripMetrics.tripId))
     .where(condicionCandidatoBackfill());
@@ -81,7 +82,7 @@ export async function cargarCandidatosBackfill(
       createdAt: trips.createdAt,
     })
     .from(tripMetrics)
-    .innerJoin(assignments, eq(assignments.tripId, tripMetrics.tripId))
+    .innerJoin(assignments, asignacionDelViaje(tripMetrics.tripId))
     .innerJoin(vehicles, eq(vehicles.id, vehiculoDeAsignacion))
     .innerJoin(trips, eq(trips.id, tripMetrics.tripId))
     .where(where)

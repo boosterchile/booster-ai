@@ -6,6 +6,7 @@ import {
 } from '@booster-ai/eco-routing';
 import type { Logger } from '@booster-ai/logger';
 import { and, desc, eq, gte, isNotNull, isNull } from 'drizzle-orm';
+import { viajeDeLaAsignacion } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import {
   asignacionConConductor,
@@ -225,7 +226,7 @@ async function evaluarInterno(opts: {
       consumo: vehicles.consumptionLPer100kmBaseline,
     })
     .from(assignments)
-    .innerJoin(trips, eq(trips.id, assignments.tripId))
+    .innerJoin(trips, viajeDeLaAsignacion())
     .leftJoin(vehicles, eq(vehicles.id, vehiculoDeAsignacion))
     .where(eq(assignments.id, assignmentId))
     .limit(1);
