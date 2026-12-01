@@ -4,11 +4,32 @@
 **Motivo**: llevar a producción lo fusionado en `main` desde el último release (`399766f3`, run 46551881255), hasta la punta de `main` al fusionar esta solicitud.  
 **Pedido**: del PO — liberar las tres entregas de `.specs/retornos-vacios/spec.md`.
 
-## Antes de aprobar: este release corre una migración de contrato
+## Este release corre una migración de contrato: lista de verificación y corrida en seco
 
-`main` lleva la **migración 0100** (#1170), de contrato: quita el `UNIQUE` de `asignaciones.viaje_id`. No es de este pedido, pero sale con él. El contrato del repo (ADR-076) pide, antes de ejecutar algo irreversible en prod, una lista de verificación escrita y una corrida en seco con la salida registrada. **Al preparar esta solicitud no encontré ese registro para la 0100 y no la corrí en seco.** El PO aprobó la decisión y dio su visto en #1170 el 2026-11-30.
+`main` lleva la **migración 0100** (#1170), de contrato: quita el `UNIQUE` de `asignaciones.viaje_id` y agrega tres valores al enum `tipo_evento_viaje`. No es de este pedido, pero sale con él. El PO aprobó la decisión y dio su visto en #1170 el 2026-11-30. ADR-076 pide una lista de verificación y una corrida en seco con la salida registrada antes de ejecutarla en prod: son estas, hechas el 2026-12-01 a pedido del PO. La salida completa está en un comentario del PR de esta solicitud.
 
-Lo que dice el encabezado de la migración: no toca datos; la unicidad que importa la sigue dando el índice parcial `uq_asignaciones_viaje_vigente` de la 0099, ya en prod; tiene reversa en `drizzle/down/`. Para volver a una revisión anterior del api hay que comprobar antes que no exista ninguna asignación sustituida (`docs/runbooks/db-migration-rollback.md`).
+**Precondiciones leídas en prod** (solo lectura, `scripts/db/agent-query.sh`, 2026-12-01):
+
+- [x] Prod tiene 100 migraciones aplicadas: está en la 0099, así que este release aplica la 0100 y la 0101.
+- [x] Existe la restricción con el nombre que la migración quita, `asignaciones_viaje_id_key`.
+- [x] Existe `uq_asignaciones_viaje_vigente` (índice único parcial de la 0099), que sigue dando la unicidad que importa.
+- [x] 13 asignaciones, 13 viajes, ninguna sustituida y ningún viaje con más de una vigente.
+- [x] Las nueve llaves foráneas hacia `asignaciones` apuntan a su `id`, no a `viaje_id`: no dependen de la restricción.
+- [x] La tabla pesa 312 kB: el bloqueo del `ALTER TABLE` es instantáneo.
+- [x] El código que hoy corre en prod (`399766f3`) no usa `ON CONFLICT` sobre `viaje_id` ni nombra la restricción: durante el canary, la revisión anterior funciona igual con el esquema nuevo.
+
+**Corrida en seco** (Postgres 17 local; esquema armado hasta la 0099 con `migrate` de drizzle, la misma llamada del servicio; 49 asignaciones y 55 viajes de la siembra E2E):
+
+- [x] La 0100 se aplica en 13 ms. Después no existe `asignaciones_viaje_id_key`, sigue `uq_asignaciones_viaje_vigente` y el enum tiene sus tres valores nuevos.
+- [x] No toca filas: 49 asignaciones antes y después, con la misma huella de contenido.
+- [x] Un viaje puede tener una asignación sustituida y una vigente; una segunda vigente falla por `uq_asignaciones_viaje_vigente`.
+- [x] La 0101 se aplica en 14 ms: `ofertas.precio_propuesto_clp` admite NULL y ninguna de las 52 ofertas queda sin precio.
+- [x] Volver a correr el migrador no hace nada.
+- [x] La reversa de `drizzle/down/` repone la restricción mientras ningún viaje tenga dos asignaciones, y se niega si alguno las tiene.
+
+**Lo que la corrida no cubre**: prod corre otra versión mayor de Postgres que la local, y no se ejercitó el flujo de desistir contra una base recién migrada (lo cubre el E2E `desistir.spec.ts` en el CI). Los valores agregados al enum no se pueden quitar.
+
+**Si hay que volver atrás**: el rollback es de código (Camino A de `docs/runbooks/db-migration-rollback.md`); el esquema nuevo soporta la revisión anterior. La reversa de la restricción solo sirve mientras `SELECT viaje_id FROM asignaciones GROUP BY viaje_id HAVING count(*) > 1` no devuelva filas, es decir, antes del primer desistimiento con reemplazo.
 
 ## Qué entra
 
