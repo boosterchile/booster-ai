@@ -6,6 +6,7 @@ import * as schema from '../../src/db/schema.js';
 import {
   FILAS_POR_TANDA_SERIE,
   armarAnalisisCombustible,
+  contadorDetectadoSql,
   deteccionDesdeCenso,
   guardarAnalisisCombustible,
   leerAnalisisDeEmpresa,
@@ -95,23 +96,36 @@ describe('integration: análisis de combustible (0094)', () => {
 
   const T0 = Date.parse('2026-11-20T10:00:00.000Z');
 
-  function analisisVacio(desdeIso: string, hastaIso: string, fuenteCombustibleCan = '83') {
+  const SIN_COMBUSTIBLE = {
+    points: 0,
+    counterPoints: 0,
+    counterLastMs: null,
+    counterAdvanceL: null,
+    levelPoints: 0,
+    levelLastMs: null,
+    levelDistinct: 0,
+  };
+
+  /** Un análisis sin puntos; por omisión, de un equipo que manda contador y nivel. */
+  function analisisVacio(
+    desdeIso: string,
+    hastaIso: string,
+    fuenteCombustibleCan = '83',
+    censo: Parameters<typeof deteccionDesdeCenso>[0] = {
+      points: 1000,
+      counterPoints: 1000,
+      counterLastMs: Date.parse(hastaIso),
+      counterAdvanceL: 500,
+      levelPoints: 1000,
+      levelLastMs: Date.parse(hastaIso),
+      levelDistinct: 80,
+    },
+  ) {
     return armarAnalisisCombustible({
       puntos: [],
       capacidadDeclaradaL: 560,
       fuenteCombustibleCan,
-      deteccion: deteccionDesdeCenso(
-        {
-          points: 0,
-          counterPoints: 0,
-          counterLastMs: null,
-          counterAdvanceL: null,
-          levelPoints: 0,
-          levelLastMs: null,
-          levelDistinct: 0,
-        },
-        new Date(hastaIso),
-      ),
+      deteccion: deteccionDesdeCenso(censo, new Date(hastaIso)),
       cargas: [],
       desde: new Date(desdeIso),
       hasta: new Date(hastaIso),
@@ -335,7 +349,26 @@ describe('integration: análisis de combustible (0094)', () => {
       expect(porVehiculo.get(vehiculo.id)?.hasta).toBe('2026-11-21T12:00:00.000Z');
     });
 
-    test('Booster Fleet no ve el análisis de un camión en sin_sensor (entrega 1)', async () => {
+    test('contadorDetectadoSql lee la última detección guardada; sin análisis, falso', async () => {
+      const conContador = await crearFlota();
+      const sinAnalisis = await crearFlota();
+      await guardarAnalisisCombustible(handle.db, {
+        vehiculoId: conContador.vehiculo.id,
+        empresaId: conContador.empresa.id,
+        analisis: analisisVacio('2026-10-21T12:00:00.000Z', '2026-11-20T12:00:00.000Z'),
+      });
+      const leer = async (id: string) =>
+        (
+          await handle.db
+            .select({ contador: contadorDetectadoSql })
+            .from(schema.vehicles)
+            .where(eq(schema.vehicles.id, id))
+        )[0]?.contador;
+      expect(await leer(conContador.vehiculo.id)).toBe(true);
+      expect(await leer(sinAnalisis.vehiculo.id)).toBe(false);
+    });
+
+    test('Booster Fleet no ve el análisis de un camión que no manda combustible', async () => {
       const { empresa, vehiculo } = await crearFlota();
       await guardarAnalisisCombustible(handle.db, {
         vehiculoId: vehiculo.id,
@@ -343,10 +376,12 @@ describe('integration: análisis de combustible (0094)', () => {
         analisis: analisisVacio(
           '2026-10-21T12:00:00.000Z',
           '2026-11-20T12:00:00.000Z',
-          'sin_sensor',
+          '89',
+          SIN_COMBUSTIBLE,
         ),
       });
       expect((await leerAnalisisDeEmpresa(handle.db, empresa.id)).has(vehiculo.id)).toBe(false);
+      // Booster sí lo ve en su panel.
       const panel = await listarAnalisisPlataforma(handle.db);
       expect(
         panel.find((f) => f.vehiculoId === vehiculo.id)?.analisis?.fuente_detectada.fuente,

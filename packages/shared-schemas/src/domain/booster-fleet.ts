@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isoCalendarDateSchema } from '../primitives/dates.js';
+import { CARGAS_PARA_CALIBRAR } from './analisis-combustible.js';
 import { tipoSolicitudBoosterSchema } from './solicitud-booster.js';
 
 /**
@@ -36,6 +37,7 @@ const SENALES = [
   'posible_robo',
   'sin_telemetria',
   'sin_movimiento',
+  'sin_calibrar',
   'sin_sensor',
   'falta_capacidad',
   'dato_no_confiable',
@@ -206,6 +208,19 @@ export const panelBoosterFleetSchema = z.object({
         balance_mes: balanceMesCombustibleSchema.optional(),
         /** El camión puede cuadrar el mes y no tiene cargas registradas en él. */
         registrar_cargas: z.literal(true).optional(),
+        /**
+         * Solo manda el nivel y sus litros por punto no están calibrados con
+         * cargas registradas (D1 de `fuente-combustible-por-datos`): se muestra
+         * el nivel en porcentaje, sin litros ni L/100 km.
+         */
+        nivel_sin_calibrar: z
+          .object({
+            nivel_pct: z.number().nullable(),
+            leido_en: z.string().nullable(),
+            cargas_registradas: z.number().int().min(0),
+            cargas_necesarias: z.number().int().min(1),
+          })
+          .optional(),
       }),
     ),
   }),
@@ -346,6 +361,14 @@ export interface ConsumoNivelEntrada {
   litrosPor100Km: number | null;
 }
 
+/** Un camión que solo manda el nivel y todavía no tiene los litros por punto calibrados. */
+export interface NivelSinCalibrarEntrada {
+  vehiculoId: string;
+  nivelPct: number | null;
+  leidoEn: string | null;
+  cargasRegistradas: number;
+}
+
 /** Días que mira el análisis de combustible del que sale el consumo por nivel. */
 export const DIAS_CONSUMO_NIVEL = 30;
 
@@ -363,6 +386,8 @@ export interface EntradaPanelBoosterFleet {
   balancesMes?: readonly BalanceMesEntrada[] | undefined;
   /** Consumo por nivel de los camiones con sensor de nivel (plan 3c). */
   consumosNivel?: readonly ConsumoNivelEntrada[] | undefined;
+  /** Camiones solo con nivel y sin calibrar (D1 de `fuente-combustible-por-datos`). */
+  nivelesSinCalibrar?: readonly NivelSinCalibrarEntrada[] | undefined;
   /** Camiones que pueden cuadrar el mes y no tienen cargas registradas en él. */
   vehiculosSinCargasMes?: readonly string[] | undefined;
   /** Con `truncado`, desde cuándo son los puntos que se leyeron. */
@@ -382,6 +407,7 @@ const GRAVEDAD_SENAL: Record<SenalCombustible, number> = {
   sin_telemetria: 1,
   sin_sensor: 2,
   falta_capacidad: 3,
+  sin_calibrar: 3,
   dato_no_confiable: 4,
   consumo_alto: 5,
   sin_movimiento: 6,
@@ -585,6 +611,7 @@ function senalDe(
   vehiculo: VehiculoBoosterFleet,
   acumulado: AcumuladoCombustible,
   consumoAlto: boolean,
+  sinCalibrar: boolean,
 ): SenalCombustible {
   if (acumulado.golpe || acumulado.hormiga) {
     return 'posible_robo';
@@ -594,6 +621,9 @@ function senalDe(
   }
   if (acumulado.viajes === 0) {
     return 'sin_movimiento';
+  }
+  if (sinCalibrar) {
+    return 'sin_calibrar';
   }
   if (!acumulado.hayFuente) {
     return 'sin_sensor';
@@ -682,6 +712,9 @@ function armarCombustible(entrada: EntradaPanelBoosterFleet): PanelBoosterFleet[
     (entrada.balancesMes ?? []).map((balance) => [balance.vehiculoId, balance]),
   );
   const sinCargasMes = new Set(entrada.vehiculosSinCargasMes ?? []);
+  const sinCalibrarPorVehiculo = new Map(
+    (entrada.nivelesSinCalibrar ?? []).map((nivel) => [nivel.vehiculoId, nivel]),
+  );
 
   const vehiculos = flota
     .map((vehiculo) => {
@@ -702,7 +735,9 @@ function armarCombustible(entrada: EntradaPanelBoosterFleet): PanelBoosterFleet[
       if (acumulado.hormiga) {
         alertas.push('hormiga');
       }
-      if (acumulado.faltaCapacidad) {
+      const sinCalibrar = sinCalibrarPorVehiculo.get(vehiculo.id);
+      // Con D1 la capacidad no da litros a un camión solo con nivel: lo que falta son cargas.
+      if (acumulado.faltaCapacidad && !sinCalibrar) {
         alertas.push('falta_capacidad');
       }
       const desviacion = desviacionDe(acumulado.desviaciones);
@@ -710,7 +745,7 @@ function armarCombustible(entrada: EntradaPanelBoosterFleet): PanelBoosterFleet[
       return {
         vehiculo_id: vehiculo.id,
         patente: vehiculo.patente,
-        senal: senalDe(vehiculo, acumulado, consumoAlto),
+        senal: senalDe(vehiculo, acumulado, consumoAlto, sinCalibrar != null),
         litros: acumulado.hayLitros ? redondear1(acumulado.litrosMedidos) : null,
         km:
           !acumulado.porNivel && acumulado.kmConfiables > 0
@@ -745,6 +780,16 @@ function armarCombustible(entrada: EntradaPanelBoosterFleet): PanelBoosterFleet[
           : sinCargasMes.has(vehiculo.id)
             ? { registrar_cargas: true as const }
             : {}),
+        ...(sinCalibrar
+          ? {
+              nivel_sin_calibrar: {
+                nivel_pct: sinCalibrar.nivelPct,
+                leido_en: sinCalibrar.leidoEn,
+                cargas_registradas: sinCalibrar.cargasRegistradas,
+                cargas_necesarias: CARGAS_PARA_CALIBRAR,
+              },
+            }
+          : {}),
       };
     })
     .sort(

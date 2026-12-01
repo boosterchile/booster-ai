@@ -1,5 +1,6 @@
 import { type Presentacion, presentacionNivel } from '@booster-ai/certificate-generator';
 import type { Logger } from '@booster-ai/logger';
+import { dejoDeEnviarContador } from '@booster-ai/shared-schemas';
 import { and, asc, desc, eq, gt, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -7,6 +8,7 @@ import { asignacionDelViaje, viajeDeLaAsignacion } from '../db/asignacion-del-vi
 import type { Db } from '../db/client.js';
 import { asignacionConVehiculo } from '../db/configuracion-de-asignacion.js';
 import {
+  analisisCombustible,
   assignments,
   empresas,
   telemetryPoints,
@@ -17,6 +19,7 @@ import {
 import { requirePlatformAdmin } from '../middleware/require-platform-admin.js';
 import { getBusinessCounter } from '../observability/business-metrics.js';
 import { setResultAttributes, withBusinessSpan } from '../observability/business-span.js';
+import { leerResultado } from '../services/analisis-combustible.js';
 import { ultimasPosicionesDeVehiculos } from '../services/ultimas-posiciones-vehiculos.js';
 
 /**
@@ -69,10 +72,11 @@ export function createAdminFlotaPlataformaRoutes(opts: { db: Db; logger: Logger 
           vehicleStatus: vehicles.vehicleStatus,
           teltonika_imei: vehicles.teltonikaImei,
           teltonika_imei_espejo: vehicles.teltonikaImeiEspejo,
-          fuenteCombustibleCan: vehicles.fuenteCombustibleCan,
+          analisis: analisisCombustible.resultado,
         })
         .from(vehicles)
         .innerJoin(empresas, eq(empresas.id, vehicles.empresaId))
+        .leftJoin(analisisCombustible, eq(analisisCombustible.vehiculoId, vehicles.id))
         .orderBy(asc(empresas.legalName), asc(vehicles.plate))
         .limit(MAX_VEHICULOS + 1);
       const truncada = filas.length > MAX_VEHICULOS;
@@ -90,7 +94,10 @@ export function createAdminFlotaPlataformaRoutes(opts: { db: Db; logger: Logger 
           capacidad_kg: v.capacityKg,
           estado: v.vehicleStatus,
           teltonika_imei: v.teltonika_imei ?? v.teltonika_imei_espejo,
-          fuente_combustible_can: v.fuenteCombustibleCan,
+          // Lo que manda el equipo (`.specs/fuente-combustible-por-datos`); null sin análisis.
+          fuente_detectada: v.analisis
+            ? (leerResultado(v.analisis)?.fuente_detectada.fuente ?? null)
+            : null,
           posicion: conCoordenada
             ? {
                 latitud: Number.parseFloat(punto.latitude ?? ''),
@@ -152,10 +159,11 @@ export function createAdminFlotaPlataformaRoutes(opts: { db: Db; logger: Logger 
             vehicleStatus: vehicles.vehicleStatus,
             teltonika_imei: vehicles.teltonikaImei,
             teltonika_imei_espejo: vehicles.teltonikaImeiEspejo,
-            fuenteCombustibleCan: vehicles.fuenteCombustibleCan,
+            analisis: analisisCombustible.resultado,
           })
           .from(vehicles)
           .innerJoin(empresas, eq(empresas.id, vehicles.empresaId))
+          .leftJoin(analisisCombustible, eq(analisisCombustible.vehiculoId, vehicles.id))
           .where(eq(vehicles.id, vehiculoId))
           .limit(1);
         if (!v) {
@@ -186,19 +194,21 @@ export function createAdminFlotaPlataformaRoutes(opts: { db: Db; logger: Logger 
             )
             .limit(1);
           const con83 = lecturas?.con83 ?? 0;
-          const configurado83 = v.fuenteCombustibleCan === '83';
+          const deteccion = v.analisis
+            ? (leerResultado(v.analisis)?.fuente_detectada ?? null)
+            : null;
           const ultima = lecturas?.ultima ? new Date(lecturas.ultima) : null;
           can = {
-            fuente_configurada: v.fuenteCombustibleCan,
+            fuente_detectada: deteccion?.fuente ?? null,
             ventana_dias: VENTANA_CAN_DIAS,
             puntos: lecturas?.puntos ?? 0,
             con_combustible_83: con83,
             con_nivel_84: lecturas?.con84 ?? 0,
             con_nivel_89: lecturas?.con89 ?? 0,
             ultima_lectura_en: ultima ? ultima.toISOString() : null,
-            // La huella lee el 83 por datos (`.specs/huella-lee-can-por-datos`): que el
-            // equipo lo envíe sin estar marcado ya no es un problema que avisar.
-            aviso: con83 === 0 && configurado83 ? 'configurado_83_sin_lecturas' : null,
+            // El contador avanzó en los 30 días del análisis y ya no se detecta
+            // (`.specs/fuente-combustible-por-datos`, entrega 2).
+            aviso: deteccion && dejoDeEnviarContador(deteccion) ? 'dejo_de_enviar_contador' : null,
           };
         }
 

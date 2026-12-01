@@ -213,9 +213,15 @@ function Contenido({
               className="flex items-center gap-2 px-4 py-3 font-semibold text-neutral-900"
             >
               <Fuel className="h-4 w-4" aria-hidden />{' '}
-              {vehiculo.consumo_nivel ? 'Combustible entre cargas' : 'Combustible de la semana'}
+              {vehiculo.nivel_sin_calibrar
+                ? 'Nivel del estanque'
+                : vehiculo.consumo_nivel
+                  ? 'Combustible entre cargas'
+                  : 'Combustible de la semana'}
             </h2>
-            {vehiculo.consumo_nivel ? (
+            {vehiculo.nivel_sin_calibrar ? (
+              <NivelSinCalibrar vehiculo={vehiculo} nivel={vehiculo.nivel_sin_calibrar} />
+            ) : vehiculo.consumo_nivel ? (
               <>
                 <p className="border-neutral-200 border-t px-4 py-3 text-neutral-700 text-sm">
                   Con sensor de nivel, el consumo se mide entre cargas: son las bajadas del estanque
@@ -345,6 +351,52 @@ function Dato({ nombre, valor }: { nombre: string; valor: string }) {
 function conSigno(litros: number): string {
   const signo = litros > 0 ? '+' : litros < 0 ? '−' : '';
   return `${signo}${formatoNumero(Math.abs(litros))} L`;
+}
+
+/**
+ * Un camión que solo manda el nivel y todavía no tiene los litros por punto
+ * calibrados (D1 de `.specs/fuente-combustible-por-datos`): el nivel en
+ * porcentaje y cuántas cargas faltan, sin litros ni L/100 km.
+ */
+function NivelSinCalibrar({
+  vehiculo,
+  nivel,
+}: {
+  vehiculo: VehiculoFlota;
+  nivel: NonNullable<VehiculoFlota['nivel_sin_calibrar']>;
+}) {
+  const faltan = Math.max(0, nivel.cargas_necesarias - nivel.cargas_registradas);
+  return (
+    <div data-testid="nivel-sin-calibrar">
+      <dl>
+        <Dato
+          nombre="Nivel"
+          valor={nivel.nivel_pct != null ? `${formatoNumero(nivel.nivel_pct)} %` : 'Sin lectura'}
+        />
+        {nivel.leido_en ? (
+          <Dato nombre="Leído" valor={formatoFechaHora(nivel.leido_en) ?? '—'} />
+        ) : null}
+        <Dato
+          nombre="Cargas registradas"
+          valor={`${nivel.cargas_registradas} de ${nivel.cargas_necesarias}`}
+        />
+      </dl>
+      <div className="border-neutral-200 border-t px-4 py-3 text-sm">
+        <p className="text-neutral-700">
+          Este camión mide el combustible por el nivel del estanque. Para pasar el nivel a litros
+          hacen falta {nivel.cargas_necesarias} cargas registradas
+          {faltan > 0 ? `; faltan ${faltan}` : ''}. Hasta entonces no mostramos litros ni consumo.
+        </p>
+        <Link
+          to="/app/vehiculos/$id"
+          params={{ id: vehiculo.vehiculo_id }}
+          className="mt-2 inline-block font-medium text-primary-700 underline"
+        >
+          Registrar cargas
+        </Link>
+      </div>
+    </div>
+  );
 }
 
 /**

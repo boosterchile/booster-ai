@@ -21,6 +21,7 @@ function cadena(rows: unknown[]) {
   const chain: Record<string, unknown> = {};
   const self = () => chain;
   chain.from = vi.fn(self);
+  chain.leftJoin = vi.fn(self);
   chain.where = vi.fn(self);
   chain.orderBy = vi.fn(self);
   chain.limit = vi.fn(async () => rows);

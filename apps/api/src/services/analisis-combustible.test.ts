@@ -17,6 +17,7 @@ import {
   filaACenso,
   filaASerie,
   inicioMesSantiago,
+  nivelesSinCalibrarDe,
 } from './analisis-combustible.js';
 
 /** Un camión que manda contador y nivel en todos sus puntos. */
@@ -176,6 +177,16 @@ describe('armarAnalisisCombustible', () => {
     expect(analisis.cargas.map((c) => c.carga_id)).toEqual(['vieja']);
   });
 
+  it('guarda la última lectura del nivel como nivel actual', () => {
+    const s = honestCycles(camion(), 2);
+    const analisis = armar(s);
+    const ultimo = [...s.points].reverse().find((p) => p.levelPct != null);
+    expect(analisis.nivel_actual).toEqual({
+      pct: ultimo?.levelPct,
+      leido_en: new Date(ultimo?.tMs ?? 0).toISOString(),
+    });
+  });
+
   it('sin puntos no inventa nada', () => {
     const ahora = new Date('2026-11-29T12:00:00Z');
     const analisis = armarAnalisisCombustible({
@@ -236,8 +247,8 @@ describe('consumo por nivel en el análisis (plan 3c)', () => {
     expect(armar(camion().drive(60, 60, 20)).consumo_nivel).toBeNull();
   });
 
-  it('la versión del método es la 3: guarda la fuente detectada', () => {
-    expect(VERSION_METODO_COMBUSTIBLE).toBe(3);
+  it('la versión del método es la 4: guarda la fuente detectada y el nivel actual', () => {
+    expect(VERSION_METODO_COMBUSTIBLE).toBe(4);
   });
 });
 
@@ -825,20 +836,34 @@ describe('balancesMesDe', () => {
   });
 });
 
-describe('consumosNivelDe (plan 3c)', () => {
-  function con(fuente: string, consumo: AnalisisCombustible['consumo_nivel']): AnalisisCombustible {
+describe('consumosNivelDe (plan 3c, D1 de fuente-combustible-por-datos)', () => {
+  const SOLO_NIVEL: DeteccionFuente = {
+    ...DETECCION,
+    fuente: 'nivel',
+    contador: { detectado: false, porcentaje_puntos: 0, ultima_lectura_en: null, avance_l: null },
+  };
+  function con(
+    fuente: string,
+    consumo: AnalisisCombustible['consumo_nivel'],
+    opts: {
+      deteccion?: DeteccionFuente;
+      origen?: AnalisisCombustible['calibracion']['origen'];
+    } = {},
+  ): AnalisisCombustible {
     const ahora = new Date('2026-11-29T12:00:00Z');
+    const base = armarAnalisisCombustible({
+      puntos: [],
+      capacidadDeclaradaL: 560,
+      fuenteCombustibleCan: fuente,
+      deteccion: opts.deteccion ?? SOLO_NIVEL,
+      cargas: [],
+      desde: new Date('2026-10-30T12:00:00Z'),
+      hasta: ahora,
+      ahora,
+    });
     return {
-      ...armarAnalisisCombustible({
-        puntos: [],
-        capacidadDeclaradaL: 560,
-        fuenteCombustibleCan: fuente,
-        deteccion: DETECCION,
-        cargas: [],
-        desde: new Date('2026-10-30T12:00:00Z'),
-        hasta: ahora,
-        ahora,
-      }),
+      ...base,
+      calibracion: { ...base.calibracion, origen: opts.origen ?? 'cargas' },
       consumo_nivel: consumo,
     };
   }
@@ -851,18 +876,54 @@ describe('consumosNivelDe (plan 3c)', () => {
     motor_l: null,
   };
 
-  it('solo los camiones con sensor de nivel (89 u 84) y con consumo calculado', () => {
+  it('solo los camiones que mandan solo el nivel, calibrados con cargas y con consumo calculado', () => {
     const r = consumosNivelDe(
       new Map([
-        ['nivel-89', con('89', consumo)],
-        ['nivel-84', con('84', consumo)],
-        ['contador', con('83', consumo)],
+        ['nivel-calibrado', con('89', consumo)],
+        // La etiqueta ya no decide: lo que manda el equipo sí.
+        ['etiqueta-sin-sensor', con('sin_sensor', consumo)],
+        ['nivel-declarada', con('89', consumo, { origen: 'declarada' })],
+        ['contador', con('83', consumo, { deteccion: DETECCION, origen: 'camion' })],
         ['sin-consumo', con('89', null)],
       ]),
     );
     expect(r).toEqual([
-      { vehiculoId: 'nivel-89', km: 3000, litros: 1290, litrosPor100Km: 43 },
-      { vehiculoId: 'nivel-84', km: 3000, litros: 1290, litrosPor100Km: 43 },
+      { vehiculoId: 'nivel-calibrado', km: 3000, litros: 1290, litrosPor100Km: 43 },
+      { vehiculoId: 'etiqueta-sin-sensor', km: 3000, litros: 1290, litrosPor100Km: 43 },
+    ]);
+  });
+
+  it('nivelesSinCalibrarDe: solo nivel sin calibrar, con el nivel actual y las cargas que lleva', () => {
+    const sinCalibrar = {
+      ...con('89', consumo, { origen: 'declarada' }),
+      nivel_actual: { pct: 62, leido_en: '2026-11-29T11:40:00.000Z' },
+      cargas: [
+        {
+          carga_id: 'c-1',
+          cargada_en: '2026-11-20T10:00:00.000Z',
+          litros: 200,
+          calza: true,
+          entregado_l: 198,
+          incompleta: false,
+        },
+      ],
+    };
+    const r = nivelesSinCalibrarDe(
+      new Map([
+        ['sin-calibrar', sinCalibrar],
+        ['sin-nivel-leido', { ...con('89', null, { origen: 'ninguna' }), nivel_actual: null }],
+        ['calibrado', con('89', consumo)],
+        ['contador', con('83', consumo, { deteccion: DETECCION, origen: 'declarada' })],
+      ]),
+    );
+    expect(r).toEqual([
+      {
+        vehiculoId: 'sin-calibrar',
+        nivelPct: 62,
+        leidoEn: '2026-11-29T11:40:00.000Z',
+        cargasRegistradas: 1,
+      },
+      { vehiculoId: 'sin-nivel-leido', nivelPct: null, leidoEn: null, cargasRegistradas: 0 },
     ]);
   });
 

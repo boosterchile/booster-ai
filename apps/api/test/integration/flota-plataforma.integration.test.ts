@@ -2,6 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import * as schema from '../../src/db/schema.js';
+import {
+  armarAnalisisCombustible,
+  guardarAnalisisCombustible,
+} from '../../src/services/analisis-combustible.js';
 import { rutAleatorio } from '../helpers/rut-aleatorio.js';
 import { type TestDbHandle, createTestDb } from '../helpers/test-db.js';
 
@@ -161,7 +165,8 @@ describe('integration: flota de todas las empresas en el panel de plataforma', (
       patente: conEquipo.plate,
       empresa: { id: a.id, nombre: a.legalName },
       teltonika_imei: i1,
-      fuente_combustible_can: '83',
+      // Sin análisis guardado todavía, no hay fuente detectada.
+      fuente_detectada: null,
       // La más reciente, no la primera.
       posicion: { latitud: -33.2, longitud: -70.6, velocidad_kmh: 40, fuente: 'teltonika' },
     });
@@ -178,7 +183,7 @@ describe('integration: flota de todas las empresas en el panel de plataforma', (
     expect((await app(null).request('/')).status).toBe(401);
   });
 
-  test('la ficha avisa de un equipo que envía el combustible por CAN sin estar configurado', async () => {
+  test('la ficha cuenta lo que envió el equipo, sin fuente detectada mientras no haya análisis', async () => {
     const a = await empresa('Cordillera');
     const i1 = imei();
     const v = await vehiculo(a.id, { teltonikaImei: i1, brand: 'Scania', fuelType: 'diesel' });
@@ -201,7 +206,7 @@ describe('integration: flota de todas las empresas en el panel de plataforma', (
       empresa: { id: a.id, nombre: a.legalName },
     });
     expect(json.can).toMatchObject({
-      fuente_configurada: 'sin_sensor',
+      fuente_detectada: null,
       ventana_dias: 3,
       puntos: 3,
       con_combustible_83: 2,
@@ -213,6 +218,54 @@ describe('integration: flota de todas las empresas en el panel de plataforma', (
       hace(10).getTime(),
       -4,
     );
+  });
+
+  test('la ficha muestra la fuente detectada y avisa si el equipo dejó de enviar el contador', async () => {
+    const a = await empresa('Pampa');
+    const i1 = imei();
+    const v = await vehiculo(a.id, { teltonikaImei: i1 });
+    const ahora = new Date();
+    await guardarAnalisisCombustible(handle.db, {
+      vehiculoId: v.id,
+      empresaId: a.id,
+      analisis: armarAnalisisCombustible({
+        puntos: [],
+        capacidadDeclaradaL: 560,
+        fuenteCombustibleCan: '83',
+        deteccion: {
+          fuente: 'nivel',
+          puntos: 90_000,
+          contador: {
+            detectado: false,
+            porcentaje_puntos: 40,
+            ultima_lectura_en: new Date(ahora.getTime() - 9 * 86_400_000).toISOString(),
+            avance_l: 1200,
+          },
+          nivel: {
+            detectado: true,
+            porcentaje_puntos: 99,
+            ultima_lectura_en: ahora.toISOString(),
+            valores_distintos: 90,
+          },
+        },
+        cargas: [],
+        desde: new Date(ahora.getTime() - 30 * 86_400_000),
+        hasta: ahora,
+        ahora,
+      }),
+    });
+
+    const ficha = (await (await app().request(`/${v.id}`)).json()) as {
+      can: Record<string, unknown>;
+    };
+    expect(ficha.can).toMatchObject({
+      fuente_detectada: 'nivel',
+      aviso: 'dejo_de_enviar_contador',
+    });
+    const lista = (await (await app().request('/')).json()) as {
+      vehiculos: { id: string; fuente_detectada: string | null }[];
+    };
+    expect(lista.vehiculos.find((x) => x.id === v.id)?.fuente_detectada).toBe('nivel');
   });
 
   test('la ficha cuenta los viajes del vehículo y sus certificados por nivel', async () => {

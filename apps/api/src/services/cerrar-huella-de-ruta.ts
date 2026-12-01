@@ -11,6 +11,7 @@ import { eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { assignments, empresas, metricasRuta, tripMetrics, trips, vehicles } from '../db/schema.js';
 import { getBusinessCounter } from '../observability/business-metrics.js';
+import { contadorDetectadoSql } from './analisis-combustible.js';
 import {
   type VehiculoMedido,
   desgloseEmisiones,
@@ -107,7 +108,7 @@ export async function cerrarHuellaDeRuta(opts: {
           capacityKg: vehicles.capacityKg,
           vehicleType: vehicles.vehicleType,
           capacidadEstanqueL: vehicles.capacidadEstanqueL,
-          fuenteCombustibleCan: vehicles.fuenteCombustibleCan,
+          contadorDetectado: contadorDetectadoSql,
         })
         .from(vehicles)
         .where(eq(vehicles.id, cargada.fila.vehicleId))

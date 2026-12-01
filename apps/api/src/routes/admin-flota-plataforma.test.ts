@@ -1,6 +1,49 @@
 import type { Logger } from '@booster-ai/logger';
 import { Hono } from 'hono';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { armarAnalisisCombustible } from '../services/analisis-combustible.js';
+
+/** El análisis guardado con lo que manda el equipo (`.specs/fuente-combustible-por-datos`). */
+function analisis(opts: { contador: boolean; nivel: boolean; contadorDejo?: boolean }) {
+  const ahora = new Date('2026-11-12T02:00:00.000Z');
+  const reciente = '2026-11-12T01:20:00.000Z';
+  return armarAnalisisCombustible({
+    puntos: [],
+    capacidadDeclaradaL: 400,
+    fuenteCombustibleCan: '83',
+    deteccion: {
+      fuente:
+        opts.contador && opts.nivel
+          ? 'contador_y_nivel'
+          : opts.contador
+            ? 'contador'
+            : opts.nivel
+              ? 'nivel'
+              : 'ninguna',
+      puntos: 90_000,
+      contador: {
+        detectado: opts.contador,
+        porcentaje_puntos: opts.contador || opts.contadorDejo ? 60 : 0,
+        ultima_lectura_en: opts.contador
+          ? reciente
+          : opts.contadorDejo
+            ? '2026-11-01T10:00:00.000Z'
+            : null,
+        avance_l: opts.contador || opts.contadorDejo ? 1200 : null,
+      },
+      nivel: {
+        detectado: opts.nivel,
+        porcentaje_puntos: opts.nivel ? 99 : 0,
+        ultima_lectura_en: opts.nivel ? reciente : null,
+        valores_distintos: opts.nivel ? 90 : 0,
+      },
+    },
+    cargas: [],
+    desde: new Date('2026-10-13T02:00:00.000Z'),
+    hasta: ahora,
+    ahora,
+  });
+}
 
 /**
  * `.specs/flota-plataforma`: la flota de todas las empresas, solo para quien
@@ -71,7 +114,7 @@ const FILA = {
   vehicleStatus: 'activo',
   teltonika_imei: '861234567890123',
   teltonika_imei_espejo: null,
-  fuenteCombustibleCan: '83',
+  analisis: analisis({ contador: true, nivel: true }),
 };
 
 beforeEach(() => {
@@ -110,7 +153,7 @@ describe('GET / — la flota de todas las empresas', () => {
       empresaNombre: 'Otra SpA',
     };
     const espejo = { ...FILA, id: 'v-3', teltonika_imei: null, teltonika_imei_espejo: '86999' };
-    const movil = { ...FILA, id: 'v-4', teltonika_imei: null, fuenteCombustibleCan: 'sin_sensor' };
+    const movil = { ...FILA, id: 'v-4', teltonika_imei: null, analisis: null };
     const punto = {
       timestamp_device: new Date('2026-11-12T01:20:00Z'),
       latitude: '-33.4500000',
@@ -140,7 +183,7 @@ describe('GET / — la flota de todas las empresas', () => {
       capacidad_kg: 28000,
       estado: 'activo',
       teltonika_imei: '861234567890123',
-      fuente_combustible_can: '83',
+      fuente_detectada: 'contador_y_nivel',
       posicion: {
         latitud: -33.45,
         longitud: -70.66,
@@ -264,7 +307,7 @@ describe('GET /:id — la ficha de un vehículo', () => {
       teltonika_imei_espejo: null,
     });
     expect(json.can).toEqual({
-      fuente_configurada: '83',
+      fuente_detectada: 'contador_y_nivel',
       ventana_dias: 3,
       puntos: 24216,
       con_combustible_83: 24039,
@@ -275,26 +318,35 @@ describe('GET /:id — la ficha de un vehículo', () => {
     });
   });
 
-  it('no avisa cuando el equipo envía el 83 sin estar marcado: la huella lo lee igual', async () => {
-    const { json } = await ficha([
-      [{ ...DETALLE, fuenteCombustibleCan: 'sin_sensor' }],
-      can({ con83: 9808 }),
-      [],
-    ]);
+  it('sin análisis guardado no hay fuente detectada ni aviso, aunque el equipo mande el 83', async () => {
+    const { json } = await ficha([[{ ...DETALLE, analisis: null }], can({ con83: 9808 }), []]);
     expect(json.can).toMatchObject({
-      fuente_configurada: 'sin_sensor',
+      fuente_detectada: null,
       con_combustible_83: 9808,
       aviso: null,
     });
   });
 
-  it('avisa cuando está configurado el 83 y el equipo no lo envía', async () => {
-    const { json } = await ficha([[DETALLE], can({ con83: 0 }), []]);
-    expect(json.can).toMatchObject({ aviso: 'configurado_83_sin_lecturas' });
+  it('avisa cuando el equipo dejó de enviar el contador que mandaba', async () => {
+    const { json } = await ficha([
+      [{ ...DETALLE, analisis: analisis({ contador: false, nivel: true, contadorDejo: true }) }],
+      can({ con83: 0 }),
+      [],
+    ]);
+    expect(json.can).toMatchObject({ fuente_detectada: 'nivel', aviso: 'dejo_de_enviar_contador' });
+  });
+
+  it('no avisa a un camión que nunca mandó el contador', async () => {
+    const { json } = await ficha([
+      [{ ...DETALLE, analisis: analisis({ contador: false, nivel: true }) }],
+      can({ con83: 0 }),
+      [],
+    ]);
+    expect(json.can).toMatchObject({ fuente_detectada: 'nivel', aviso: null });
   });
 
   it('sin datos del equipo en la ventana: puntos en cero y sin última lectura', async () => {
-    const { json } = await ficha([[{ ...DETALLE, fuenteCombustibleCan: 'sin_sensor' }], [], []]);
+    const { json } = await ficha([[{ ...DETALLE, analisis: null }], [], []]);
     expect(json.can).toMatchObject({ puntos: 0, ultima_lectura_en: null, aviso: null });
   });
 

@@ -54,7 +54,7 @@ const vehiculo = (extra: Partial<VehiculoDeFlota>): VehiculoDeFlota => ({
   capacidad_kg: 28000,
   estado: 'activo',
   teltonika_imei: '861234567890123',
-  fuente_combustible_can: '83',
+  fuente_detectada: 'contador_y_nivel',
   posicion: {
     latitud: -33.45,
     longitud: -70.66,
@@ -66,7 +66,7 @@ const vehiculo = (extra: Partial<VehiculoDeFlota>): VehiculoDeFlota => ({
 });
 const FLOTA = [
   vehiculo({}),
-  vehiculo({ id: 'v-2', patente: 'KFKW23', fuente_combustible_can: 'sin_sensor' }),
+  vehiculo({ id: 'v-2', patente: 'KFKW23', fuente_detectada: null }),
   vehiculo({
     id: 'v-3',
     patente: 'ABCD12',
@@ -95,7 +95,7 @@ const FICHA: FichaDeVehiculo = {
     teltonika_imei_espejo: null,
   },
   can: {
-    fuente_configurada: 'sin_sensor',
+    fuente_detectada: null,
     ventana_dias: 3,
     puntos: 9832,
     con_combustible_83: 9808,
@@ -212,7 +212,7 @@ describe('/app/platform-admin/flota', () => {
     expect(filas()).toHaveLength(3);
   });
 
-  it('al seleccionar en la lista muestra la ficha, con el aviso de CAN sin configurar', async () => {
+  it('al seleccionar en la lista muestra la ficha, con lo que envía el equipo', async () => {
     montar();
     await screen.findByRole('table');
     expect(screen.getByText(/Selecciona un vehículo en el mapa o en la lista/)).toBeInTheDocument();
@@ -226,10 +226,10 @@ describe('/app/platform-admin/flota', () => {
     expect(ficha).toHaveTextContent('Scania R450 2021');
     expect(ficha).toHaveTextContent('32 L/100 km');
     expect(ficha).toHaveTextContent('Equipo Teltonika');
-    // El equipo envía el 83 sin estar marcado: la huella lo lee igual, no hay aviso.
+    // Sin análisis guardado todavía no hay fuente detectada ni aviso.
     expect(within(ficha).queryByTestId('aviso-can')).not.toBeInTheDocument();
     expect(within(ficha).getByTestId('combustible-huella')).toHaveTextContent('Medido por CAN');
-    expect(ficha).toHaveTextContent('Sin configurar');
+    expect(within(ficha).getByTestId('fuente-detectada')).toHaveTextContent('Sin análisis todavía');
     expect(ficha).toHaveTextContent('9.832 registros');
     expect(ficha).toHaveTextContent('BOO-AAA111');
     expect(ficha).toHaveTextContent('En camino');
@@ -283,6 +283,22 @@ describe('/app/platform-admin/flota', () => {
     expect(ficha).toHaveTextContent('Este vehículo no tiene un equipo Teltonika propio.');
     expect(ficha).toHaveTextContent('Este vehículo todavía no tiene viajes.');
     expect(within(ficha).queryByTestId('aviso-can')).not.toBeInTheDocument();
+  });
+
+  it('la ficha muestra la fuente detectada y avisa si el equipo dejó de enviar el contador', async () => {
+    montar({
+      ficha: {
+        ...FICHA,
+        can: { ...FICHA.can, fuente_detectada: 'nivel', aviso: 'dejo_de_enviar_contador' },
+      } as never,
+    });
+    await screen.findByRole('table');
+    fireEvent.click(screen.getByRole('button', { name: 'Ver la ficha de KFKW23' }));
+    const ficha = await screen.findByTestId('ficha-vehiculo');
+    expect(within(ficha).getByTestId('fuente-detectada')).toHaveTextContent('Nivel en % (89)');
+    expect(within(ficha).getByTestId('aviso-can')).toHaveTextContent(
+      'El equipo envió el contador del motor en los últimos 30 días, pero dejó de enviarlo.',
+    );
   });
 
   it('avisa si la lista llegó a su tope', async () => {
