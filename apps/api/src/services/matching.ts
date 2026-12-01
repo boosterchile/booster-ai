@@ -167,6 +167,7 @@ async function runMatchingInner(opts: RunMatchingOptions): Promise<MatchingResul
       // residual del review #436): si un cancel concurrente ganó entre el
       // SELECT y este UPDATE, 0 filas → abortamos la tx (sin esto, el
       // matching era un tercer escritor capaz de resucitar un cancelado).
+      // rls-allowlist: matching core, CAS de estado del trip scoped por tripId (rls-viabilidad §3)
       const aEmparejando = await tx
         .update(trips)
         .set({ status: 'emparejando', updatedAt: new Date() })
@@ -205,6 +206,7 @@ async function runMatchingInner(opts: RunMatchingOptions): Promise<MatchingResul
           ahora: new Date(),
         });
         if (directa.tipo === 'invitado') {
+          // rls-allowlist: matching core, CAS de estado del trip scoped por tripId (rls-viabilidad §3)
           const aOfertas = await tx
             .update(trips)
             .set({ status: 'ofertas_enviadas', updatedAt: new Date() })

@@ -132,6 +132,20 @@ ADR-095 §4 pide que, cuando el transportista desiste, la carga vuelva a buscar 
 
 **Falta del frente 4**: los avisos de §4.5 (al generador, que su transportista desistió y que hay reemplazo; al transportista, el aviso o la suspensión), junto con los del frente 3. La anulación de la carta de porte entra cuando la carta de porte exista.
 
+### Frente 5, «Directa»: lo construido
+
+Interruptor: `directa` en `ASIGNACION_FORMAS_ACTIVAS`. Apagada, publicar con la forma responde 422 y nada cambia.
+
+- **A quién se puede invitar** (`GET /trip-requests-v2/transportistas-conocidos`): empresas con un viaje entregado para el generador (criterio 8) que hoy pueden recibir cargas: activas, con el servicio de ofertas y sin suspensión. Las más frecuentes primero.
+- **Publicar**: el bloque `asignacion` acepta `forma: 'directa'`, `transportista_empresa_id`, `si_no_acepta` (`automatica` o `elijo_yo`) y `plazo_minutos`. Sin invitado, con uno que no es conocido o con uno que hoy no puede recibir cargas, responde 422 y no guarda nada. `si_no_acepta` por defecto es la forma que corresponde al tipo de carga; «Elijo yo» solo si está encendida y queda tiempo para elegir.
+- **Plazo de la invitación** (`plazoInvitacionDirecta`): el mismo que el plazo para elegir (decisión 6). Con el retiro a menos de 2 h 30, donde ese plazo no existe y «Directa» igual se ofrece (decisión 3), la invitación dura la mitad del tiempo que queda hasta el retiro.
+- **Matching**: la carga se le ofrece solo al invitado, tenga o no zona en la región. Nadie más la ve entre las cargas abiertas ni puede reclamarla. Aceptar asigna, como en la automática.
+- **Si no acepta**: la carga pasa a la forma siguiente y se oferta como cualquiera. Ocurre de inmediato si el invitado rechaza; al vencer el plazo, por el trabajo `/admin/jobs/cerrar-plazos-asignacion`; y en el mismo matching si el invitado ya no puede recibir cargas o desistió de esa carga. «Elijo yo» como forma siguiente parte un plazo nuevo; si ya no cabe, queda automática. Queda el evento `plazo_eleccion_vencido` con `forma: 'directa'` y el motivo. A quien rechazó la invitación no se le vuelve a ofrecer esa carga.
+- **Pantallas**: en «Cómo se asigna», la opción «Directa» con «A quién invitas», «Plazo para responder» y «Si no acepta, la carga pasa a»; deshabilitada, con el motivo, si el generador no tiene transportistas conocidos. En la carga del generador, «Invitaste a …» con el plazo y la forma siguiente. En la oferta del transportista, el aviso de que el generador lo invitó directamente.
+- **Pruebas**: reglas en `packages/matching-algorithm`; `asignacion-directa.integration.test.ts`; y el E2E `e2e-conductor/directa.spec.ts`, que **se salta mientras el api del E2E no tenga `directa` encendida** (`e2e-pr.yml` es un archivo protegido: encenderla ahí necesita el permiso del PO).
+
+**Falta del frente 5**: el aviso al transportista de la invitación directa (§4.5).
+
 ### Frente 3, «Elijo yo»: lo construido y lo que falta
 
 **API, hecho** (interruptor `ASIGNACION_FORMAS_ACTIVAS`, vacío por defecto: con él apagado publicar con «Elijo yo» responde 422 y nada cambia):
