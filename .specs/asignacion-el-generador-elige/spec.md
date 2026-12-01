@@ -110,11 +110,19 @@ ADR-095 §4 pide que, cuando el transportista desiste, la carga vuelva a buscar 
 - `apps/api/src/db/asignacion-del-viaje.ts` es el único lugar que compara `asignaciones.viaje_id`. `asignacionDelViaje` va del viaje a su asignación, o lista asignaciones con datos de su viaje, y deja fuera las sustituidas (39 consultas). `viajeDeLaAsignacion` va de una asignación ya identificada por su id, su ruta, su enlace de seguimiento o su liquidación a su viaje, sin filtrar (26 consultas).
 - Guardián `apps/api/test/unit/asignacion-del-viaje.guardian.test.ts`: falla si un archivo vuelve a comparar `viaje_id` a mano. Integración `asignacion-del-viaje.integration.test.ts`: con dos asignaciones en un viaje, la del viaje es la del reemplazo.
 
-**Parte 2, falta**:
+**Parte 2, hecha** (API):
 
-- Migración de contrato: quitar el `UNIQUE` de `asignaciones.viaje_id` (queda el índice parcial). Lleva el visto del PO en el PR.
-- `POST /assignments/:id/desistir` y lo demás de §4.2 a §4.4: registro en `desistimientos_transportista`, tardío o no, consecuencia y suspensión, vuelta al matching sin el que desistió, no presentación, panel, pantallas.
-- Lo que la parte 1 dejó anotado: el enlace de seguimiento público pasa a la asignación del reemplazo, para que el destinatario no pierda su enlace; y las lecturas por id de una asignación sustituida (detalle, chat, traza) muestran solo lo de esa asignación, nunca el estado del viaje con el reemplazo.
+- Migración 0100 (**contrato**, aprobada por el PO el 2026-11-30): quita el `UNIQUE` de `asignaciones.viaje_id`; queda el índice parcial de la 0099. Agrega los eventos `transportista_desistio`, `no_presentacion_declarada` y `desistimiento_resuelto`.
+- `POST /assignments/:id/desistir` `{ causa?, causa_detalle? }`: quien gestiona la transportista (dueño, administrador o despachador; el conductor recibe 403) desiste de un viaje `asignado`. La asignación queda `cancelado` y sustituida, se registra el desistimiento, la carga vuelve a `esperando_match` con las mismas condiciones y el matching corre de inmediato. Es **tardío** si faltan menos de 2 horas para el inicio de la ventana o si el conductor ya reportó posición para ese viaje («el camión ya salió»). Una carga con plazo para elegir parte un plazo nuevo; si ya no cabe, vuelve como automática.
+- `POST /trip-requests-v2/:id/no-presentacion`: el generador la declara con la ventana de retiro terminada y el viaje todavía `asignado`. Cuenta como dos tardíos.
+- **Consecuencia**: `suspensionPorHistorial` (`packages/matching-algorithm`) calcula con todo el historial hasta cuándo queda suspendida la empresa (segundo punto en 90 días, 7 días; tercero, 30 y revisión), y se guarda en `empresas.spot_suspendida_hasta`. Se calcula de nuevo con cada desistimiento y cada resolución: no se acumula a mano. Un desistimiento con causa declarada no cuenta mientras esté pendiente ni si se acredita; rechazada, cuenta.
+- **Matching**: no invita a una empresa suspendida ni a quien desistió de esa carga, y ninguna de las dos puede reclamarla. Cada punto de desistimiento resta 100 al puntaje con que la oferta queda guardada (el orden que ve el generador); no cambia a quién se invita.
+- **Causa y respaldo**: `GET /assignments/desistimientos` (los de la empresa en 90 días y su suspensión) y `POST /assignments/desistimientos/:id/evidencia` (JPEG o PNG, hasta 24 horas después de desistir). Panel: `GET /admin/plataforma/desistimientos`, `POST /admin/plataforma/desistimientos/:id/resolver` `{ resolucion: acreditada | rechazada }` (también revierte una no presentación, acreditándola) y `GET /admin/plataforma/desistimientos/:id/evidencia`.
+- **El destinatario conserva su enlace**: la asignación del reemplazo hereda el enlace de seguimiento público de la sustituida.
+- **Una asignación sustituida no se lee por su id**: el detalle, el chat, la traza y el seguimiento responden 404 al transportista que desistió. Lo suyo queda en `GET /assignments/desistimientos`.
+- Contador `asignacion_desistimientos_total` (tipo, tardío, con causa) y span en cada ruta.
+
+**Parte 3, falta** (web): «Desistir de este viaje» en el viaje asignado del transportista, con lo que implica antes de confirmar; sus desistimientos y la subida del respaldo; «El transportista no se presentó» en la carga del generador; y la página del panel. Los avisos de §4.5 (al generador, que su transportista desistió y que hay reemplazo; al transportista, el aviso o la suspensión) siguen pendientes junto con los del frente 3. La anulación de la carta de porte entra cuando la carta de porte exista.
 
 ### Frente 3, «Elijo yo»: lo construido y lo que falta
 
