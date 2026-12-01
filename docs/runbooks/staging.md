@@ -35,6 +35,8 @@ terraform -chdir=infrastructure plan \
 terraform -chdir=infrastructure apply staging.plan
 ```
 
+**No apliques con un «Deploy staging» en curso.** Si el `apply` actualiza un servicio de Cloud Run durante el canary, crea una revisión nueva, devuelve el tráfico al reparto anterior y la etiqueta del canary desaparece: `canary-verify` falla con «no se encontró revision con tag canary-…». Pasó el 2026-12-01 (deducido de las horas y del estado del servicio, no de un log que lo diga). Antes de aplicar, comprueba con `gh run list --workflow=release-staging.yml --limit 3` que no haya ninguno en `in_progress`; si se cruzaron, relanza el deploy con `gh workflow run release-staging.yml --ref main`.
+
 **Proyecto de cuota en el arranque.** El tfvars de ejemplo trae `quota_project_id = "booster-ai-494222"`. Sin esa línea el primer `apply` falla al crear el proyecto con «Project 'projects/booster-ai-stg-494222' not found or deleted»: el proveedor factura cada llamada contra el proyecto del entorno, que todavía no existe. Cuando el `apply` termine completo, quita la línea y corre un `plan`: debe decir «No changes».
 
 El primer `apply` crea el proyecto, habilita las APIs y levanta la red, Cloud SQL, Redis, Cloud Run (placeholder), Pub/Sub, KMS, buckets, GKE y la zona DNS `staging.boosterchile.com`. Si falla por APIs que todavía se están propagando, repite el `apply`: es idempotente.
