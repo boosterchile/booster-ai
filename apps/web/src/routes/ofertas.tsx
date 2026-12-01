@@ -5,12 +5,14 @@ import { Layout } from '../components/Layout.js';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
 import { ServicioNoActivo } from '../components/ServicioNoActivo.js';
 import { OfferCard } from '../components/offers/OfferCard.js';
+import { PostulacionCard } from '../components/offers/PostulacionCard.js';
 import { ViajeAbiertoCard } from '../components/offers/ViajeAbiertoCard.js';
 import { VoiceAcceptOfferControl } from '../components/offers/VoiceAcceptOfferControl.js';
 import { useViajesAbiertos } from '../hooks/use-marketplace.js';
 import type { MeResponse } from '../hooks/use-me.js';
 import { useOffersMine } from '../hooks/use-offers.js';
 import { flagsDe } from '../lib/capacidades.js';
+import { esPostulacion } from '../lib/postulacion.js';
 
 type MeOnboarded = Extract<MeResponse, { needs_onboarding: false }>;
 
@@ -47,6 +49,17 @@ function OfertasPage({ me }: { me: MeOnboarded }) {
   const veTarjetaVoz = flags.aceptarPorVoz;
 
   const offersQuery = useOffersMine({ enabled: isCarrier });
+  // ADR-095: postulaciones que esperan la elección del generador.
+  const postuladasQuery = useOffersMine({ status: 'postulada', enabled: isCarrier });
+  // Se filtra por estado además de pedirlo: la lista nunca mezcla estados.
+  const postuladas = (postuladasQuery.data?.offers ?? []).filter((o) => o.status === 'postulada');
+  // Postulaciones que el generador no eligió: el transportista tiene que saberlo.
+  const reemplazadasQuery = useOffersMine({ status: 'reemplazada', enabled: isCarrier });
+  const noElegidas = (reemplazadasQuery.data?.offers ?? [])
+    .filter(
+      (o) => o.status === 'reemplazada' && esPostulacion(o.trip_request) && o.responded_at !== null,
+    )
+    .slice(0, 5);
   // BARH-23: cargas en zona sin oferta propia (marketplace abierto).
   const abiertosQuery = useViajesAbiertos({ enabled: isCarrier && flags.aceptarOferta });
 
@@ -134,6 +147,44 @@ function OfertasPage({ me }: { me: MeOnboarded }) {
             <OfferCard key={o.id} offer={o} puedeDecidir={flags.aceptarOferta} />
           ))}
         </div>
+      )}
+
+      {isCarrier && postuladas.length + noElegidas.length > 0 && (
+        <section className="mt-10" aria-labelledby="postulaciones-titulo">
+          <h2
+            id="postulaciones-titulo"
+            className="font-semibold text-lg text-neutral-900 tracking-tight"
+          >
+            Tus postulaciones
+          </h2>
+          <p className="mt-1 text-neutral-600 text-sm">
+            Cargas en que el generador elige entre quienes postularon. Si te elige, el viaje aparece
+            en tus servicios.
+          </p>
+          <div className="mt-4 space-y-4">
+            {postuladas.map((o) => (
+              <PostulacionCard key={o.id} offer={o} puedeDecidir={flags.aceptarOferta} />
+            ))}
+          </div>
+          {noElegidas.length > 0 && (
+            <ul className="mt-4 divide-y divide-neutral-100 rounded-lg border border-neutral-200 bg-white">
+              {noElegidas.map((o) => (
+                <li key={o.id} className="px-4 py-3 text-sm" data-testid="postulacion-no-elegida">
+                  <span className="font-mono text-neutral-500 text-xs">
+                    {o.trip_request.tracking_code}
+                  </span>
+                  <span className="block text-neutral-900">
+                    {o.trip_request.origin_address_raw} → {o.trip_request.destination_address_raw}
+                  </span>
+                  <span className="block text-neutral-600">
+                    El generador eligió a otro transportista. Tu postulación quedó sin efecto y sin
+                    costo.
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       )}
 
       {isCarrier && flags.aceptarOferta && (

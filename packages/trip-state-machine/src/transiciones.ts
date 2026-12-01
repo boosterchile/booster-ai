@@ -17,6 +17,13 @@ import { type EstadoViaje, esTerminal } from './estados.js';
  *   - pickup (PoD-geofence, MODELADO pero aún sin flujo que lo dispare):
  *     asignado → en_proceso.
  *   - entrega: asignado|en_proceso → entregado.
+ *   - ADR-095 (el generador elige): ofertas_enviadas → esperando_eleccion
+ *     con la primera postulación; de ahí a asignado (el generador elige o
+ *     vence el plazo de una carga inmediata), esperando_match (vence el plazo
+ *     de una programada), expirado o cancelado. Y asignado → esperando_match
+ *     cuando el transportista desiste antes del retiro. Modeladas en el
+ *     frente 2 de `.specs/asignacion-el-generador-elige`; los flujos que las
+ *     disparan llegan en los frentes 3 y 4.
  *
  * Los services orquestan (transacción, FOR UPDATE, CAS en el WHERE) y
  * delegan acá la LEGALIDAD de la transición — separación del CLAUDE.md.
@@ -25,8 +32,9 @@ export const TRANSICIONES: Readonly<Record<EstadoViaje, readonly EstadoViaje[]>>
   borrador: ['esperando_match', 'cancelado'],
   esperando_match: ['emparejando', 'cancelado'],
   emparejando: ['ofertas_enviadas', 'expirado', 'cancelado'],
-  ofertas_enviadas: ['asignado', 'cancelado', 'expirado', 'esperando_match'],
-  asignado: ['en_proceso', 'entregado', 'cancelado'],
+  ofertas_enviadas: ['asignado', 'cancelado', 'expirado', 'esperando_match', 'esperando_eleccion'],
+  esperando_eleccion: ['asignado', 'esperando_match', 'expirado', 'cancelado'],
+  asignado: ['en_proceso', 'entregado', 'cancelado', 'esperando_match'],
   en_proceso: ['entregado'],
   entregado: [],
   cancelado: [],
@@ -65,12 +73,14 @@ export function assertTransicion(desde: EstadoViaje, hacia: EstadoViaje): void {
 /**
  * Estados antes del match: todavía no hay asignación. `emparejando` nunca se
  * ve commiteado (el matching corre en una sola transacción), pero cuenta.
+ * `esperando_eleccion` (ADR-095) tiene postulantes y ninguna asignación.
  */
 export const ESTADOS_PRE_MATCH = [
   'borrador',
   'esperando_match',
   'emparejando',
   'ofertas_enviadas',
+  'esperando_eleccion',
 ] as const satisfies readonly EstadoViaje[];
 
 export function esPreMatch(estado: EstadoViaje): boolean {
@@ -96,7 +106,9 @@ export function esCancelablePostMatch(estado: EstadoViaje): boolean {
  * Sin `emparejando`: mientras el matching corre no se edita.
  */
 export function esEditablePreMatch(estado: EstadoViaje): boolean {
-  return esPreMatch(estado) && estado !== 'emparejando';
+  // Con postulaciones vivas (`esperando_eleccion`) la edición no está
+  // definida: la fija el frente 3 de `.specs/asignacion-el-generador-elige`.
+  return esPreMatch(estado) && estado !== 'emparejando' && estado !== 'esperando_eleccion';
 }
 
 /** Datos libres (contacto, notas, referencia): todo estado no terminal. */
@@ -111,7 +123,31 @@ export function aceptaSolicitudCambio(estado: EstadoViaje): boolean {
 
 /** Una oferta solo es aceptable cuando el trip está ofertas_enviadas. */
 export function esAceptableOferta(estado: EstadoViaje): boolean {
-  return puedeTransicionar(estado, 'asignado');
+  // Explícito y no derivado de la tabla: `esperando_eleccion` también llega a
+  // `asignado`, pero por elección del generador (ADR-095 §2), no porque un
+  // transportista acepte.
+  return estado === 'ofertas_enviadas';
+}
+
+/**
+ * ADR-095 §2: un transportista puede postular mientras la carga tiene ofertas
+ * enviadas o ya espera la elección (otros postularon antes).
+ */
+export function aceptaPostulacion(estado: EstadoViaje): boolean {
+  return estado === 'ofertas_enviadas' || estado === 'esperando_eleccion';
+}
+
+/** ADR-095 §2: el generador elige entre los postulantes. */
+export function esElegiblePorGenerador(estado: EstadoViaje): boolean {
+  return estado === 'esperando_eleccion';
+}
+
+/**
+ * ADR-095 §4: el transportista desiste y la carga vuelve a buscar
+ * transportista. Solo antes del retiro: `en_proceso` no vuelve atrás.
+ */
+export function esDesistiblePorTransportista(estado: EstadoViaje): boolean {
+  return !esPreMatch(estado) && puedeTransicionar(estado, 'esperando_match');
 }
 
 /**

@@ -74,6 +74,11 @@ export const tripEventTypeSchema = z.enum([
   'cambio_respondido',
   // reemision-certificado (migración 0082): una versión nueva del certificado.
   'certificado_reemitido',
+  // asignacion-el-generador-elige (migración 0098): postulaciones y elección.
+  'postulacion_recibida',
+  'postulacion_retirada',
+  'transportista_elegido',
+  'plazo_eleccion_vencido',
 ]);
 export type TripEventType = z.infer<typeof tripEventTypeSchema>;
 

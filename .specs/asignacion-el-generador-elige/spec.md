@@ -31,18 +31,19 @@ Que el generador decida cómo se asigna cada carga al publicarla: automática (c
 
 ### 4.1 Datos (migración solo de expansión; nombres en español)
 
-- `viajes`: `forma_asignacion` (enum nuevo, por defecto `automatica`), `plazo_eleccion_hasta`, `invitados_max` (nulo = todos los que cumplen), `precio_maximo_clp`, `transportista_invitado_empresa_id`, `forma_si_no_acepta` (solo `directa`).
+- `viajes`: `forma_asignacion` (texto con restricción, por defecto `automatica`), `plazo_eleccion_hasta`, `invitados_max` (nulo = todos los que cumplen), `precio_maximo_clp`, `transportista_invitado_empresa_id`, `forma_si_no_acepta` (solo `directa`).
 - `estado_viaje` gana `esperando_eleccion`. `estado_oferta` gana `postulada`, `elegida` y `retirada`.
-- `ofertas.precio_propuesto_clp` pasa a aceptar nulo: una invitación de `pido_ofertas` no tiene precio hasta que el transportista postula. Sigue significando «lo que recibe el transportista».
-- Índice único de una oferta viva por viaje y empresa, ampliado a `pendiente`, `postulada` y `elegida`.
+- `ofertas.precio_propuesto_clp` pasa a aceptar nulo: una invitación de `pido_ofertas` no tiene precio hasta que el transportista postula. Sigue significando «lo que recibe el transportista». **Va en la migración del frente 6**, que es el que lo necesita: hacerlo antes obliga a tocar cada lector del campo sin que nada lo use.
+- Una sola postulación viva por viaje y empresa. **Hecho en el frente 3** (migración 0098) con la columna `ofertas.postulacion_viva` y un índice único sobre ella. No se pudo escribir el índice con los estados `postulada` y `elegida`: el migrador aplica todas las migraciones pendientes en una transacción y Postgres no deja usar un valor de enum en la transacción que lo crea, así que fallaría en cualquier base nueva. La migración 0098 agrega además `ofertas.retorno_con_carga` y los eventos `postulacion_recibida`, `postulacion_retirada`, `transportista_elegido` y `plazo_eleccion_vencido`.
 - Tabla nueva `desistimientos_transportista`: asignación, viaje, empresa, momento, si fue tardío, si fue no presentación, causa declarada, evidencia y su resolución. `empresas.spot_suspendida_hasta` para la suspensión.
 - Las cargas existentes quedan en `automatica`: nada cambia para ellas.
+- **Hecho en el frente 2** (migración 0097): todo lo anterior salvo las dos líneas marcadas.
 
 ### 4.2 Reglas puras (paquete, sin base de datos)
 
 - **Transiciones** (`packages/trip-state-machine`): `ofertas_enviadas → esperando_eleccion` (llega la primera postulación en `elijo_yo` o `pido_ofertas`), `esperando_eleccion → asignado | esperando_match | expirado | cancelado`, y `asignado → esperando_match` (desistimiento).
-- **Precio desde la oferta del transportista** (ADR-095 §3): `P = redondear(R / (1 − tasa))`, comisión `P − R`, con la tasa congelada en la carga. Con 5 % y `R = 95.000`: `P = 100.000` y comisión `5.000`. Una oferta cuyo `P` supera `precio_maximo_clp` se rechaza.
-- **Plazo para elegir**: por defecto 30 minutos en la carga inmediata y 24 horas en la programada; en la inmediata nunca pasa de 2 horas antes del inicio de la ventana de retiro.
+- **Precio desde la oferta del transportista** (ADR-095 §3): `P = redondear(R / (1 − tasa))`, comisión `P − R`, con la tasa congelada en la carga. Con 5 % y `R = 95.000`: `P = 100.000` y comisión `5.000`. Una oferta cuyo `P` supera `precio_maximo_clp` se rechaza. `precioViajeDesdeNeto` (`packages/pricing-engine`): con tasas de hasta 50 %, la liquidación de `P` devuelve exactamente `R` (comprobado sobre más de dos millones de combinaciones); la función lo vuelve a comprobar en cada llamada.
+- **Plazo para elegir**: por defecto 30 minutos en la carga inmediata y 24 horas en la programada; nunca pasa de 2 horas antes del inicio de la ventana de retiro. El ADR fija ese tope para la inmediata; `plazoEleccion` (`packages/matching-algorithm`) lo aplica también a la programada, porque es el límite del desistimiento sin cargo de quien resulte elegido.
 - **Forma por defecto**: `automatica` en la inmediata y `elijo_yo` en la programada; las demás quedan disponibles.
 - **Desistimiento**: es tardío si faltan menos de 2 horas para el inicio de la ventana o el camión ya salió. Consecuencia según los tardíos de los últimos 90 días (una no presentación cuenta dos): primero, aviso; segundo, 7 días sin recibir cargas de Booster Spot; tercero, 30 días y revisión de la cuenta. Con causa acreditada no cuenta.
 - **Comisión máxima 50 %** en las dos tasas (ADR-095 §3).
@@ -98,6 +99,33 @@ Span de negocio y contador en cada ruta nueva: `asignacion_postulaciones_total`,
 | 7 | Mis cargas con «qué pasa ahora» | 3 | web |
 
 Los frentes 0 y 1 no cambian el modelo de asignación: corrigen dos cosas que ADR-095 encontró y se pueden construir apenas se apruebe esta spec. La anulación de la carta de porte al desistir entra cuando la carta de porte exista (frente 8 de `comision-dentro-del-precio`); hasta entonces el desistimiento registra el evento y no hay documento que anular.
+
+### Frente 3, «Elijo yo»: lo construido y lo que falta
+
+**API, hecho** (interruptor `ASIGNACION_FORMAS_ACTIVAS`, vacío por defecto: con él apagado publicar con «Elijo yo» responde 422 y nada cambia):
+
+- Publicar acepta el bloque `asignacion` (`forma`, `plazo_minutos`, `invitados`); `GET /trip-requests-v2/formas-asignacion` dice qué se puede elegir para una carga.
+- El matching invita a los que pidió el generador (o a todos, con tope de 50) y la invitación dura lo que el plazo.
+- `POST /offers/:id/accept` y el reclamo dejan la oferta `postulada` en una carga «Elijo yo». `POST /offers/:id/retirar` la retira.
+- `GET /trip-requests-v2/:id/postulantes` y `POST /trip-requests-v2/:id/elegir`. La asignación sale por el mismo camino que una aceptación (`asignarOfertaEnTx`).
+- `/admin/jobs/cerrar-plazos-asignacion` cierra además los plazos de elección.
+
+**Decisiones de implementación** (a la vista del PO):
+
+- Plazo vencido en una carga programada: las postulaciones vencen y la carga vuelve a ofertarse con un plazo nuevo (el por defecto). ADR-095 dice «vuelve a quedar abierta»; no dice qué pasa con las postulaciones.
+- Plazo vencido sin postulantes: `expirado` (criterio 5), aunque la ventana de retiro siga abierta. La decisión 10 vale para la forma automática.
+- Al generador no se le muestra el puntaje del matching: ve el orden y los datos de la decisión 4.
+- El retorno con carga solo se conoce cuando el matching corre con la fórmula v2; si no, sale «sin dato».
+
+**Pantallas, hecho**:
+
+- Publicar: el bloque «Cómo se asigna», con el plazo y los invitados, solo cuando el api ofrece más de una forma. Nace marcada la automática aunque se sugiera «Elijo yo».
+- La carga del generador: el panel «Elegir transportista» con los postulantes en orden y la confirmación antes de asignar. El estado se lee «Esperando tu elección».
+- Ofertas del transportista: «Postular» en vez de «Aceptar oferta», la sección «Tus postulaciones» con «Retirar postulación», y el aviso de las que el generador no eligió.
+
+**Prueba E2E** (criterio 12): `apps/web/e2e-conductor/elijo-yo.spec.ts`, con `seed:elijo-yo-e2e`. La carga se siembra ya publicada porque la forma está apagada en el api del E2E; publicar con la forma lo cubren las pruebas del api y del formulario.
+
+**Falta en el frente 3**: los avisos de §4.5 (al generador cuando alguien postula o vence el plazo; al transportista cuando lo eligen o no). Hoy cada parte lo ve al abrir su pantalla, que se refresca cada 30 segundos. Y encender la forma en el api del E2E para que la prueba también publique: es una variable en `.github/workflows/e2e-pr.yml`, archivo de quality gates que necesita el permiso del PO.
 
 ## 6. Criterios de éxito
 

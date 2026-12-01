@@ -420,6 +420,118 @@ describe('CargasNuevoRoute — lugares guardados y repetir (frente 6)', () => {
   });
 });
 
+describe('CargasNuevoRoute — cómo se asigna (ADR-095)', () => {
+  const local = (fecha: Date) => {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${fecha.getFullYear()}-${pad(fecha.getMonth() + 1)}-${pad(fecha.getDate())}T${pad(fecha.getHours())}:${pad(fecha.getMinutes())}`;
+  };
+  const SUCURSAL = {
+    id: '22222222-2222-4222-8222-222222222222',
+    nombre: 'Bodega Coquimbo',
+    address_street: 'Miraflores 475',
+    address_city: 'Coquimbo',
+    address_region: 'IV',
+    latitude: -29.9533,
+    longitude: -71.3436,
+    is_active: true,
+  };
+
+  function mockGet(formas: string[]) {
+    return vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === '/sucursales') {
+        return { sucursales: [SUCURSAL] };
+      }
+      if (path === '/trip-requests-v2/lugares-usados') {
+        return {
+          lugares: [
+            {
+              address_raw: 'Av. Balmaceda 1111, La Serena',
+              region_code: 'IV',
+              comuna_code: '04101',
+              latitude: -29.912,
+              longitude: -71.251,
+              retiros: 0,
+              entregas: 3,
+              ultimo_uso: '2026-11-20T12:00:00.000Z',
+            },
+          ],
+        };
+      }
+      if (path.startsWith('/trip-requests-v2/formas-asignacion')) {
+        return {
+          modalidad: 'programada',
+          formas,
+          por_defecto: formas.includes('elijo_yo') ? 'elijo_yo' : 'automatica',
+          plazo_por_defecto_minutos: 1440,
+          invitados_por_defecto: 5,
+        };
+      }
+      throw new Error(`GET inesperado: ${path}`);
+    });
+  }
+
+  async function llenar(user: ReturnType<typeof userEvent.setup>) {
+    await screen.findByTestId('lugares-origin_address_raw');
+    await user.click(
+      within(screen.getByTestId('lugares-origin_address_raw')).getByRole('radio', {
+        name: /Bodega Coquimbo/,
+      }),
+    );
+    await user.click(screen.getByRole('radio', { name: /Av\. Balmaceda 1111/ }));
+    await user.type(screen.getByLabelText(/Peso/), '10000');
+    const desde = new Date(Date.now() + 72 * 3_600_000);
+    fireEvent.change(screen.getByLabelText(/Desde/), { target: { value: local(desde) } });
+    fireEvent.change(screen.getByLabelText(/Hasta/), {
+      target: { value: local(new Date(desde.getTime() + 2 * 3_600_000)) },
+    });
+  }
+
+  it('con las formas apagadas el bloque no aparece y la carga sale sin él', async () => {
+    const user = userEvent.setup();
+    mockGet(['automatica']);
+    const post = vi.spyOn(api, 'post').mockResolvedValue({
+      trip_request: { id: '11111111-1111-4111-8111-111111111111' },
+    });
+    providedContext = { kind: 'onboarded', me: makeMe(true) };
+    wrap(<CargasNuevoRoute />);
+    await llenar(user);
+    await waitFor(() =>
+      expect(api.get).toHaveBeenCalledWith(expect.stringMatching(/formas-asignacion/)),
+    );
+    expect(screen.queryByTestId('como-se-asigna')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Publicar carga' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0]?.[1]).not.toHaveProperty('asignacion');
+  });
+
+  it('con «Elijo yo» encendida se elige la forma, el plazo y los invitados', async () => {
+    const user = userEvent.setup();
+    mockGet(['automatica', 'elijo_yo']);
+    const post = vi.spyOn(api, 'post').mockResolvedValue({
+      trip_request: { id: '11111111-1111-4111-8111-111111111111' },
+    });
+    providedContext = { kind: 'onboarded', me: makeMe(true) };
+    wrap(<CargasNuevoRoute />);
+    await llenar(user);
+
+    const bloque = within(await screen.findByTestId('como-se-asigna'));
+    // Nace en automática aunque se sugiera «Elijo yo»: nada cambia sin que el generador lo pida.
+    expect(bloque.getByRole('radio', { name: /Automática/ })).toBeChecked();
+    expect(bloque.getByRole('radio', { name: /Elijo yo · sugerida/ })).not.toBeChecked();
+    expect(bloque.queryByLabelText('Plazo para elegir')).not.toBeInTheDocument();
+
+    await user.click(bloque.getByRole('radio', { name: /Elijo yo/ }));
+    await user.selectOptions(bloque.getByLabelText('Plazo para elegir'), '360');
+    await user.selectOptions(bloque.getByLabelText('A cuántos transportistas invitar'), 'todos');
+    await user.click(screen.getByRole('button', { name: 'Publicar carga' }));
+
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0]?.[1]).toMatchObject({
+      asignacion: { forma: 'elijo_yo', plazo_minutos: 360, invitados: 'todos' },
+    });
+  });
+});
+
 describe('ventanaEnPalabras', () => {
   it('el mismo día se dice una vez, con las horas en 24 h', () => {
     expect(ventanaEnPalabras('2026-12-01T15:00', '2026-12-01T17:00')).toBe(

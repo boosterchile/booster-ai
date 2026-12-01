@@ -76,6 +76,14 @@ export {
   type LiquidacionV4Output,
 } from './liquidacion-v4.js';
 
+/** ADR-095 §3: precio del viaje desde lo que oferta recibir el transportista. */
+export {
+  COMISION_MAXIMA_PCT_OFERTA,
+  precioViajeDesdeNeto,
+  type PrecioDesdeNetoInput,
+  type PrecioDesdeNetoOutput,
+} from './precio-desde-neto.js';
+
 /** Suscripciones en UF (ADR-079 §4), neto + IVA. */
 export {
   calcularCobroSuscripcionUf,

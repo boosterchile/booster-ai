@@ -220,6 +220,34 @@ export const consigneeSchema = z.object({
     .optional(),
 });
 
+/**
+ * ADR-095 §1 — cómo se asigna la carga. Opcional: sin este bloque la carga es
+ * automática, como siempre. El plazo y los invitados solo cuentan en las
+ * formas en que el generador elige.
+ */
+export const INVITADOS_MAXIMO = 50;
+export const PLAZO_ELECCION_MAXIMO_MINUTOS = 7 * 24 * 60;
+export const asignacionInputSchema = z
+  .object({
+    forma: z.enum(['automatica', 'elijo_yo', 'pido_ofertas', 'directa']),
+    /** Minutos para elegir desde la publicación. Sin valor: el plazo por defecto. */
+    plazo_minutos: z
+      .number()
+      .int('El plazo va en minutos enteros')
+      .min(30, 'El plazo mínimo es de 30 minutos')
+      .max(PLAZO_ELECCION_MAXIMO_MINUTOS, 'El plazo máximo es de 7 días')
+      .optional(),
+    /** A cuántos transportistas se invita, o `todos` los que cumplen. Sin valor: 5. */
+    invitados: z
+      .union([
+        z.number().int().min(1, 'Invita al menos a uno').max(INVITADOS_MAXIMO),
+        z.literal('todos'),
+      ])
+      .optional(),
+  })
+  .strict();
+export type AsignacionInput = z.infer<typeof asignacionInputSchema>;
+
 export const tripRequestCreateInputSchema = z.object({
   /** Origen — donde se recoge la carga. */
   origin: lugarSchema,
@@ -241,6 +269,8 @@ export const tripRequestCreateInputSchema = z.object({
    * `programada` exige contrato programado habilitado; default `spot`.
    */
   modalidad_carga: z.enum(['spot', 'programada']).default('spot'),
+  /** ADR-095 §1 — forma de asignar. Se fija al publicar; la edición no la cambia. */
+  asignacion: asignacionInputSchema.optional(),
   /**
    * Phase 5 PR-L3b — Datos opcionales del consignee (destinatario en
    * el lugar de entrega). Si están presentes:

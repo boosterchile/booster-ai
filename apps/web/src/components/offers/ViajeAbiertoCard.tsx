@@ -4,6 +4,7 @@ import { Check, Loader2, MapPin, Package } from 'lucide-react';
 import { useState } from 'react';
 import { type ViajeAbiertoPayload, useReclamarViajeMutation } from '../../hooks/use-marketplace.js';
 import { ApiError } from '../../lib/api-client.js';
+import { esPostulacion, plazoEnPalabras } from '../../lib/postulacion.js';
 
 const CARGO_LABELS: Record<string, string> = {
   carga_seca: 'Carga seca',
@@ -31,12 +32,17 @@ export function ViajeAbiertoCard({ viaje, puedeReclamar }: ViajeAbiertoCardProps
   const navigate = useNavigate();
   const reclamar = useReclamarViajeMutation();
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const postula = esPostulacion(viaje);
+  const plazo = plazoEnPalabras(viaje.plazo_eleccion_hasta);
 
   async function onReclamar() {
     setErrorMsg(null);
     try {
-      await reclamar.mutateAsync({ viajeId: viaje.id });
-      void navigate({ to: '/app/servicios' });
+      const res = await reclamar.mutateAsync({ viajeId: viaje.id });
+      // ADR-095: una postulación no es todavía un servicio; queda en Ofertas.
+      if (!res?.postulada) {
+        void navigate({ to: '/app/servicios' });
+      }
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.status === 409) {
@@ -98,11 +104,12 @@ export function ViajeAbiertoCard({ viaje, puedeReclamar }: ViajeAbiertoCardProps
             ) : (
               <Check className="h-4 w-4" aria-hidden />
             )}
-            Reclamar carga
+            {postula ? 'Postular a esta carga' : 'Reclamar carga'}
           </Button>
           <p className="mt-2 text-neutral-500 text-xs">
-            Al reclamar te asignas la carga. Después debes declarar un vehículo de tu flota que
-            cumpla capacidad y carrocería.
+            {postula
+              ? `El generador elige entre quienes postulan${plazo ? `, hasta el ${plazo}` : ''}. Si te elige, el viaje queda asignado a tu empresa.`
+              : 'Al reclamar te asignas la carga. Después debes declarar un vehículo de tu flota que cumpla capacidad y carrocería.'}
           </p>
         </div>
       )}

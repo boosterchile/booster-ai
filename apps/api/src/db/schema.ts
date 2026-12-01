@@ -275,6 +275,8 @@ export const tripStatusEnum = pgEnum('estado_viaje', [
   'esperando_match',
   'emparejando',
   'ofertas_enviadas',
+  // ADR-095: hay postulantes y el generador todavía no elige (migración 0097).
+  'esperando_eleccion',
   'asignado',
   'en_proceso',
   'entregado',
@@ -288,7 +290,30 @@ export const offerStatusEnum = pgEnum('estado_oferta', [
   'rechazada',
   'expirada',
   'reemplazada',
+  // ADR-095 §2 (migración 0097): el transportista postuló y espera la
+  // elección; el generador la eligió; el transportista la retiró.
+  'postulada',
+  'elegida',
+  'retirada',
 ]);
+
+/**
+ * ADR-095 §1 — las cuatro formas de asignar. Texto con restricción y no enum
+ * de Postgres, como las tablas recientes. Espejo de `FORMAS_ASIGNACION`
+ * (`@booster-ai/matching-algorithm`); la paridad la fija
+ * `test/unit/forma-asignacion-parity.test.ts`.
+ */
+export const FORMAS_ASIGNACION_DDL = ['automatica', 'elijo_yo', 'pido_ofertas', 'directa'] as const;
+export type FormaAsignacionDdl = (typeof FORMAS_ASIGNACION_DDL)[number];
+
+/** ADR-095 §4 — causas justificadas de un desistimiento. */
+export const CAUSAS_DESISTIMIENTO = [
+  'averia_o_accidente_vehiculo',
+  'orden_de_autoridad',
+  'corte_de_ruta',
+  'enfermedad_o_accidente_conductor',
+] as const;
+export type CausaDesistimiento = (typeof CAUSAS_DESISTIMIENTO)[number];
 
 export const offerResponseChannelEnum = pgEnum('canal_respuesta_oferta', [
   'web',
@@ -362,6 +387,15 @@ export const tripEventTypeEnum = pgEnum('tipo_evento_viaje', [
   'cambio_respondido',
   /** reemision-certificado (0082): una versión nueva del certificado reemplaza a la vigente. */
   'certificado_reemitido',
+  /**
+   * ADR-095 (migración 0098) — asignación en que el generador elige: un
+   * transportista postuló o retiró su postulación, el generador eligió, o el
+   * plazo para elegir venció.
+   */
+  'postulacion_recibida',
+  'postulacion_retirada',
+  'transportista_elegido',
+  'plazo_eleccion_vencido',
 ]);
 
 export const tripEventSourceEnum = pgEnum('origen_evento_viaje', [
@@ -611,6 +645,11 @@ export const empresas = pgTable(
       withTimezone: true,
     }),
     recibeOfertasCargaCambiadoPor: text('recibe_ofertas_carga_cambiado_por'),
+    /**
+     * ADR-095 §4 (migración 0097) — hasta cuándo la empresa no recibe cargas
+     * de Booster Spot por desistimientos tardíos. NULL = sin suspensión.
+     */
+    spotSuspendidaHasta: timestamp('spot_suspendida_hasta', { withTimezone: true }),
     /**
      * Impersonación auditada — marca de empresa de USUARIOS DE PRUEBA. Es el
      * ÚNICO flag que autoriza la escritura de una sesión impersonada (el
@@ -1504,6 +1543,28 @@ export const trips = pgTable(
     clienteExternoContacto: text('cliente_externo_contacto'),
     /** Correo del cliente externo (`.specs/frente2-cierre` D2): ahí se le envía el certificado. */
     clienteExternoCorreo: varchar('cliente_externo_correo', { length: 254 }),
+    /**
+     * ADR-095 §1 (migración 0097) — cómo se asigna la carga. `automatica` es
+     * la de siempre: queda asignado el primero que acepta. Las otras tres las
+     * usan los frentes 3 a 6 de `.specs/asignacion-el-generador-elige`.
+     */
+    formaAsignacion: varchar('forma_asignacion', { length: 20 })
+      .$type<FormaAsignacionDdl>()
+      .notNull()
+      .default('automatica'),
+    /** Hasta cuándo puede elegir el generador (`elijo_yo`, `pido_ofertas`, `directa`). */
+    plazoEleccionHasta: timestamp('plazo_eleccion_hasta', { withTimezone: true }),
+    /** A cuántos transportistas se invita. NULL = todos los que cumplen. */
+    invitadosMax: integer('invitados_max'),
+    /** Tope del precio del viaje en `pido_ofertas` (lo que paga el generador, neto). */
+    precioMaximoClp: integer('precio_maximo_clp'),
+    /** `directa`: el transportista al que el generador invita. */
+    transportistaInvitadoEmpresaId: uuid('transportista_invitado_empresa_id').references(
+      () => empresas.id,
+      { onDelete: 'restrict' },
+    ),
+    /** `directa`: a qué forma pasa la carga si el invitado no acepta. */
+    formaSiNoAcepta: varchar('forma_si_no_acepta', { length: 20 }).$type<FormaAsignacionDdl>(),
     status: tripStatusEnum('estado').notNull().default('esperando_match'),
     createdAt: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('actualizado_en', { withTimezone: true }).notNull().defaultNow(),
@@ -1571,6 +1632,15 @@ export const offers = pgTable(
     responseChannel: offerResponseChannelEnum('canal_respuesta'),
     rejectionReason: text('razon_rechazo'),
     proposedPriceClp: integer('precio_propuesto_clp').notNull(),
+    /**
+     * ADR-095 §2 (migración 0098) — la oferta es una postulación vigente
+     * (`postulada` o `elegida`). Existe para el índice único: Postgres no deja
+     * usar en un índice un valor de enum creado en la misma tanda de
+     * migraciones, y una base nueva las aplica todas juntas.
+     */
+    postulacionViva: boolean('postulacion_viva').notNull().default(false),
+    /** El matching vio a este transportista yendo hacia el origen (v2). NULL = sin dato. */
+    retornoConCarga: boolean('retorno_con_carga'),
     sentAt: timestamp('enviado_en', { withTimezone: true }).notNull().defaultNow(),
     expiresAt: timestamp('expira_en', { withTimezone: true }).notNull(),
     respondedAt: timestamp('respondido_en', { withTimezone: true }),
@@ -1585,6 +1655,10 @@ export const offers = pgTable(
     tripEmpresaPendienteUnique: uniqueIndex('uq_ofertas_viaje_empresa_pendiente')
       .on(table.tripId, table.empresaId)
       .where(sql`estado = 'pendiente'`),
+    // ADR-095 §2: una sola postulación viva por transportista y viaje.
+    tripEmpresaPostulacionUnique: uniqueIndex('uq_ofertas_viaje_empresa_postulacion_viva')
+      .on(table.tripId, table.empresaId)
+      .where(sql`postulacion_viva`),
     tripIdx: index('idx_ofertas_viaje').on(table.tripId),
     empresaIdx: index('idx_ofertas_empresa').on(table.empresaId),
     statusIdx: index('idx_ofertas_estado').on(table.status),
@@ -3701,6 +3775,61 @@ export const solicitudesBooster = pgTable(
   }),
 );
 export type SolicitudBoosterRow = typeof solicitudesBooster.$inferSelect;
+
+/**
+ * Desistimientos de un transportista asignado (ADR-095 §4;
+ * `.specs/asignacion-el-generador-elige` §4.1, migración 0097). Una fila por
+ * cada vez que una empresa deja un viaje que tenía asignado, o no se presenta.
+ * Con ella se cuentan los tardíos de los últimos 90 días. La causa justificada
+ * la declara el transportista y la acredita o rechaza el personal de Booster.
+ */
+export const desistimientosTransportista = pgTable(
+  'desistimientos_transportista',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    asignacionId: uuid('asignacion_id')
+      .notNull()
+      .references(() => assignments.id, { onDelete: 'restrict' }),
+    tripId: uuid('viaje_id')
+      .notNull()
+      .references(() => trips.id, { onDelete: 'restrict' }),
+    empresaId: uuid('empresa_id')
+      .notNull()
+      .references(() => empresas.id, { onDelete: 'restrict' }),
+    desistidoEn: timestamp('desistido_en', { withTimezone: true }).notNull().defaultNow(),
+    /** Quién desistió. NULL en una no presentación, que declara el generador. */
+    desistidoPor: uuid('desistido_por').references(() => users.id, { onDelete: 'restrict' }),
+    tardio: boolean('tardio').notNull(),
+    noPresentacion: boolean('no_presentacion').notNull().default(false),
+    causa: varchar('causa', { length: 40 }).$type<CausaDesistimiento>(),
+    causaDetalle: text('causa_detalle'),
+    /** Respaldo de la causa: ruta del objeto guardado, nunca una URL pública. */
+    evidenciaRuta: text('evidencia_ruta'),
+    evidenciaSubidaEn: timestamp('evidencia_subida_en', { withTimezone: true }),
+    /** `pendiente` mientras Booster no resuelve la causa; sin causa queda NULL. */
+    resolucion: varchar('resolucion', { length: 20 }).$type<
+      'pendiente' | 'acreditada' | 'rechazada'
+    >(),
+    resueltoPor: uuid('resuelto_por').references(() => users.id, { onDelete: 'restrict' }),
+    resueltoEn: timestamp('resuelto_en', { withTimezone: true }),
+  },
+  (table) => ({
+    asignacionUq: uniqueIndex('uq_desistimientos_asignacion').on(table.asignacionId),
+    empresaFechaIdx: index('idx_desistimientos_empresa_fecha').on(
+      table.empresaId,
+      table.desistidoEn,
+    ),
+    causaCheck: check(
+      'chk_desistimientos_causa',
+      sql`${table.causa} IS NULL OR ${table.causa} IN ('averia_o_accidente_vehiculo', 'orden_de_autoridad', 'corte_de_ruta', 'enfermedad_o_accidente_conductor')`,
+    ),
+    resolucionCheck: check(
+      'chk_desistimientos_resolucion',
+      sql`${table.resolucion} IS NULL OR ${table.resolucion} IN ('pendiente', 'acreditada', 'rechazada')`,
+    ),
+  }),
+);
+export type DesistimientoTransportistaRow = typeof desistimientosTransportista.$inferSelect;
 
 /**
  * Cargas de combustible registradas (`.specs/registro-cargas-combustible`,

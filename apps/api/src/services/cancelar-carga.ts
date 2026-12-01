@@ -4,7 +4,7 @@ import {
   esCancelablePostMatch,
   esEstadoViaje,
 } from '@booster-ai/trip-state-machine';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { conductorDeAsignacion } from '../db/configuracion-de-asignacion.js';
 import { assignments, offers, tripEvents, trips } from '../db/schema.js';
@@ -87,8 +87,9 @@ export async function cancelarCarga(
       // Sin esto las ofertas pendientes quedaban aceptables hasta su TTL.
       const invalidadas = await tx
         .update(offers)
-        .set({ status: 'expirada', updatedAt: now })
-        .where(and(eq(offers.tripId, tripId), eq(offers.status, 'pendiente')))
+        .set({ status: 'expirada', postulacionViva: false, updatedAt: now })
+        // ADR-095: al anular también quedan sin efecto las postulaciones.
+        .where(and(eq(offers.tripId, tripId), inArray(offers.status, ['pendiente', 'postulada'])))
         .returning({ id: offers.id });
       await tx.insert(tripEvents).values({
         tripId,

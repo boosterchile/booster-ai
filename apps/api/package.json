@@ -23,7 +23,8 @@
     "seed:staging-e2e": "tsx scripts/seed-staging-e2e.ts",
     "seed:dos-servicios-e2e": "tsx scripts/seed-dos-servicios-e2e.ts",
     "seed:una-verdad-e2e": "tsx scripts/seed-una-verdad-e2e.ts",
-    "seed:frente6-e2e": "tsx scripts/seed-frente6-e2e.ts"
+    "seed:frente6-e2e": "tsx scripts/seed-frente6-e2e.ts",
+    "seed:elijo-yo-e2e": "tsx scripts/seed-elijo-yo-e2e.ts"
   },
   "dependencies": {
     "@booster-ai/carbon-calculator": "workspace:*",
