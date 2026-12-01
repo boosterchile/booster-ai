@@ -9,7 +9,13 @@ import {
 import { Map as MapIcon } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
 import { env } from '../../lib/env.js';
-import { type LatLng, boundsOf, decodePolyline, rutaDesdePosicion } from '../../lib/polyline.js';
+import {
+  type LatLng,
+  boundsOf,
+  conEncuadreMinimo,
+  decodePolyline,
+  rutaDesdePosicion,
+} from '../../lib/polyline.js';
 
 /**
  * Eco-route map preview (Phase 1 PR-H4).
@@ -172,7 +178,7 @@ function RoutePolyline({ points }: { points: LatLng[] }) {
     // Fit bounds a la ruta. fitBounds tiene padding implicit pero le
     // damos un extra de margen para que los markers de origen/destino
     // no queden cortados al borde.
-    const b = boundsOf(points);
+    const b = conEncuadreMinimo(boundsOf(points));
     if (b) {
       const bounds = new coreLib.LatLngBounds(
         { lat: b.south, lng: b.west },

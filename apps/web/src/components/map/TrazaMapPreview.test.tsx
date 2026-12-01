@@ -103,6 +103,24 @@ describe('TrazaMapPreview', () => {
     expect(fitBounds).toHaveBeenCalled();
   });
 
+  it('todos los puntos en el mismo lugar → encuadra 0,01°, no el zoom máximo', () => {
+    envMock.VITE_GOOGLE_MAPS_API_KEY = 'fake-key';
+    const fitBounds = vi.fn();
+    mapState.map = { fitBounds };
+    mapState.libs = {
+      maps: { Polyline: FakePolyline },
+      core: { LatLngBounds: FakeLatLngBounds },
+    };
+    const quieto: LatLng[] = [
+      { lat: -29.9027, lng: -71.2519 },
+      { lat: -29.9027, lng: -71.2519 },
+    ];
+    render(<TrazaMapPreview points={quieto} />);
+    const bounds = fitBounds.mock.calls[0]?.[0] as FakeLatLngBounds;
+    expect(bounds.ne.lat - bounds.sw.lat).toBeCloseTo(0.01, 10);
+    expect(bounds.ne.lng - bounds.sw.lng).toBeCloseTo(0.01, 10);
+  });
+
   it('con ruta esperada → dibuja 2 polylines (real azul + esperada verde)', () => {
     envMock.VITE_GOOGLE_MAPS_API_KEY = 'fake-key';
     mapState.map = { fitBounds: vi.fn() };

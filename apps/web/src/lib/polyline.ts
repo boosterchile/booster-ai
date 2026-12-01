@@ -119,6 +119,32 @@ export function boundsOf(points: LatLng[]): {
   return { north, south, east, west };
 }
 
+/** Alto y ancho mínimos del encuadre: unos 1,1 km, cerca del zoom 14. */
+export const ENCUADRE_MINIMO_GRADOS = 0.01;
+
+/**
+ * Agranda un rectángulo que mide menos de `ENCUADRE_MINIMO_GRADOS` de alto o de
+ * ancho, alrededor de su centro (`.specs/mapa-zoom-trayecto-corto`). Sin esto,
+ * `fitBounds` sobre un trayecto de 0,0 km acerca el mapa al zoom máximo.
+ */
+export function conEncuadreMinimo(
+  b: { north: number; south: number; east: number; west: number } | null,
+): { north: number; south: number; east: number; west: number } | null {
+  if (!b) {
+    return null;
+  }
+  const mitad = ENCUADRE_MINIMO_GRADOS / 2;
+  const [south, north] =
+    b.north - b.south < ENCUADRE_MINIMO_GRADOS
+      ? [(b.north + b.south) / 2 - mitad, (b.north + b.south) / 2 + mitad]
+      : [b.south, b.north];
+  const [west, east] =
+    b.east - b.west < ENCUADRE_MINIMO_GRADOS
+      ? [(b.east + b.west) / 2 - mitad, (b.east + b.west) / 2 + mitad]
+      : [b.west, b.east];
+  return { north, south, east, west };
+}
+
 /**
  * La ruta desde donde está el camión (`.specs/mapa-unico-viaje` §3): corta en
  * el vértice más cercano a `posicion` y la antepone. Sin posición o sin puntos
