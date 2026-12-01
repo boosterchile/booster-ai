@@ -48,6 +48,12 @@ Ninguna de las dos sirve como cifra del mes: la primera queda congelada antes de
 
 Los retornos por resolver no entran en ninguna cifra y la respuesta dice cuántos son.
 
+**Retornos que no se pueden ubicar.** Tampoco entran en ninguna cifra, y la respuesta dice cuántos son (`sin_ubicacion`), los retornos de estos tres casos, precisados al implementar el cálculo (#1183):
+
+- Falta el punto de origen o el de destino: no hay coordenadas ni región conocida.
+- El retorno mide cero: origen y destino caen en el mismo punto, como pasa cuando ambos usan el centro de la misma región. Contarlo daría un «vacío» de 0 km.
+- Hay viaje siguiente, pero no se sabe de dónde parte: no se afirma ni vacío ni con carga.
+
 ### Lo que la cifra no es
 
 - **No es una medición.** No mira por dónde anduvo el camión: es geometría entre los puntos de los viajes registrados. Se muestra con el sello «Estimado» y nunca con «Medido».
@@ -68,6 +74,7 @@ Los retornos por resolver no entran en ninguna cifra y la respuesta dice cuánto
    {
      "mes": "2026-11",
      "viajes_entregados": 12,
+     "sin_ubicacion": 0,
      "retornos": { "con_carga": 4, "vacios": 7, "por_resolver": 1 },
      "km_vacios": 1840,
      "km_evitados": 310,
