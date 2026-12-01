@@ -1,6 +1,6 @@
 # Spec — Indicador de motor en la vista en vivo del camión
 
-**Estado**: borrador para el PO (2026-12-01). Las decisiones de §5 esperan su visto.
+**Estado**: aceptada por el PO el 2026-12-01, con D1 a D4 tal como están en §5.
 **Pedido**: el PO, el 2026-12-01, al ver VFZH68 (Transportes Van Oosterwyk) en `/app/vehiculos/:id/live`
 con el motor encendido, sin CAN y sin nada en verde.
 
@@ -94,7 +94,7 @@ variables nuevas. Métrica de negocio: contador `vehiculo_estado_motor_total` co
 Debajo del texto, en letra chica, de dónde sale: «según las RPM», «según la velocidad», «según el
 voltaje» o «según la llave». La velocidad sigue en verde cuando es mayor que 0, como hoy.
 
-## 5. Decisiones del PO
+## 5. Decisiones del PO (aceptadas el 2026-12-01)
 
 - **D1 — La señal.** Se infiere de RPM, velocidad, ignición y voltaje, en el orden de §3. Alternativa:
   solo la ignición (IO 239), más simple pero sin distinguir «contacto puesto» de «motor en marcha».

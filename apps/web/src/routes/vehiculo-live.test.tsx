@@ -306,6 +306,101 @@ describe('VehiculoLiveRoute', () => {
     });
   });
 
+  describe('stat Motor (.specs/indicador-motor-en-vivo)', () => {
+    function respuestaCon(motor: unknown) {
+      return {
+        vehicle_id: 'veh-123',
+        plate: 'VFZH68',
+        teltonika_imei: '863238075489155',
+        ubicacion: {
+          timestamp_device: '2026-12-01T14:19:15Z',
+          latitude: -29.9027,
+          longitude: -71.2519,
+          altitude_m: 30,
+          angle_deg: 115,
+          satellites: 11,
+          speed_kmh: 0,
+          priority: 0,
+          temperatura_c: null,
+          temperatura_registrada_en: null,
+          temperatura_sensor_sospechoso: false,
+          can_speed_kmh: null,
+          rpm: 0,
+          fuel_pct: null,
+          temperatura_ambiente_c: 20.7,
+          ...(motor === undefined ? {} : { motor }),
+        },
+      };
+    }
+
+    async function renderMotor(motor: unknown) {
+      vi.spyOn(api, 'get').mockResolvedValueOnce(respuestaCon(motor));
+      const Wrapper = makeWrapper();
+      render(
+        <Wrapper>
+          <VehiculoLiveRoute />
+        </Wrapper>,
+      );
+      return await waitFor(() => screen.getByTestId('motor-stat'));
+    }
+
+    it.each([
+      [{ estado: 'en_marcha', fuente: 'rpm', razon: null }, 'En marcha', 'según las RPM'],
+      [{ estado: 'en_marcha', fuente: 'voltaje', razon: null }, 'En marcha', 'según el voltaje'],
+      [
+        { estado: 'en_marcha', fuente: 'movimiento', razon: null },
+        'En marcha',
+        'según la velocidad',
+      ],
+      [
+        { estado: 'contacto_puesto', fuente: 'ignicion', razon: null },
+        'Contacto puesto',
+        'según la llave',
+      ],
+      [{ estado: 'apagado', fuente: 'ignicion', razon: null }, 'Apagado', 'según la llave'],
+    ])('%o → «%s» y «%s»', async (motor, texto, fuente) => {
+      const stat = await renderMotor(motor);
+      expect(stat.textContent).toContain(texto);
+      expect(stat.textContent).toContain(fuente);
+    });
+
+    it('en marcha → texto verde', async () => {
+      const stat = await renderMotor({ estado: 'en_marcha', fuente: 'rpm', razon: null });
+      expect(stat.innerHTML).toContain('text-success-700');
+      expect(stat.innerHTML).toContain('bg-success-500');
+    });
+
+    it('contacto puesto → ámbar, sin punto verde', async () => {
+      const stat = await renderMotor({
+        estado: 'contacto_puesto',
+        fuente: 'ignicion',
+        razon: null,
+      });
+      expect(stat.innerHTML).toContain('text-amber-700');
+      expect(stat.innerHTML).not.toContain('bg-success-500');
+    });
+
+    it('sin reporte reciente → «Sin dato reciente», sin fuente', async () => {
+      const stat = await renderMotor({
+        estado: 'sin_dato',
+        fuente: null,
+        razon: 'sin_reporte_reciente',
+      });
+      expect(stat.textContent).toBe('MotorSin dato reciente');
+    });
+
+    it('sin dato → «Sin dato»', async () => {
+      const stat = await renderMotor({ estado: 'sin_dato', fuente: null, razon: null });
+      expect(stat.textContent).toBe('MotorSin dato');
+    });
+
+    it('api anterior sin el campo motor → «Sin dato»', async () => {
+      const stat = await renderMotor(undefined);
+      expect(stat.dataset.estado).toBe('sin_dato');
+      expect(stat.textContent).toBe('MotorSin dato');
+    });
+  });
+
   it('API error → captured props con title genérico', async () => {
     vi.spyOn(api, 'get').mockRejectedValueOnce(new Error('boom'));
     const Wrapper = makeWrapper();

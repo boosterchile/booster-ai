@@ -1111,6 +1111,7 @@ describe('vehiculos routes', () => {
         rpm: number | null;
         fuel_pct: number | null;
         temperatura_ambiente_c: number | null;
+        motor: { estado: string; fuente: string | null; razon: string | null };
       };
     }
 
@@ -1513,6 +1514,79 @@ describe('vehiculos routes', () => {
       expect(body.teltonika_source).toBe('browser_gps');
       expect(body.ubicacion.temperatura_c).toBeNull();
       expect(body.ubicacion.temperatura_registrada_en).toBeNull();
+      expect(body.ubicacion.motor).toEqual({ estado: 'sin_dato', fuente: null, razon: null });
+    });
+
+    describe('motor (.specs/indicador-motor-en-vivo)', () => {
+      const vehiculoVfzh68 = {
+        id: VEHICLE_ID,
+        plate: 'VFZH68',
+        teltonikaImei: '863238075489155',
+        teltonikaImeiEspejo: null,
+        tieneSensorTemperatura: false,
+      };
+      const punto = (io: Record<string, number>, haceS: number, speedKmh = 0) => ({
+        timestamp_device: new Date(Date.now() - haceS * 1000),
+        timestamp_received_at: new Date(Date.now() - haceS * 1000),
+        longitude: '-71.2519',
+        latitude: '-29.9027',
+        altitude_m: 30,
+        angle_deg: 115,
+        satellites: 11,
+        speed_kmh: speedKmh,
+        priority: 0,
+        io_data: io,
+      });
+
+      async function motorDe(io: Record<string, number>, haceS: number, speedKmh = 0) {
+        const stub = makeUbicacionStub({
+          vehicleRows: [vehiculoVfzh68],
+          pointRows: [punto(io, haceS, speedKmh)],
+        });
+        const app = await buildApp(stub.db);
+        const res = await app.request(`/vehiculos/${VEHICLE_ID}/ubicacion`);
+        expect(res.status).toBe(200);
+        return ((await res.json()) as UbicacionBody).ubicacion.motor;
+      }
+
+      it('llave en 1 con 24,9 V hace 30 s → contacto puesto', async () => {
+        expect(await motorDe({ '85': 0, '239': 1, '66': 24_891 }, 30)).toEqual({
+          estado: 'contacto_puesto',
+          fuente: 'ignicion',
+          razon: null,
+        });
+      });
+
+      it('RPM 0 con 27,8 V → en marcha según el voltaje', async () => {
+        expect(await motorDe({ '85': 0, '239': 1, '66': 27_800 }, 30)).toEqual({
+          estado: 'en_marcha',
+          fuente: 'voltaje',
+          razon: null,
+        });
+      });
+
+      it('andando a 60 km/h → en marcha según la velocidad', async () => {
+        expect((await motorDe({ '239': 1 }, 5, 60)).fuente).toBe('movimiento');
+      });
+
+      it('contacto puesto hace 19 minutos → sin dato reciente', async () => {
+        expect(await motorDe({ '239': 1, '66': 24_891 }, 19 * 60)).toEqual({
+          estado: 'sin_dato',
+          fuente: null,
+          razon: 'sin_reporte_reciente',
+        });
+      });
+
+      it('io_data con valores de texto: no cuentan', async () => {
+        const stub = makeUbicacionStub({
+          vehicleRows: [vehiculoVfzh68],
+          pointRows: [{ ...punto({}, 30), io_data: { '239': '1', '85': 'x' } }],
+        });
+        const app = await buildApp(stub.db);
+        const res = await app.request(`/vehiculos/${VEHICLE_ID}/ubicacion`);
+        const body = (await res.json()) as UbicacionBody;
+        expect(body.ubicacion.motor.estado).toBe('sin_dato');
+      });
     });
 
     it('sin Teltonika y sin punto de browser → 404 no_teltonika', async () => {

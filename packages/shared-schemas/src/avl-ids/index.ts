@@ -154,3 +154,17 @@ export {
   type DetalleEquipo,
   type RangoDallas,
 } from './equipo-telemetria.js';
+
+export {
+  resolverEstadoMotor,
+  MOTOR_VELOCIDAD_MOVIMIENTO_KMH,
+  MOTOR_CARGA_24V_MV,
+  MOTOR_CARGA_12V_MV,
+  MOTOR_VIGENCIA_CONTACTO_S,
+  MOTOR_VIGENCIA_APAGADO_S,
+  type EstadoMotor,
+  type FuenteEstadoMotor,
+  type RazonEstadoMotor,
+  type EstadoMotorResuelto,
+  type EntradaEstadoMotor,
+} from './estado-motor.js';
