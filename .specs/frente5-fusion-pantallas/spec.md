@@ -46,11 +46,11 @@ La pantalla es el panel de Booster Fleet de hoy (frase de estado, barra de sever
 
 ### 2. Una sola ficha de camión (`/app/vehiculos/$id`)
 
-La ficha es el detalle sobre eje de tiempo de `booster-fleet-vehiculo.tsx`, con estas secciones en una página: titular del hecho medido, «La semana del camión», Trayectos, «Dónde anduvo», «Qué mide este camión», Documentos (con «Subir») y Mantención.
+La ficha une las dos de antes en una página: el resumen del camión (patente, equipo, último trayecto, consumo, alertas y última posición), la parte de Booster Fleet para quien ve el panel de flota (la semana sobre el eje de tiempo, trayectos de la semana, combustible, documentos y mantención) y la configuración (equipo, datos y documentos).
 
-- El formulario de datos del camión (lo que hoy es `/app/vehiculos/$id`) pasa a «Editar datos» dentro de la ficha: `/app/vehiculos/$id/editar`.
-- La posición en vivo (`/live`) es el mapa de la ficha cuando el camión reporta; el historial (`/historial`) es «Dónde anduvo» con selector de fechas.
-- La tabla de trayectos de la flota (`/app/trayectos`) se reemplaza por la sección Trayectos de cada ficha.
+- «Editar datos» es la configuración de la misma ficha (`#configuracion`), que ya existía; no hay una dirección `/editar`. «Subir o renovar documentos» la abre.
+- **Decisión del PO del 2026-11-30**: la posición en vivo, el recorrido y los trayectos quedan como subpáginas del camión, enlazadas desde la ficha (`/app/vehiculos/$id/live`, `/historial` y `/trayectos`). El vivo y el recorrido son mapas a pantalla completa y los trayectos traen paginación, pestañas y detalle; como secciones de una página perdían eso.
+- La lista de trayectos de toda la flota (`/app/trayectos`) se retira (D5): los trayectos se ven por camión.
 
 ### 3. Viajes: una lista, cuatro vistas (`/app/viajes`)
 
@@ -82,9 +82,9 @@ Ninguna dirección de hoy deja de responder. Redirigen, conservando parámetros:
 |---|---|
 | `/app/booster-fleet` | `/app/flota` |
 | `/app/cumplimiento` | `/app/flota?vista=documentos` |
-| `/app/trayectos` | `/app/flota` (con `?vehiculo=` va a la ficha) |
+| `/app/trayectos` | con `?vehiculo=`, `/app/vehiculos/$id/trayectos`; sin él, `/app/vehiculos` (se elige un camión) |
 | `/app/booster-fleet/vehiculos/$id` | `/app/vehiculos/$id` |
-| `/app/vehiculos/$id/live`, `/historial` | `/app/vehiculos/$id` en la sección correspondiente |
+| `/app/vehiculos/$id/live`, `/historial` | no cambian: son subpáginas de la ficha |
 | `/app/servicios` | `/app/viajes` |
 | `/app/liquidaciones` | `/app/viajes?vista=pagos` |
 | `/app/zonas`, `/app/equipo` | `/app/empresa` en la tarjeta correspondiente |
@@ -113,7 +113,7 @@ Cada una es un PR que se puede liberar solo, en este orden:
 1. **Empresa** (Zonas y Equipo como tarjetas, redirecciones). La más chica; no toca la regresión visual. **Hecha** (2026-11-30): la entrada Empresa del menú la ve todo operador, porque Equipo, que todos veían, ahora vive ahí; el enlace a Dispositivos desde Empresa (D2) llega con la entrega de Flota, cuando Dispositivos salga del menú.
 2. **Viajes** (`/app/viajes` con sus vistas, Pagos dentro, Rutas como acción). **Hecha** (2026-11-30), con la ampliación del API de «Entradas». «Hoy» es lo que pide atención ahora (retiro de hoy o atrasado, lo ya retirado y lo cancelado hace poco); «Próximos», lo que se retira después de hoy en hora de Santiago. Servicios, Rutas, Cobra hoy y Liquidaciones siguen en `navSectionsForMe` como accesos del Inicio; el menú los deja dentro de Viajes.
 3. **Flota** (vistas, Vehículos y Conductores como listas, Dispositivos fuera del menú; regenera las referencias visuales). **Hecha** (2026-11-30). `/app/booster-fleet` no redirige para el dueño y el admin de una empresa con Booster Fleet solo: es su Inicio y muestra la misma pantalla en esa dirección, para que el menú distinga Inicio de Flota; para los demás redirige a `/app/flota`. Trayectos queda enlazado desde la pantalla hasta la entrega 4, que lo lleva a la ficha. Dispositivos se abre desde Empresa (D2).
-4. **Ficha única de camión** (fusiona las dos fichas y retira `/app/trayectos`). La más grande: `vehiculos.tsx` tiene 1.447 líneas.
+4. **Ficha única de camión** (fusiona las dos fichas y retira `/app/trayectos`). **Hecha** (2026-11-30), con vivo, recorrido y trayectos como subpáginas (§2). Los accesos «Trayectos» del Inicio siguen y llevan a la lista de camiones.
 
 ## Decisiones del PO del 2026-11-30
 

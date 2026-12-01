@@ -50,7 +50,14 @@ El chequeo `check-validated-secret-placeholders.mjs` sobre el plan del primer `a
 Sigue [`secret-init-runbook.md`](secret-init-runbook.md) apuntando a `--project=booster-ai-stg-494222`:
 
 - **Twilio**: credenciales de prueba, nunca las de prod.
-- **Resend**: API key de un dominio de prueba.
+- **Resend**: dominio y clave propios de staging, nunca los de prod. Hecho el 2026-11-30, en este orden:
+  1. Agrega el dominio `staging.boosterchile.com` en Resend y copia sus tres registros (un TXT y dos CNAME) a `resend_dns_records` en el `terraform.tfvars` de staging.
+  2. Aplica los registros con el state de staging. Si el plan completo trae cambios ajenos, acótalo con `-target='google_dns_record_set.resend'`. Vuelve después al backend de prod.
+  3. Pulsa la verificación en Resend y espera a que el dominio figure verificado.
+  4. Crea una API key con permiso solo de envío y restringida a ese dominio, y cárgala como versión nueva de `resend-api-key`.
+  5. Deja `resend_api_key_ready` en verdadero en el `terraform.tfvars` de staging: es lo que monta la clave en el api. Sin eso, un `apply` completo la desmonta.
+  6. Lanza «Deploy staging»: los servicios leen la versión `latest` del secreto solo al crear una revisión.
+  7. Prueba con un alta de equipo (`/app/equipo`) hacia `delivered@resend.dev`, la dirección de pruebas de Resend. El api debe registrar «correo enviado» con el id de Resend. El alta de conductor no sirve para esto: además envía un WhatsApp al teléfono ingresado.
 - **Firebase**: SA propio.
 
 Los secretos se cargan solo por Terraform o por la consola (CLAUDE.md).
