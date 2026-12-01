@@ -1,11 +1,10 @@
 import type { PanelBoosterFleet } from '@booster-ai/shared-schemas';
 import { Button, Modal } from '@booster-ai/ui-components';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useParams } from '@tanstack/react-router';
+import { Link, Navigate, useParams } from '@tanstack/react-router';
 import { FileText, Fuel, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { z } from 'zod';
-import { Layout } from '../components/Layout.js';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
 import { EtiquetaSeveridad, MarcaTono } from '../components/booster-fleet/etiqueta-severidad.js';
 import {
@@ -25,11 +24,7 @@ import {
   medianaLectura,
 } from '../components/booster-fleet/reglas.js';
 import { type EventoSemana, SemanaVehiculo } from '../components/booster-fleet/semana-vehiculo.js';
-import {
-  type MeOnboarded,
-  puedeVerBoosterFleet,
-  usePanelBoosterFleet,
-} from '../components/booster-fleet/use-panel.js';
+import { usePanelBoosterFleet } from '../components/booster-fleet/use-panel.js';
 import { EventoCombustibleMap } from '../components/map/EventoCombustibleMap.js';
 import { api } from '../lib/api-client.js';
 import { useEmpresaScope } from '../lib/empresa-activa.js';
@@ -55,59 +50,41 @@ const listadoSchema = z.object({ trayectos: z.array(trayectoSchema) });
 type Trayecto = z.infer<typeof trayectoSchema>;
 
 const PANEL = 'overflow-hidden rounded-lg border border-neutral-200 bg-neutral-0';
-const ENLACE = 'whitespace-nowrap font-medium text-primary-700 text-sm hover:underline';
 
+/**
+ * `/app/booster-fleet/vehiculos/$id`: dirección anterior de la ficha de
+ * Booster Fleet. El camión tiene una sola ficha, `/app/vehiculos/$id`
+ * (`.specs/frente5-fusion-pantallas` §2).
+ */
 export function BoosterFleetVehiculoRoute() {
+  const { id } = useParams({ strict: false }) as { id: string };
   return (
     <ProtectedRoute meRequirement="require-onboarded">
-      {(ctx) => {
-        if (ctx.kind !== 'onboarded') {
-          return null;
-        }
-        return <Pagina me={ctx.me} />;
-      }}
+      {(ctx) =>
+        ctx.kind === 'onboarded' ? (
+          <Navigate to="/app/vehiculos/$id" params={{ id }} replace />
+        ) : null
+      }
     </ProtectedRoute>
   );
 }
 
-function Pagina({ me }: { me: MeOnboarded }) {
-  if (!puedeVerBoosterFleet(me)) {
-    return (
-      <Layout me={me} title="Booster Fleet">
-        <h1 className="font-bold text-3xl text-neutral-900 tracking-tight">Booster Fleet</h1>
-        <p className="mt-3 max-w-xl text-neutral-700">
-          Booster Fleet es el control de flota del dueño de la empresa de transportes.
-        </p>
-      </Layout>
-    );
-  }
-  return (
-    <Layout me={me} title="Booster Fleet">
-      <Detalle />
-    </Layout>
-  );
-}
-
 /**
- * Detalle de un vehículo de Booster Fleet (`.specs/booster-fleet-rediseno`):
- * la desviación con su fecha, hora, litros y lugar, y la semana del camión
- * sobre un solo eje de tiempo.
+ * La parte de Booster Fleet de la ficha del camión
+ * (`.specs/booster-fleet-rediseno`): la desviación con su fecha, hora, litros
+ * y lugar, la semana sobre un solo eje de tiempo, sus trayectos, documentos y
+ * mantenciones. La monta la ficha para quien ve el panel de flota.
  */
-function Detalle() {
-  const { id } = useParams({ strict: false }) as { id: string };
+export function DetalleFlotaVehiculo({
+  vehiculoId,
+  onAbrirConfig,
+}: { vehiculoId: string; onAbrirConfig: () => void }) {
   const { consulta, invalidar } = usePanelBoosterFleet();
   const panel = consulta.data;
-  const vehiculo = panel?.combustible.vehiculos.find((v) => v.vehiculo_id === id);
+  const vehiculo = panel?.combustible.vehiculos.find((v) => v.vehiculo_id === vehiculoId);
 
   return (
-    <div>
-      <nav aria-label="Ruta" className="text-neutral-600 text-sm">
-        <Link to="/app/booster-fleet" className={ENLACE}>
-          Booster Fleet
-        </Link>
-        <span className="mx-2">/</span>
-        <span>Combustible</span>
-      </nav>
+    <section aria-labelledby="ficha-flota-titulo" data-testid="ficha-flota" className="mt-8">
       {consulta.isLoading && <p className="mt-6 text-neutral-500">Cargando el vehículo…</p>}
       {consulta.error && (
         <p role="alert" className="mt-6 text-danger-700">
@@ -118,9 +95,14 @@ function Detalle() {
         <p className="mt-6 text-neutral-700">Este vehículo no está en la flota.</p>
       ) : null}
       {panel && vehiculo ? (
-        <Contenido panel={panel} vehiculo={vehiculo} onCambio={invalidar} />
+        <Contenido
+          panel={panel}
+          vehiculo={vehiculo}
+          onCambio={invalidar}
+          onAbrirConfig={onAbrirConfig}
+        />
       ) : null}
-    </div>
+    </section>
   );
 }
 
@@ -128,10 +110,12 @@ function Contenido({
   panel,
   vehiculo,
   onCambio,
+  onAbrirConfig,
 }: {
   panel: PanelBoosterFleet;
   vehiculo: VehiculoFlota;
   onCambio: () => Promise<void>;
+  onAbrirConfig: () => void;
 }) {
   const scope = useEmpresaScope();
   const [programando, setProgramando] = useState(false);
@@ -182,9 +166,9 @@ function Contenido({
     <>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="font-mono font-semibold text-2xl text-neutral-900 tracking-wide">
-            {vehiculo.patente}
-          </h1>
+          <h2 id="ficha-flota-titulo" className="font-semibold text-neutral-900 text-xl">
+            Combustible, documentos y mantención
+          </h2>
           <EtiquetaSeveridad tono={tono}>
             {vehiculo.senal === 'posible_robo'
               ? 'Desviación por analizar'
@@ -192,9 +176,6 @@ function Contenido({
           </EtiquetaSeveridad>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <Link to="/app/vehiculos/$id" params={{ id: vehiculo.vehiculo_id }} className={ENLACE}>
-            Ir al vehículo
-          </Link>
           <Button onClick={() => setProgramando(true)}>
             <Plus className="h-4 w-4" aria-hidden /> Programar inspección
           </Button>
@@ -323,13 +304,9 @@ function Contenido({
               </ul>
             )}
             <div className="border-neutral-200 border-t px-4 py-2.5">
-              <Link
-                to="/app/vehiculos/$id"
-                params={{ id: vehiculo.vehiculo_id }}
-                className={ENLACE}
-              >
-                Abrir ficha del vehículo
-              </Link>
+              <Button variant="link" onClick={onAbrirConfig} data-testid="ficha-subir-documentos">
+                Subir o renovar documentos
+              </Button>
             </div>
           </section>
           <MantencionesFlota
@@ -468,8 +445,8 @@ function BloqueDesviacion({ vehiculo }: { vehiculo: VehiculoFlota }) {
             : 'Desviación de combustible por analizar'}
         </h2>
         <Link
-          to="/app/trayectos"
-          search={{ vehiculo: vehiculo.vehiculo_id }}
+          to="/app/vehiculos/$id/trayectos"
+          params={{ id: vehiculo.vehiculo_id }}
           className="inline-flex rounded-md bg-danger-600 px-3 py-1.5 font-medium text-sm text-white hover:bg-danger-700"
         >
           Ver trayectos

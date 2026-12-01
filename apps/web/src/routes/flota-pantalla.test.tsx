@@ -121,7 +121,7 @@ describe('/app/flota', () => {
     expect(screen.getByTestId('flota-vista-combustible')).toHaveAttribute('aria-current', 'page');
   });
 
-  it('Vehículos, Conductores y Trayectos se abren desde la pantalla', () => {
+  it('Vehículos y Conductores se abren desde la pantalla; la lista de trayectos de la flota ya no existe', () => {
     montar();
     const listas = within(screen.getByTestId('flota-listas'));
     expect(listas.getByRole('link', { name: 'Ver camiones' })).toHaveAttribute(
@@ -132,10 +132,7 @@ describe('/app/flota', () => {
       'href',
       '/app/conductores',
     );
-    expect(listas.getByRole('link', { name: 'Trayectos' })).toHaveAttribute(
-      'href',
-      '/app/trayectos',
-    );
+    expect(listas.queryByRole('link', { name: 'Trayectos' })).not.toBeInTheDocument();
   });
 
   it('Documentos y Mapa van dentro del panel; Mantenciones es una vista del panel', () => {

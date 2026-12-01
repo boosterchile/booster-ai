@@ -147,9 +147,8 @@ export function medianaLectura(vehiculos: readonly VehiculoFlota[]): number | nu
 }
 
 export type Destino =
-  | { to: '/app/trayectos'; search: { vehiculo: string; detalle?: string } }
-  | { to: '/app/vehiculos/$id'; params: { id: string } }
-  | { to: '/app/booster-fleet/vehiculos/$id'; params: { id: string } };
+  | { to: '/app/vehiculos/$id/trayectos'; params: { id: string } }
+  | { to: '/app/vehiculos/$id'; params: { id: string } };
 
 /**
  * Lo que ofrece la fila: un enlace a donde se resuelve, o «Pedir a Booster»
@@ -165,12 +164,16 @@ export type AccionFlota =
 /** La acción de cada señal y a dónde lleva. `en_orden` no tiene acción. */
 export function accionDe(vehiculo: VehiculoFlota): AccionFlota | null {
   const ficha: Destino = { to: '/app/vehiculos/$id', params: { id: vehiculo.vehiculo_id } };
-  const trayectos: Destino = { to: '/app/trayectos', search: { vehiculo: vehiculo.vehiculo_id } };
+  const trayectos: Destino = {
+    to: '/app/vehiculos/$id/trayectos',
+    params: { id: vehiculo.vehiculo_id },
+  };
   switch (vehiculo.senal) {
     case 'posible_robo':
       return {
         etiqueta: 'Ver la desviación',
-        destino: { to: '/app/booster-fleet/vehiculos/$id', params: { id: vehiculo.vehiculo_id } },
+        // La desviación se ve en la ficha del camión, que es una sola.
+        destino: ficha,
       };
     case 'sin_telemetria':
     case 'sin_movimiento':

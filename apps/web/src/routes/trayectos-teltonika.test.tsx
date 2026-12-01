@@ -26,6 +26,8 @@ vi.mock('../components/Layout.js', () => ({
 
 const routerState = vi.hoisted(() => ({
   search: {} as { detalle?: string; page?: number; vehiculo?: string },
+  // El camión de la ficha: `/app/vehiculos/$id/trayectos`.
+  id: 'v-1',
 }));
 
 vi.mock('@tanstack/react-router', () => ({
@@ -33,11 +35,20 @@ vi.mock('@tanstack/react-router', () => ({
     children,
     to,
     search,
+    params: deRuta,
+    hash,
   }: {
     children: ReactNode;
     to: string;
     search?: { detalle?: string; page?: number; vehiculo?: string };
+    params?: Record<string, string>;
+    hash?: string;
   }) => {
+    const base = Object.entries(deRuta ?? {}).reduce(
+      (acumulado, [clave, valor]) => acumulado.replace(`$${clave}`, valor),
+      to,
+    );
+    const ruta = hash ? `${base}#${hash}` : base;
     const params = new URLSearchParams();
     if (search?.detalle) {
       params.set('detalle', search.detalle);
@@ -49,9 +60,24 @@ vi.mock('@tanstack/react-router', () => ({
       params.set('vehiculo', search.vehiculo);
     }
     const qs = params.toString();
-    return <a href={qs ? `${to}?${qs}` : to}>{children}</a>;
+    return <a href={qs ? `${ruta}?${qs}` : ruta}>{children}</a>;
   },
   useSearch: () => routerState.search,
+  useParams: () => ({ id: routerState.id }),
+  Navigate: ({
+    to,
+    params,
+    search,
+  }: { to: string; params?: Record<string, string>; search?: Record<string, unknown> }) => (
+    <div
+      data-testid="navigate"
+      data-to={Object.entries(params ?? {}).reduce(
+        (acumulado, [clave, valor]) => acumulado.replace(`$${clave}`, valor),
+        to,
+      )}
+      data-search={JSON.stringify(search ?? {})}
+    />
+  ),
 }));
 
 vi.mock('../components/map/EventoCombustibleMap.js', () => ({
@@ -60,7 +86,8 @@ vi.mock('../components/map/EventoCombustibleMap.js', () => ({
   ),
 }));
 
-const { TrayectosTeltonikaRoute } = await import('./trayectos-teltonika.js');
+const { TrayectosTeltonikaRoute: RutaAnterior, VehiculoTrayectosRoute: TrayectosTeltonikaRoute } =
+  await import('./trayectos-teltonika.js');
 
 function meDe(role: Role, transportista: boolean): MeOnboarded {
   const membership = {
@@ -141,6 +168,7 @@ const listadoConRobo = {
 beforeEach(() => {
   estado.me = meDe('dueno', true);
   routerState.search = {};
+  routerState.id = 'v-1';
   vi.restoreAllMocks();
 });
 
@@ -294,7 +322,7 @@ describe('TrayectosTeltonikaRoute', () => {
     });
     const view = renderPage();
     const link = await screen.findByRole('link', { name: 'Ver en el mapa' });
-    expect(link).toHaveAttribute('href', '/app/trayectos?detalle=t-1');
+    expect(link).toHaveAttribute('href', '/app/vehiculos/v-1/trayectos?detalle=t-1');
     routerState.search = { detalle: 't-1' };
     view.rerender(
       <QueryClientProvider client={view.client}>
@@ -318,7 +346,7 @@ describe('TrayectosTeltonikaRoute', () => {
     expect(screen.queryByTestId('mapa-evento')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Volver al historial' })).toHaveAttribute(
       'href',
-      '/app/trayectos',
+      '/app/vehiculos/v-1/trayectos',
     );
   });
 
@@ -338,10 +366,13 @@ describe('TrayectosTeltonikaRoute', () => {
     routerState.search = { detalle: 't-1', page: 2 };
     renderPage();
     expect(await screen.findByTestId('mapa-evento')).toBeInTheDocument();
-    expect(get).toHaveBeenCalledWith('/trayectos-teltonika?page=2&page_size=20', expect.anything());
+    expect(get).toHaveBeenCalledWith(
+      expect.stringMatching(/^\/trayectos-teltonika\?page=2&page_size=20&vehiculo_id=v-1&desde=/),
+      expect.anything(),
+    );
     expect(screen.getByRole('link', { name: 'Volver al historial' })).toHaveAttribute(
       'href',
-      '/app/trayectos?page=2',
+      '/app/vehiculos/v-1/trayectos?page=2',
     );
   });
 
@@ -389,7 +420,7 @@ describe('TrayectosTeltonikaRoute', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Siguiente' }));
     expect(await screen.findByRole('link', { name: 'Ver en el mapa' })).toHaveAttribute(
       'href',
-      '/app/trayectos?detalle=t-1&page=2',
+      '/app/vehiculos/v-1/trayectos?detalle=t-1&page=2',
     );
   });
 
@@ -412,7 +443,7 @@ describe('TrayectosTeltonikaRoute', () => {
     expect(screen.queryByText('desviación de combustible')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Ver en el mapa' })).toHaveAttribute(
       'href',
-      '/app/trayectos?detalle=t-1',
+      '/app/vehiculos/v-1/trayectos?detalle=t-1',
     );
     routerState.search = { detalle: 't-1' };
     view.rerender(
@@ -434,7 +465,7 @@ describe('TrayectosTeltonikaRoute', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
     await waitFor(() => {
       expect(get).toHaveBeenCalledWith(
-        '/trayectos-teltonika?page=2&page_size=20',
+        expect.stringMatching(/^\/trayectos-teltonika\?page=2&page_size=20&vehiculo_id=v-1&desde=/),
         expect.anything(),
       );
     });
@@ -584,7 +615,9 @@ describe('TrayectosTeltonikaRoute — fuentes CAN y vista limpia', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sin dato de combustible (3)' }));
     await waitFor(() => {
       expect(get).toHaveBeenCalledWith(
-        '/trayectos-teltonika?page=1&page_size=20&combustible=sin_dato',
+        expect.stringMatching(
+          /^\/trayectos-teltonika\?page=1&page_size=20&combustible=sin_dato&vehiculo_id=v-1&desde=/,
+        ),
         expect.anything(),
       );
     });
@@ -614,7 +647,9 @@ describe('TrayectosTeltonikaRoute — fuentes CAN y vista limpia', () => {
     });
     renderPage();
     expect(
-      await screen.findByText('No hay trayectos con dato de combustible en este período.'),
+      await screen.findByText(
+        'Este vehículo no tiene trayectos con dato de combustible en este período.',
+      ),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sin dato de combustible (3)' })).toBeEnabled();
   });
@@ -656,9 +691,9 @@ describe('TrayectosTeltonikaRoute — fuentes CAN y vista limpia', () => {
     expect(screen.queryByText(/con tan poca muestra/)).not.toBeInTheDocument();
   });
 
-  it('con vehiculo en la URL pide ese vehículo y conserva el filtro en el detalle', async () => {
+  it('pide los trayectos del camión de la ficha y el detalle queda en su subpágina', async () => {
     const vehiculo = '11111111-1111-4111-8111-111111111111';
-    routerState.search = { vehiculo };
+    routerState.id = vehiculo;
     const get = vi.spyOn(api, 'get').mockResolvedValue({
       ...listadoConRobo,
       total: 1,
@@ -677,7 +712,21 @@ describe('TrayectosTeltonikaRoute — fuentes CAN y vista limpia', () => {
     expect(url).toContain(`vehiculo_id=${vehiculo}`);
     expect(url).toContain('desde=');
     expect(url).not.toContain('detalle=');
-    expect(link).toHaveAttribute('href', `/app/trayectos?detalle=t-1&vehiculo=${vehiculo}`);
+    // El enlace lleva al camión del trayecto, sin `vehiculo` en la consulta.
+    expect(link).toHaveAttribute('href', '/app/vehiculos/v-1/trayectos?detalle=t-1');
+  });
+
+  it('la dirección anterior con `vehiculo` lleva a los trayectos de ese camión', () => {
+    routerState.search = { vehiculo: 'v-9', detalle: 't-1', page: 3 };
+    render(<RutaAnterior />);
+    const destino = screen.getByTestId('navigate');
+    expect(destino).toHaveAttribute('data-to', '/app/vehiculos/v-9/trayectos');
+    expect(destino).toHaveAttribute('data-search', JSON.stringify({ detalle: 't-1', page: 3 }));
+  });
+
+  it('la dirección anterior sin `vehiculo` lleva a la lista de camiones: ya no hay lista de toda la flota', () => {
+    render(<RutaAnterior />);
+    expect(screen.getByTestId('navigate')).toHaveAttribute('data-to', '/app/vehiculos');
   });
 });
 
