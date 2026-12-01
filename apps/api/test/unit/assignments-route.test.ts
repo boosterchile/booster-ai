@@ -1116,6 +1116,107 @@ describe('GET /assignments/huella-mes (.specs/frente2-cierre §3.1)', () => {
   });
 });
 
+describe('GET /assignments/retornos-mes (.specs/retornos-vacios)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Camión que entrega en Puerto Montt (X) un viaje salido de Santiago (XIII). */
+  const filaRetorno = (extra: Record<string, unknown> = {}) => ({
+    tripId: 'viaje-1',
+    vehicleId: 'camion-1',
+    origenAlta: 'marketplace',
+    originLatitude: null,
+    originLongitude: null,
+    originRegionCode: 'XIII',
+    destinationLatitude: null,
+    destinationLongitude: null,
+    destinationRegionCode: 'X',
+    pickedUpAt: new Date('2026-11-09T12:00:00Z'),
+    pickupWindowStart: null,
+    deliveredAt: new Date('2026-11-10T15:00:00Z'),
+    ...extra,
+  });
+
+  it('resume los retornos del mes de la transportista', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-20T15:00:00Z'));
+    const db = makeDb({
+      selects: [
+        [
+          // Vuelve vacío: nadie retira con ese camión en las 48 horas siguientes.
+          filaRetorno(),
+          // Otro camión: al día siguiente retira en Puerto Montt un viaje propio.
+          filaRetorno({ tripId: 'viaje-2', vehicleId: 'camion-2' }),
+          filaRetorno({
+            tripId: 'viaje-3',
+            vehicleId: 'camion-2',
+            origenAlta: 'propio_transportista',
+            originRegionCode: 'X',
+            destinationRegionCode: 'XIII',
+            pickedUpAt: null,
+            pickupWindowStart: new Date('2026-11-11T12:00:00Z'),
+            deliveredAt: null,
+          }),
+          // Sin camión: no es un retorno ni el viaje siguiente de nadie.
+          filaRetorno({ tripId: 'viaje-4', vehicleId: null }),
+        ],
+      ],
+    });
+    const app = await buildApp({ db });
+    const res = await app.request('/assignments/retornos-mes', {
+      headers: { 'x-test-userctx': VALID_CTX },
+    });
+    expect(res.status).toBe(200);
+    // Santiago–Puerto Montt en línea recta son 914,2 km; por 1,3, 1.188 km.
+    expect(await res.json()).toEqual({
+      mes: '2026-11',
+      viajes_entregados: 2,
+      sin_ubicacion: 0,
+      retornos: { con_carga: 1, vacios: 1, por_resolver: 0 },
+      km_vacios: 1188,
+      km_evitados: 1188,
+      km_evitados_spot: 0,
+      ventana_horas: 48,
+    });
+    expect(
+      counterSpies.get('retornos_mes_transportista_consultas_total')?.add,
+    ).toHaveBeenCalledWith(1);
+  });
+
+  it('sin viajes entregados responde ceros, no un error', async () => {
+    const app = await buildApp({ db: makeDb({ selects: [[]] }) });
+    const res = await app.request('/assignments/retornos-mes', {
+      headers: { 'x-test-userctx': VALID_CTX },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { viajes_entregados: number; km_vacios: number };
+    expect(body.viajes_entregados).toBe(0);
+    expect(body.km_vacios).toBe(0);
+  });
+
+  it('sin sesión: 401', async () => {
+    const app = await buildApp({ db: makeDb() });
+    const res = await app.request('/assignments/retornos-mes');
+    expect(res.status).toBe(401);
+  });
+
+  it('un generador no la pide: 403', async () => {
+    const db = makeDb();
+    const app = await buildApp({ db });
+    const res = await app.request('/assignments/retornos-mes', {
+      headers: {
+        'x-test-userctx': JSON.stringify({
+          user: { id: USER_ID },
+          activeMembership: { empresa: { id: 'g', isTransportista: false, status: 'activa' } },
+        }),
+      },
+    });
+    expect(res.status).toBe(403);
+    expect(db.select).not.toHaveBeenCalled();
+  });
+});
+
 describe('GET /assignments', () => {
   it('sin userContext → 401', async () => {
     const app = await buildApp({ db: makeDb() });
