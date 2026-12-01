@@ -6,11 +6,11 @@
 # túnel IAP del bastion, y deja en GitHub los valores que lee `e2e-staging.yml`.
 # Ver .specs/e2e-staging.
 #
-# Las dos claves numéricas se generan aquí al azar y nunca se muestran: van a
+# Las tres claves numéricas se generan aquí al azar y nunca se muestran: van a
 # la siembra por variable de entorno y a GitHub como secretos. Para iniciar
 # sesión a mano con esos usuarios, vuelve a correr el script con tus claves:
 #
-#   SEED_E2E_CLAVE_TRANSPORTISTA=... SEED_E2E_CLAVE_GENERADOR=... scripts/db/seed-staging-e2e.sh
+#   SEED_E2E_CLAVE_TRANSPORTISTA=... SEED_E2E_CLAVE_GENERADOR=... SEED_E2E_CLAVE_CONDUCTOR=... scripts/db/seed-staging-e2e.sh
 #
 # Solo escribe en staging: el proyecto está fijo y la siembra aborta si el
 # destino no es staging o si la base parece la de prod.
@@ -92,6 +92,7 @@ PY
 }
 CLAVE_TRANSPORTISTA="${SEED_E2E_CLAVE_TRANSPORTISTA:-$(clave_al_azar)}"
 CLAVE_GENERADOR="${SEED_E2E_CLAVE_GENERADOR:-$(clave_al_azar)}"
+CLAVE_CONDUCTOR="${SEED_E2E_CLAVE_CONDUCTOR:-$(clave_al_azar)}"
 
 TUNNEL_LOG="$(mktemp -t iap-tunnel.XXXXXX)"
 gcloud --access-token-file="$TOKEN_FILE" compute start-iap-tunnel "$BASTION_NAME" 5432 \
@@ -139,7 +140,7 @@ new = p._replace(
 print(u.urlunparse(new))
 " <<<"$DB_URL")"
 
-echo "→ sembrando las dos empresas de prueba en staging…" >&2
+echo "→ sembrando las dos empresas de prueba y el conductor en staging…" >&2
 (
   cd "$REPO_ROOT"
   env -u FIREBASE_AUTH_EMULATOR_HOST \
@@ -148,6 +149,7 @@ echo "→ sembrando las dos empresas de prueba en staging…" >&2
     DATABASE_URL="$CONN_URL" \
     SEED_E2E_CLAVE_TRANSPORTISTA="$CLAVE_TRANSPORTISTA" \
     SEED_E2E_CLAVE_GENERADOR="$CLAVE_GENERADOR" \
+    SEED_E2E_CLAVE_CONDUCTOR="$CLAVE_CONDUCTOR" \
     pnpm --filter @booster-ai/api seed:staging-e2e
 )
 
@@ -160,7 +162,9 @@ echo "→ dejando en GitHub los valores que lee e2e-staging.yml…" >&2
 # Los RUT son ficticios y no son secretos: variables. Las claves: secretos, por stdin.
 gh variable set STAGING_E2E_TRANSPORTISTA_RUT --repo "$REPO_GH" --body "19900001-2" >/dev/null
 gh variable set STAGING_E2E_GENERADOR_RUT --repo "$REPO_GH" --body "19900002-0" >/dev/null
+gh variable set STAGING_E2E_CONDUCTOR_RUT --repo "$REPO_GH" --body "19900003-9" >/dev/null
 printf '%s' "$CLAVE_TRANSPORTISTA" | gh secret set STAGING_E2E_TRANSPORTISTA_CLAVE --repo "$REPO_GH" >/dev/null
 printf '%s' "$CLAVE_GENERADOR" | gh secret set STAGING_E2E_GENERADOR_CLAVE --repo "$REPO_GH" >/dev/null
+printf '%s' "$CLAVE_CONDUCTOR" | gh secret set STAGING_E2E_CONDUCTOR_CLAVE --repo "$REPO_GH" >/dev/null
 
-echo "✓ Siembra lista y GitHub configurado: 2 variables y 2 secretos STAGING_E2E_*." >&2
+echo "✓ Siembra lista y GitHub configurado: 3 variables y 3 secretos STAGING_E2E_*." >&2

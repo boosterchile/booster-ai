@@ -5,6 +5,7 @@
  * pueda iniciar sesión contra el entorno desplegado:
  *
  *   Transportes Van Oosterwyk   transportista · zona XIII · un camión activo
+ *                               · un conductor con la cuenta ya activada
  *   Prueba Generador SpA        generador de carga
  *
  * Los nombres son los que pidió el PO; los RUT son ficticios (dígito
@@ -19,7 +20,7 @@
  *     que es como se ve prod.
  *
  * Idempotente. No borra nada que no haya creado: solo reemplaza la membresía
- * de sus dos usuarios.
+ * de sus tres usuarios.
  *
  * Variables:
  *   SEED_E2E_DESTINO=staging
@@ -27,6 +28,7 @@
  *   DATABASE_URL                                     base de staging, por el túnel del bastion
  *   SEED_E2E_CLAVE_TRANSPORTISTA                     seis dígitos
  *   SEED_E2E_CLAVE_GENERADOR                         seis dígitos
+ *   SEED_E2E_CLAVE_CONDUCTOR                         seis dígitos
  *
  * Uso: pnpm --filter @booster-ai/api seed:staging-e2e
  */
@@ -35,7 +37,15 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import * as schema from '../src/db/schema.js';
-import { empresas, memberships, plans, users, vehicles, zones } from '../src/db/schema.js';
+import {
+  conductores,
+  empresas,
+  memberships,
+  plans,
+  users,
+  vehicles,
+  zones,
+} from '../src/db/schema.js';
 import { hashClaveNumerica } from '../src/services/clave-numerica.js';
 import {
   esBaseDeProd,
@@ -57,6 +67,18 @@ export const EMPRESA_GENERADOR = {
   rutDueno: '19900002-0',
   uid: 'stg-e2e-generador',
   nombreDueno: 'Dueña Generador E2E',
+} as const;
+
+/**
+ * Conductor de la empresa transportista. Queda con la cuenta activada (clave
+ * y membresía activa), no en «pendiente de invitación»: así entra por RUT y
+ * clave como los dueños, sin pasar por el PIN que el alta envía por WhatsApp.
+ */
+export const CONDUCTOR = {
+  rut: '19900003-9',
+  uid: 'stg-e2e-conductor',
+  nombre: 'Conductor E2E',
+  licencia: 'STG-E2E-19900003',
 } as const;
 
 const PATENTE = 'STGE01';
@@ -110,6 +132,10 @@ async function main(): Promise<void> {
   const claveGenerador = exigirClaveNoPublicada(
     process.env.SEED_E2E_CLAVE_GENERADOR,
     'SEED_E2E_CLAVE_GENERADOR',
+  );
+  const claveConductor = exigirClaveNoPublicada(
+    process.env.SEED_E2E_CLAVE_CONDUCTOR,
+    'SEED_E2E_CLAVE_CONDUCTOR',
   );
 
   const { initializeApp } = await import('firebase-admin/app');
@@ -181,13 +207,14 @@ async function main(): Promise<void> {
       return id;
     }
 
-    async function upsertDueno(opts: {
+    async function upsertPersona(opts: {
       rut: string;
       uid: string;
       nombre: string;
       clave: string;
       empresaId: string;
-    }): Promise<void> {
+      rol: 'dueno' | 'conductor';
+    }): Promise<string> {
       const email = emailSintetico(opts.rut);
       await upsertFirebaseUser({ uid: opts.uid, email, displayName: opts.nombre });
       const datos = {
@@ -218,10 +245,11 @@ async function main(): Promise<void> {
       await db.insert(memberships).values({
         userId,
         empresaId: opts.empresaId,
-        role: 'dueno',
+        role: opts.rol,
         status: 'activa',
         joinedAt: new Date(),
       });
+      return userId;
     }
 
     const transportistaId = await upsertEmpresa({
@@ -237,20 +265,52 @@ async function main(): Promise<void> {
       transportista: false,
     });
 
-    await upsertDueno({
+    await upsertPersona({
+      rol: 'dueno',
       rut: EMPRESA_TRANSPORTISTA.rutDueno,
       uid: EMPRESA_TRANSPORTISTA.uid,
       nombre: EMPRESA_TRANSPORTISTA.nombreDueno,
       clave: claveTransportista,
       empresaId: transportistaId,
     });
-    await upsertDueno({
+    await upsertPersona({
+      rol: 'dueno',
       rut: EMPRESA_GENERADOR.rutDueno,
       uid: EMPRESA_GENERADOR.uid,
       nombre: EMPRESA_GENERADOR.nombreDueno,
       clave: claveGenerador,
       empresaId: generadorId,
     });
+
+    // Conductor: la persona y su ficha, como la deja `POST /conductores` una
+    // vez activada la cuenta. Sin la ficha no se le puede asignar un viaje.
+    const conductorUserId = await upsertPersona({
+      rol: 'conductor',
+      rut: CONDUCTOR.rut,
+      uid: CONDUCTOR.uid,
+      nombre: CONDUCTOR.nombre,
+      clave: claveConductor,
+      empresaId: transportistaId,
+    });
+    const datosConductor = {
+      empresaId: transportistaId,
+      licenseClass: 'A4' as const,
+      licenseNumber: CONDUCTOR.licencia,
+      licenseExpiry: '2030-12-31',
+      isExtranjero: false,
+      driverStatus: 'activo' as const,
+      deletedAt: null,
+    };
+    const ficha = await db
+      .select({ id: conductores.id })
+      .from(conductores)
+      .where(eq(conductores.userId, conductorUserId))
+      .limit(1);
+    if (ficha[0]) {
+      await db.update(conductores).set(datosConductor).where(eq(conductores.id, ficha[0].id));
+    } else {
+      await db.insert(conductores).values({ ...datosConductor, userId: conductorUserId });
+    }
 
     // Matching: zona de la RM (código romano) y un camión activo.
     const zona = await db
@@ -300,6 +360,7 @@ async function main(): Promise<void> {
         proyecto: destino.projectId,
         transportista: EMPRESA_TRANSPORTISTA.rutDueno,
         generador: EMPRESA_GENERADOR.rutDueno,
+        conductor: CONDUCTOR.rut,
       },
       'siembra E2E de staging lista',
     );
