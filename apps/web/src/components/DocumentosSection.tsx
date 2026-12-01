@@ -1,8 +1,10 @@
 import { Button } from '@booster-ai/ui-components';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle, Clock, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle, Clock, Download, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../lib/api-client.js';
+import { descargarArchivoDocumento, mensajeSubidaArchivo } from '../lib/subir-documento.js';
+import { SelectorArchivo, subirArchivoDeDocumentoNuevo } from './documentos/SelectorArchivo.js';
 
 /**
  * D6 — Sección reutilizable para gestionar documentos de un vehículo o
@@ -11,8 +13,8 @@ import { api } from '../lib/api-client.js';
  * No es un wizard: el usuario ve la lista actual + tiene un formulario
  * inline al final para agregar uno nuevo. Borrar es un botón × por fila.
  *
- * Modo demo: `archivo_url` se acepta como URL externa (Drive, Dropbox).
- * Upload directo a GCS con signed URLs queda follow-up.
+ * El archivo se sube a Booster (`.specs/archivo-documentos-flota`) o queda
+ * como enlace externo (Drive, Dropbox).
  */
 
 type EntityType = 'vehiculo' | 'conductor';
@@ -42,6 +44,8 @@ interface DocumentoItem {
   id: string;
   tipo: string;
   archivo_url: string | null;
+  /** Archivo guardado en Booster; se descarga por el API. */
+  archivo_subido?: { nombre: string } | null;
   fecha_emision: string | null;
   fecha_vencimiento: string | null;
   estado: 'vigente' | 'por_vencer' | 'vencido';
@@ -85,6 +89,8 @@ export function DocumentosSection({ entityType, entityId, canWrite }: Documentos
   const [fechaEmision, setFechaEmision] = useState('');
   const [fechaVencimiento, setFechaVencimiento] = useState('');
   const [notas, setNotas] = useState('');
+  const [archivo, setArchivo] = useState<File | null>(null);
+  const [descargaError, setDescargaError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   const createM = useMutation({
@@ -102,7 +108,17 @@ export function DocumentosSection({ entityType, entityId, canWrite }: Documentos
       if (notas.trim()) {
         body.notas = notas.trim();
       }
-      return await api.post(apiPathBase, body);
+      const creado = await api.post<{ documento: { id: string } }>(apiPathBase, body);
+      if (archivo) {
+        await subirArchivoDeDocumentoNuevo({
+          de: entityType,
+          documentoId: creado.documento.id,
+          archivo,
+          subir: (ruta, form) => api.postForm(ruta, form),
+          borrar: (ruta) => api.delete(ruta),
+          mensaje: mensajeSubidaArchivo,
+        });
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['documentos', entityType, entityId] });
@@ -113,6 +129,7 @@ export function DocumentosSection({ entityType, entityId, canWrite }: Documentos
       setFechaEmision('');
       setFechaVencimiento('');
       setNotas('');
+      setArchivo(null);
       setFormError(null);
     },
     onError: (err: Error) => setFormError(err.message),
@@ -170,6 +187,31 @@ export function DocumentosSection({ entityType, entityId, canWrite }: Documentos
                     </>
                   )}
                 </div>
+                {d.archivo_subido ? (
+                  <Button
+                    variant="link"
+                    size="inline"
+                    className="mt-1 text-xs"
+                    onClick={async () => {
+                      setDescargaError(null);
+                      try {
+                        await descargarArchivoDocumento({
+                          de: entityType,
+                          documentoId: d.id,
+                          nombre: d.archivo_subido?.nombre ?? 'archivo',
+                          obtener: (ruta) => api.getBlob(ruta),
+                        });
+                      } catch {
+                        setDescargaError('No se pudo descargar el archivo. Inténtalo de nuevo.');
+                      }
+                    }}
+                    aria-label={`Descargar ${d.archivo_subido.nombre}`}
+                    data-testid="documento-descargar-archivo"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden />
+                    Descargar archivo
+                  </Button>
+                ) : null}
                 {d.archivo_url && (
                   <a
                     href={d.archivo_url}
@@ -198,6 +240,12 @@ export function DocumentosSection({ entityType, entityId, canWrite }: Documentos
           ))}
         </ul>
       )}
+
+      {descargaError ? (
+        <p role="alert" className="mt-2 text-danger-700 text-sm">
+          {descargaError}
+        </p>
+      ) : null}
 
       {q.data && q.data.length === 0 && !showForm && (
         <p className="mt-4 rounded-md border border-neutral-200 border-dashed bg-neutral-50 p-3 text-center text-neutral-600 text-sm">
@@ -259,6 +307,15 @@ export function DocumentosSection({ entityType, entityId, canWrite }: Documentos
                 className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-200"
               />
             </label>
+
+            <div className="sm:col-span-2">
+              <SelectorArchivo
+                archivo={archivo}
+                onCambio={setArchivo}
+                onError={setFormError}
+                disabled={createM.isPending}
+              />
+            </div>
 
             <label className="block sm:col-span-2">
               <span className="block font-medium text-neutral-700 text-sm">Notas (opcional)</span>

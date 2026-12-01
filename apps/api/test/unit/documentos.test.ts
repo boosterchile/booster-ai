@@ -320,7 +320,10 @@ describe('documentos vehiculo routes', () => {
   });
 
   it('DELETE /vehiculo-doc/:id como despachador → 200', async () => {
-    const stub = makeDbStub({ deleteRows: [{ id: DOC_ID }] });
+    const stub = makeDbStub({
+      selectQueue: [[{ id: DOC_ID, archivoUrl: null }]],
+      deleteRows: [{ id: DOC_ID }],
+    });
     const app = await buildDocumentosApp(stub.db, { role: 'despachador' });
     const res = await app.request(`/documentos/vehiculo-doc/${DOC_ID}`, { method: 'DELETE' });
     expect(res.status).toBe(200);
@@ -479,7 +482,10 @@ describe('documentos conductor routes', () => {
   });
 
   it('DELETE /conductor-doc/:id como dueno → 200', async () => {
-    const stub = makeDbStub({ deleteRows: [{ id: DOC_ID }] });
+    const stub = makeDbStub({
+      selectQueue: [[{ id: DOC_ID, archivoUrl: 'https://drive.example/x' }]],
+      deleteRows: [{ id: DOC_ID }],
+    });
     const app = await buildDocumentosApp(stub.db);
     const res = await app.request(`/documentos/conductor-doc/${DOC_ID}`, { method: 'DELETE' });
     expect(res.status).toBe(200);
@@ -490,6 +496,38 @@ describe('documentos conductor routes', () => {
     const app = await buildDocumentosApp(stub.db);
     const res = await app.request(`/documentos/conductor-doc/${DOC_ID}`, { method: 'DELETE' });
     expect(res.status).toBe(404);
+  });
+});
+
+// `.specs/archivo-documentos-flota`, criterio 4: por JSON solo entran enlaces externos.
+describe('documentos: ubicaciones del almacén por JSON', () => {
+  for (const archivo_url of ['gs://bucket/documentos-flota/otra/vehiculo/x/y', 'file:/tmp/x']) {
+    it(`POST y PATCH rechazan ${archivo_url.slice(0, 5)}… con 400`, async () => {
+      const stub = makeDbStub({ selectQueue: [[{ id: VEHICLE_ID }]] });
+      const app = await buildDocumentosApp(stub.db);
+      const crear = await app.request(`/documentos/vehiculo/${VEHICLE_ID}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ tipo: 'soap', archivo_url }),
+      });
+      expect(crear.status).toBe(400);
+      const editar = await app.request(`/documentos/conductor-doc/${DOC_ID}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ archivo_url }),
+      });
+      expect(editar.status).toBe(400);
+    });
+  }
+
+  it('un documento con archivo guardado y sin almacén configurado no se borra', async () => {
+    const stub = makeDbStub({
+      selectQueue: [[{ id: DOC_ID, archivoUrl: 'gs://b/documentos-flota/e/vehiculo/d/u-x.pdf' }]],
+      deleteRows: [{ id: DOC_ID }],
+    });
+    const app = await buildDocumentosApp(stub.db);
+    const res = await app.request(`/documentos/vehiculo-doc/${DOC_ID}`, { method: 'DELETE' });
+    expect(res.status).toBe(503);
   });
 });
 

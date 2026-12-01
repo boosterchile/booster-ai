@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Browser, type Page, expect, test } from '@playwright/test';
@@ -15,6 +16,13 @@ import { loginCorreoClave, loginRutClave } from './helpers.js';
  * Usa la empresa de «una sola verdad» (`seed:una-verdad-e2e`): UVEA01 tiene
  * el SOAP vencido y Benito Díaz la licencia vencida en su ficha.
  */
+/** Un archivo que no es PDF ni imagen: «cualquier formato». */
+const ARCHIVO = {
+  nombre: 'SOAP 2027.ods',
+  /** El API cambia los espacios por «_» al guardar el nombre. */
+  nombreGuardado: 'SOAP_2027.ods',
+  contenido: 'patente;vence\nUVEA01;2027-12-31\n',
+};
 const TRANSPORTISTA = { rut: '74747474-5', clave: '482913', tipo: 'transporte' } as const;
 const NOMBRE_EMPRESA = 'Transportes Una Verdad E2E SpA';
 
@@ -133,6 +141,14 @@ test.describe('frente 7: subir un documento pendiente desde Flota', () => {
     await paso('2. La fecha de vencimiento', async () => {
       await page.getByTestId('subir-documento-vence').fill(fechaVigente());
     });
+    // El archivo es opcional (`.specs/archivo-documentos-flota`): no cuenta
+    // como paso. Uno que no es PDF ni imagen, para probar «cualquier formato».
+    await page.getByTestId('selector-archivo-input').setInputFiles({
+      name: ARCHIVO.nombre,
+      mimeType: 'application/vnd.oasis.opendocument.spreadsheet',
+      buffer: Buffer.from(ARCHIVO.contenido),
+    });
+    await expect(page.getByTestId('selector-archivo-nombre')).toHaveText(ARCHIVO.nombre);
     await paso('3. «Guardar documento»', async () => {
       await page.getByTestId('subir-documento-guardar').click();
     });
@@ -146,6 +162,17 @@ test.describe('frente 7: subir un documento pendiente desde Flota', () => {
     await expect(page.getByRole('link', { name: 'Subir SOAP de la patente UVEA01' })).toHaveCount(
       0,
     );
+
+    // El archivo quedó en la ficha del camión y se descarga igual.
+    await page.goto('/app/flota?vista=documentos');
+    await page.getByRole('link', { name: 'Abrir ficha de la patente UVEA01' }).first().click();
+    await page.waitForURL(/\/app\/vehiculos\/[0-9a-f-]+$/);
+    await page.getByTestId('configuracion-vehiculo').locator('summary').first().click();
+    const descargar = page.getByRole('button', { name: `Descargar ${ARCHIVO.nombreGuardado}` });
+    await expect(descargar).toBeVisible();
+    const [descarga] = await Promise.all([page.waitForEvent('download'), descargar.click()]);
+    expect(descarga.suggestedFilename()).toBe(ARCHIVO.nombreGuardado);
+    expect(readFileSync(await descarga.path(), 'utf8')).toBe(ARCHIVO.contenido);
 
     const trasElCamion = await pendientesPorPantalla(page, browser);
     expect(todasIguales(trasElCamion, 'tras el documento del camión')).toBe(antes - 1);

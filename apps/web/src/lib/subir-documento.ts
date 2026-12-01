@@ -130,3 +130,56 @@ export const TEXTO_ESTADO_PENDIENTE: Record<EstadoDocumentoPendiente, string> = 
   por_vencer: 'Por vencer',
   vigente: 'Vigente',
 };
+
+/** Tope de un archivo, el mismo del API (`MAX_ARCHIVO_DOCUMENTO_BYTES`). */
+export const MAX_ARCHIVO_BYTES = 15 * 1024 * 1024;
+
+/** «2,4 MB», «830 KB». */
+export function tamanoLegible(bytes: number): string {
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toLocaleString('es-CL', { maximumFractionDigits: 1 })} MB`;
+  }
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+/** La dirección del API del archivo de un documento. */
+export function rutaArchivo(de: DuenoDocumento, documentoId: string): string {
+  return `/documentos/${de}-doc/${documentoId}/archivo`;
+}
+
+/** Descarga el archivo de un documento con la sesión y lo entrega al navegador. */
+export async function descargarArchivoDocumento(opts: {
+  de: DuenoDocumento;
+  documentoId: string;
+  nombre: string;
+  obtener: (ruta: string) => Promise<Blob>;
+}): Promise<void> {
+  const blob = await opts.obtener(rutaArchivo(opts.de, opts.documentoId));
+  const url = URL.createObjectURL(blob);
+  try {
+    const enlace = document.createElement('a');
+    enlace.href = url;
+    enlace.download = opts.nombre;
+    enlace.rel = 'noopener';
+    document.body.appendChild(enlace);
+    enlace.click();
+    enlace.remove();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** El texto que se muestra cuando el API rechaza la subida del archivo. */
+export function mensajeSubidaArchivo(code: string | undefined): string {
+  switch (code) {
+    case 'file_too_large':
+    case 'payload_too_large':
+      return 'El archivo pesa más de 15 MB. Sube uno más liviano.';
+    case 'storage_unavailable':
+      return 'Por ahora no se pueden guardar archivos. Guarda el documento sin archivo e inténtalo más tarde.';
+    case 'file_missing':
+      return 'El archivo está vacío. Elige otro.';
+    default:
+      return 'No se pudo guardar el archivo. Inténtalo de nuevo.';
+  }
+}

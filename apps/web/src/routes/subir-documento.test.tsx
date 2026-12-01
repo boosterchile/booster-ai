@@ -47,10 +47,12 @@ vi.mock('@tanstack/react-router', () => ({
 
 const get = vi.fn();
 const post = vi.fn();
+const postForm = vi.fn();
+const borrar = vi.fn();
 vi.mock('../lib/api-client.js', async () => {
   const actual =
     await vi.importActual<typeof import('../lib/api-client.js')>('../lib/api-client.js');
-  return { ...actual, api: { ...actual.api, get, post } };
+  return { ...actual, api: { ...actual.api, get, post, postForm, delete: borrar } };
 });
 
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
@@ -125,6 +127,10 @@ beforeEach(() => {
   get.mockResolvedValue(PENDIENTES);
   post.mockReset();
   post.mockResolvedValue({ documento: { id: 'd1' } });
+  postForm.mockReset();
+  postForm.mockResolvedValue({ documento: { id: 'd1' } });
+  borrar.mockReset();
+  borrar.mockResolvedValue({ ok: true });
   navegar.mockClear();
 });
 
@@ -170,7 +176,7 @@ describe('/app/flota/documentos/subir', () => {
     expect(navegar).toHaveBeenCalledWith({ to: '/app/flota', search: { vista: 'documentos' } });
   });
 
-  it('para un conductor usa su ruta y manda el enlace al archivo si se escribió', async () => {
+  it('para un conductor usa su ruta y sube el archivo, de cualquier formato', async () => {
     busqueda = { de: 'conductor', id: CONDUCTOR, tipo: 'licencia_conducir' };
     montar();
     expect(
@@ -178,25 +184,51 @@ describe('/app/flota/documentos/subir', () => {
         name: /^Sube la licencia de conducir de Luis Araya\s?\.$/,
       }),
     ).toBeInTheDocument();
-    expect(screen.getByTestId('subir-documento-quedan')).toHaveTextContent(
-      'Después de este quedan 2 pendientes en la flota.',
-    );
     await userEvent.type(screen.getByTestId('subir-documento-vence'), '2031-06-01');
-    await userEvent.type(
-      screen.getByLabelText('Enlace al archivo (opcional)'),
-      'https://archivos.example/licencia.pdf',
+    const archivo = new File(['hoja;dato'], 'licencia escaneada.xlsx');
+    await userEvent.upload(screen.getByTestId('selector-archivo-input'), archivo);
+    expect(screen.getByTestId('selector-archivo-nombre')).toHaveTextContent(
+      'licencia escaneada.xlsx',
     );
     await userEvent.click(screen.getByTestId('subir-documento-guardar'));
-    await waitFor(() => expect(post).toHaveBeenCalled());
+
+    await waitFor(() => expect(navegar).toHaveBeenCalled());
     expect(post).toHaveBeenCalledWith(
       `/documentos/conductor/${CONDUCTOR}`,
-      {
-        tipo: 'licencia_conducir',
-        fecha_vencimiento: '2031-06-01',
-        archivo_url: 'https://archivos.example/licencia.pdf',
-      },
+      { tipo: 'licencia_conducir', fecha_vencimiento: '2031-06-01' },
       expect.anything(),
     );
+    const [ruta, form] = postForm.mock.calls[0] as [string, FormData];
+    expect(ruta).toBe('/documentos/conductor-doc/d1/archivo');
+    expect((form.get('file') as File).name).toBe('licencia escaneada.xlsx');
+    expect(borrar).not.toHaveBeenCalled();
+  });
+
+  it('si el archivo no se puede guardar, borra el documento recién creado y lo dice', async () => {
+    const { ApiError } = await import('../lib/api-client.js');
+    postForm.mockRejectedValue(new ApiError(503, 'storage_unavailable', null));
+    montar();
+    await screen.findByRole('heading', { name: /BKTR42/ });
+    await userEvent.type(screen.getByTestId('subir-documento-vence'), '2027-03-31');
+    await userEvent.upload(
+      screen.getByTestId('selector-archivo-input'),
+      new File(['%PDF'], 'permiso.pdf'),
+    );
+    await userEvent.click(screen.getByTestId('subir-documento-guardar'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Por ahora no se pueden guardar archivos',
+    );
+    expect(borrar).toHaveBeenCalledWith('/documentos/vehiculo-doc/d1', expect.anything());
+    expect(navegar).not.toHaveBeenCalled();
+  });
+
+  it('un archivo de más de 15 MB se rechaza antes de subirlo', async () => {
+    montar();
+    await screen.findByRole('heading', { name: /BKTR42/ });
+    const grande = new File([new Uint8Array(15 * 1024 * 1024 + 1)], 'video.mp4');
+    await userEvent.upload(screen.getByTestId('selector-archivo-input'), grande);
+    expect(screen.getByRole('alert')).toHaveTextContent('el máximo es 15 MB');
+    expect(screen.queryByTestId('selector-archivo-nombre')).not.toBeInTheDocument();
   });
 
   it('si el API rechaza, muestra el error y se queda en la pantalla', async () => {
