@@ -547,6 +547,70 @@ resource "google_storage_bucket_iam_member" "delivery_evidence_runtime" {
   member = "serviceAccount:${google_service_account.cloud_run_runtime.email}"
 }
 
+# =============================================================================
+# FLEET DOCUMENTS — archivos de los documentos de la flota
+# (.specs/archivo-documentos-flota)
+# =============================================================================
+# Bucket privado para el archivo de un documento de camión o de conductor
+# (revisión técnica, permiso, SOAP, licencia, psicotécnico…), en cualquier
+# formato. El api escribe, lee y borra el objeto y lo entrega él mismo, con la
+# autorización de cada lectura: no hay URL firmadas ni acceso desde el
+# navegador, por eso no lleva CORS. Sin retención obligatoria (decisión del PO
+# del 2026-12-01): borrar el documento borra su archivo. Las licencias traen
+# datos personales.
+resource "google_storage_bucket" "fleet_documents" {
+  name          = "${var.project_id}-fleet-documents-${var.environment}"
+  project       = google_project.booster_ai.project_id
+  location      = var.region
+  storage_class = "STANDARD"
+
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+
+  # Trivy IaC AVD-GCP-0066: CMEK con la key operacional compartida.
+  encryption {
+    default_kms_key_name = google_kms_crypto_key.storage_operational.id
+  }
+
+  # Trivy IaC AVD-GCP-0002: registros de acceso.
+  logging {
+    log_bucket        = google_storage_bucket.access_logs.name
+    log_object_prefix = "fleet-documents/"
+  }
+
+  versioning {
+    enabled = true
+  }
+
+  # Versiones archivadas (un archivo reemplazado o borrado): 7 días más y se
+  # borran. El archivo vigente no tiene vencimiento: vive con su documento.
+  lifecycle_rule {
+    condition {
+      age        = 7
+      with_state = "ARCHIVED"
+    }
+    action {
+      type = "Delete"
+    }
+  }
+
+  labels = {
+    env        = var.environment
+    managed_by = "terraform"
+    purpose    = "fleet-documents"
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
+# La cuenta de ejecución de Cloud Run escribe, lee y borra los archivos.
+# Permiso sobre este bucket, no sobre el proyecto.
+resource "google_storage_bucket_iam_member" "fleet_documents_runtime" {
+  bucket = google_storage_bucket.fleet_documents.name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${google_service_account.cloud_run_runtime.email}"
+}
+
 # ADR-039 — Site Settings Runtime Configuration: write IAM para Site
 # Settings Editor sobre el bucket public_assets ya existente.
 #
