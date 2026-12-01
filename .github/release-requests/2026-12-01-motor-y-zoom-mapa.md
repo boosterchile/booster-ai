@@ -10,6 +10,8 @@ Desde el último release (`99287516`, Release on request 46667840360, SUCCESS a 
 - #1199 (`e734aaf2`): indicador de motor en `/app/vehiculos/:id/live` y el campo nuevo `ubicacion.motor` en `GET /vehiculos/:id/ubicacion`. Spec `.specs/indicador-motor-en-vivo/`, aceptada por el PO.
 - #1200 (`063c2a84`): el mapa del último trayecto y el de la ruta de una oferta no se acercan al zoom máximo con un trayecto de 0,0 km. Spec `.specs/mapa-zoom-trayecto-corto/`. Trae también la actualización del handoff.
 
+También entra #1201 (`5ede3af4`), solo `docs/handoff/CURRENT.md`.
+
 Sin migraciones ni Terraform: `git diff --stat 99287516..origin/main -- apps/api/drizzle infrastructure` no devuelve nada. Sin variables nuevas. El api y la web cambian; si durante el canary la web nueva habla con un api anterior, la cifra «Motor» muestra «Sin dato».
 
 ## Qué mirar tras el deploy
