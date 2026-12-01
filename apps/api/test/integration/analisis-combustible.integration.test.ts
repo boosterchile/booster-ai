@@ -6,8 +6,10 @@ import * as schema from '../../src/db/schema.js';
 import {
   FILAS_POR_TANDA_SERIE,
   armarAnalisisCombustible,
+  deteccionDesdeCenso,
   guardarAnalisisCombustible,
   leerAnalisisDeEmpresa,
+  leerCensoFuente,
   leerSerieCombustible,
   listarAnalisisPlataforma,
 } from '../../src/services/analisis-combustible.js';
@@ -93,11 +95,23 @@ describe('integration: análisis de combustible (0094)', () => {
 
   const T0 = Date.parse('2026-11-20T10:00:00.000Z');
 
-  function analisisVacio(desdeIso: string, hastaIso: string) {
+  function analisisVacio(desdeIso: string, hastaIso: string, fuenteCombustibleCan = '83') {
     return armarAnalisisCombustible({
       puntos: [],
       capacidadDeclaradaL: 560,
-      fuenteCombustibleCan: '83',
+      fuenteCombustibleCan,
+      deteccion: deteccionDesdeCenso(
+        {
+          points: 0,
+          counterPoints: 0,
+          counterLastMs: null,
+          counterAdvanceL: null,
+          levelPoints: 0,
+          levelLastMs: null,
+          levelDistinct: 0,
+        },
+        new Date(hastaIso),
+      ),
       cargas: [],
       desde: new Date(desdeIso),
       hasta: new Date(hastaIso),
@@ -245,6 +259,60 @@ describe('integration: análisis de combustible (0094)', () => {
     });
   });
 
+  describe('leerCensoFuente', () => {
+    test('cuenta el 83 y el 89 de la ventana, con el avance del contador en litros', async () => {
+      const { vehiculo } = await crearFlota();
+      const imei = vehiculo.imei ?? '';
+      const punto = (ms: number, ioData: Record<string, number | string>) => ({
+        vehicleId: vehiculo.id,
+        imei,
+        timestampDevice: new Date(T0 + ms),
+        priority: 0,
+        ioData,
+      });
+      await handle.db
+        .insert(schema.telemetryPoints)
+        .values([
+          punto(0, { '83': 144000, '89': 55 }),
+          punto(60_000, { '83': 144100, '89': 54 }),
+          punto(120_000, { '89': 54, '85': 700 }),
+          punto(180_000, { '83': 'basura', '89': 53 }),
+          punto(240_000, { '85': 700 }),
+          punto(3_600_000, { '83': 999999, '89': 10 }),
+        ]);
+      const censo = await leerCensoFuente(
+        handle.db,
+        vehiculo.id,
+        new Date(T0),
+        new Date(T0 + 10 * 60_000),
+      );
+      expect(censo).toEqual({
+        points: 5,
+        counterPoints: 2,
+        counterLastMs: T0 + 60_000,
+        counterAdvanceL: 10,
+        levelPoints: 4,
+        levelLastMs: T0 + 180_000,
+        levelDistinct: 3,
+      });
+    });
+
+    test('un camión sin puntos en la ventana da un censo vacío', async () => {
+      const { vehiculo } = await crearFlota();
+      expect(
+        await leerCensoFuente(handle.db, vehiculo.id, new Date(T0), new Date(T0 + 60_000)),
+      ).toEqual({
+        points: 0,
+        counterPoints: 0,
+        counterLastMs: null,
+        counterAdvanceL: null,
+        levelPoints: 0,
+        levelLastMs: null,
+        levelDistinct: 0,
+      });
+    });
+  });
+
   describe('análisis guardado', () => {
     test('guardar reemplaza el análisis del camión y se lee por empresa', async () => {
       const { empresa, vehiculo } = await crearFlota();
@@ -265,6 +333,24 @@ describe('integration: análisis de combustible (0094)', () => {
       expect(filas).toHaveLength(1);
       const porVehiculo = await leerAnalisisDeEmpresa(handle.db, empresa.id);
       expect(porVehiculo.get(vehiculo.id)?.hasta).toBe('2026-11-21T12:00:00.000Z');
+    });
+
+    test('Booster Fleet no ve el análisis de un camión en sin_sensor (entrega 1)', async () => {
+      const { empresa, vehiculo } = await crearFlota();
+      await guardarAnalisisCombustible(handle.db, {
+        vehiculoId: vehiculo.id,
+        empresaId: empresa.id,
+        analisis: analisisVacio(
+          '2026-10-21T12:00:00.000Z',
+          '2026-11-20T12:00:00.000Z',
+          'sin_sensor',
+        ),
+      });
+      expect((await leerAnalisisDeEmpresa(handle.db, empresa.id)).has(vehiculo.id)).toBe(false);
+      const panel = await listarAnalisisPlataforma(handle.db);
+      expect(
+        panel.find((f) => f.vehiculoId === vehiculo.id)?.analisis?.fuente_detectada.fuente,
+      ).toBe('ninguna');
     });
 
     test('un resultado de otra versión del método se trata como ausente', async () => {

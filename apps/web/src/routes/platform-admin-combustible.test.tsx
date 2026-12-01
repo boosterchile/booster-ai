@@ -36,6 +36,22 @@ function analisis(extra: Partial<AnalisisCombustible> = {}): AnalisisCombustible
     hasta: '2026-11-29T17:19:17.000Z',
     puntos: 127958,
     fuente_combustible_can: '83',
+    fuente_detectada: {
+      fuente: 'contador_y_nivel',
+      puntos: 127958,
+      contador: {
+        detectado: true,
+        porcentaje_puntos: 100,
+        ultima_lectura_en: '2026-11-29T17:18:00.000Z',
+        avance_l: 4559,
+      },
+      nivel: {
+        detectado: true,
+        porcentaje_puntos: 99.7,
+        ultima_lectura_en: '2026-11-29T17:18:00.000Z',
+        valores_distintos: 99,
+      },
+    },
     calibracion: {
       litros_por_punto: 5.28,
       origen: 'camion',
@@ -124,7 +140,8 @@ describe('PlatformAdminCombustibleRoute', () => {
     const filaDom = within(await screen.findByTestId('combustible-KFKW23'));
     expect(get).toHaveBeenCalledWith('/admin/plataforma/combustible');
     expect(filaDom.getByText('Transportes Uno')).toBeInTheDocument();
-    expect(filaDom.getByText('IO 83')).toBeInTheDocument();
+    expect(filaDom.getByText('Configurado: IO 83')).toBeInTheDocument();
+    expect(filaDom.getByTestId('detectada-KFKW23')).toHaveTextContent('Envía contador y nivel');
     expect(filaDom.getByText('5,28 L por punto')).toBeInTheDocument();
     expect(filaDom.getByText('medido en 13 ciclos')).toBeInTheDocument();
     expect(filaDom.getByText('0 confirmadas · 1 sin confirmar · 1 descartada')).toBeInTheDocument();
@@ -146,6 +163,62 @@ describe('PlatformAdminCombustibleRoute', () => {
     expect(detalle.getByText('Sin confirmar: hay una carga cerca')).toBeInTheDocument();
     expect(detalle.getByText(/158 detenciones/)).toBeInTheDocument();
     expect(detalle.getByText(/139,9 L/)).toBeInTheDocument();
+  });
+
+  it('el detalle dice lo que envía el equipo y por qué', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({ vehiculos: [fila()] });
+    const user = userEvent.setup();
+    wrap(<PlatformAdminCombustibleRoute />);
+    await user.click(await screen.findByRole('button', { name: 'Ver el detalle de KFKW23' }));
+    const envia = within(screen.getByTestId('lo-que-envia'));
+    expect(
+      envia.getByText('Lo que envía el equipo en 30 días (127.958 puntos)'),
+    ).toBeInTheDocument();
+    expect(envia.getByText('Contador del motor (IO 83): sí')).toBeInTheDocument();
+    expect(envia.getByText('Nivel en porcentaje (IO 89): sí')).toBeInTheDocument();
+    expect(screen.getByTestId('lo-que-envia')).toHaveTextContent('avanzó 4.559 L');
+    expect(screen.getByTestId('lo-que-envia')).toHaveTextContent(
+      '99,7 % de los puntos · 99 valores distintos',
+    );
+  });
+
+  it('un camión en sin sensor que no envía combustible lo muestra así', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      vehiculos: [
+        fila({
+          patente: 'FHJS10',
+          fuente_combustible_can: 'sin_sensor',
+          analisis: analisis({
+            fuente_combustible_can: 'sin_sensor',
+            fuente_detectada: {
+              fuente: 'ninguna',
+              puntos: 523,
+              contador: {
+                detectado: false,
+                porcentaje_puntos: 0,
+                ultima_lectura_en: null,
+                avance_l: null,
+              },
+              nivel: {
+                detectado: false,
+                porcentaje_puntos: 0,
+                ultima_lectura_en: null,
+                valores_distintos: 0,
+              },
+            },
+          }),
+        }),
+      ],
+    });
+    const user = userEvent.setup();
+    wrap(<PlatformAdminCombustibleRoute />);
+    const filaDom = within(await screen.findByTestId('combustible-FHJS10'));
+    expect(filaDom.getByText('Configurado: Sin sensor')).toBeInTheDocument();
+    expect(filaDom.getByTestId('detectada-FHJS10')).toHaveTextContent('No envía combustible');
+    await user.click(screen.getByRole('button', { name: 'Ver el detalle de FHJS10' }));
+    expect(screen.getByTestId('lo-que-envia')).toHaveTextContent(
+      'Contador del motor (IO 83): no · 0 % de los puntos · sin lecturas',
+    );
   });
 
   it('dice de dónde salió la calibración cuando viene de las cargas registradas', async () => {
@@ -303,7 +376,7 @@ describe('PlatformAdminCombustibleRoute', () => {
     vi.spyOn(api, 'get').mockResolvedValue({ vehiculos: [] });
     wrap(<PlatformAdminCombustibleRoute />);
     expect(
-      await screen.findByText('Ningún camión tiene la fuente de combustible configurada.'),
+      await screen.findByText('Ningún camión con equipo tiene un análisis de combustible todavía.'),
     ).toBeInTheDocument();
   });
 
