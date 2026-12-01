@@ -204,16 +204,17 @@ describe('buildInicioVista', () => {
     expect(vista.saludo).not.toContain('Transportes');
     expect(vista.accesos.map((acceso) => acceso.label).join(' ')).not.toMatch(/por cobrar/i);
     expect(vista.accesos.some((acceso) => acceso.label === 'Cobra hoy')).toBe(false);
-    expect(vista.accesos.some((acceso) => acceso.id === 'dispositivos')).toBe(false);
     expect(vista.enRuta).toEqual({ estado: 'listo', enRuta: 0, porRetirar: 0 });
   });
 
-  it('dueño ve trayectos y dispositivos', () => {
+  // `.specs/frente7-flota-diaria` §5: el equipo Teltonika va en la ficha del camión.
+  it('dueño ve trayectos; Dispositivos ya no es un acceso del Inicio', () => {
     const vista = buildInicioVista(datosVacios(), { ...ctx, esAdmin: true, veFinanzas: true });
     expect(vista.accesos.some((acceso) => acceso.label === 'Cobra hoy')).toBe(true);
-    expect(vista.accesos.map((acceso) => acceso.to)).toEqual(
-      expect.arrayContaining(['/app/trayectos', '/app/admin/dispositivos']),
-    );
+    const destinos = vista.accesos.map((acceso) => String(acceso.to));
+    expect(destinos).toContain('/app/trayectos');
+    expect(destinos).not.toContain('/app/admin/dispositivos');
+    expect(vista.accesos.some((acceso) => acceso.label === 'Dispositivos')).toBe(false);
   });
 
   it('empresa sin ofertas de carga: sin accesos a Ofertas, Cobra hoy ni Liquidaciones', () => {

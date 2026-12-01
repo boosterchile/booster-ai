@@ -718,7 +718,7 @@ function DispositivoSection({
     <div className="mb-6 rounded-lg border border-neutral-200 bg-white p-6 shadow-sm">
       <div className="flex items-center justify-between gap-4">
         <div>
-          <h2 className="font-semibold text-neutral-900 text-xl">Dispositivo</h2>
+          <h2 className="font-semibold text-neutral-900 text-xl">Equipo Teltonika</h2>
           <p className="mt-1 text-neutral-600 text-sm">
             Booster instala el equipo en el vehículo. Si ya cargaste los datos, escribe aquí su
             IMEI. Si el vehículo todavía no está en la flota, dalo de alta primero. Booster también
