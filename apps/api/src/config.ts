@@ -9,6 +9,7 @@ import {
 import { z } from 'zod';
 import { checkCertificateBackendInvariants } from './certificate-backend-invariants.js';
 import { checkGcpConfigInvariants } from './gcp-config-invariants.js';
+import { checkDocumentosFlotaBucketInvariants } from './services/almacen-documentos-flota.js';
 import { checkEvidenciaBucketInvariants } from './services/almacen-evidencia-entrega.js';
 
 // `booleanFlag` (anti-footgun de z.coerce.boolean) se importa de
@@ -183,6 +184,14 @@ export const apiEnvSchema = commonEnvSchema
      * la entrega se confirma igual.
      */
     DELIVERY_EVIDENCE_BUCKET: z.string().min(1).optional(),
+
+    /**
+     * Archivos de los documentos de la flota (`.specs/archivo-documentos-flota`).
+     * Bucket GCS privado; el api guarda bajo `documentos-flota/<empresa>/…` y
+     * entrega cada archivo como adjunto. En pruebas acepta `file:<dir>`,
+     * vetado en producción. Optional: sin él, subir responde 503.
+     */
+    FLEET_DOCUMENTS_BUCKET: z.string().min(1).optional(),
 
     /**
      * Instrucciones de retiro (spec instrucciones-retiro).
@@ -974,6 +983,10 @@ export const apiEnvSchema = commonEnvSchema
       ...checkEvidenciaBucketInvariants({
         nodeEnv: env.NODE_ENV,
         bucket: env.DELIVERY_EVIDENCE_BUCKET,
+      }),
+      ...checkDocumentosFlotaBucketInvariants({
+        nodeEnv: env.NODE_ENV,
+        bucket: env.FLEET_DOCUMENTS_BUCKET,
       }),
     ];
     for (const message of errors) {

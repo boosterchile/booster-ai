@@ -96,6 +96,10 @@ import { createTripRequestsRoutes } from './routes/trip-requests.js';
 import { createVehiculosRoutes } from './routes/vehiculos.js';
 import { createViajesPropiosRoutes } from './routes/viajes-propios.js';
 import { createMePushSubscriptionRoutes, createWebpushPublicRoutes } from './routes/webpush.js';
+import {
+  MAX_ARCHIVO_DOCUMENTO_BYTES,
+  bucketDocumentosFlotaEfectivo,
+} from './services/almacen-documentos-flota.js';
 import { bucketEvidenciaEfectivo } from './services/almacen-evidencia-entrega.js';
 import {
   cargarCandidatosBackfill,
@@ -243,6 +247,11 @@ export function createServer(opts: CreateServerOptions): Hono {
           method: 'PUT',
           path: /^\/viajes\/[^/]+\/instrucciones-retiro$/,
           maxBytes: MAX_DOCUMENT_BYTES + MULTIPART_ENVELOPE_BYTES,
+        },
+        {
+          method: 'POST',
+          path: /^\/documentos\/(vehiculo|conductor)-doc\/[^/]+\/archivo$/,
+          maxBytes: MAX_ARCHIVO_DOCUMENTO_BYTES + MULTIPART_ENVELOPE_BYTES,
         },
         {
           method: 'POST',
@@ -1438,7 +1447,17 @@ export function createServer(opts: CreateServerOptions): Hono {
     // D6 — Compliance: documentos de vehículo + conductor + dashboard.
     app.use('/documentos/*', firebaseAuthMiddleware);
     app.use('/documentos/*', userContextMiddleware, impersonationWriteGuardMiddleware);
-    app.route('/documentos', createDocumentosRoutes({ db: opts.db, logger }));
+    app.route(
+      '/documentos',
+      createDocumentosRoutes({
+        db: opts.db,
+        logger,
+        documentosBucket: bucketDocumentosFlotaEfectivo(
+          config.NODE_ENV,
+          config.FLEET_DOCUMENTS_BUCKET,
+        ),
+      }),
+    );
     app.use('/cumplimiento', firebaseAuthMiddleware);
     app.use('/cumplimiento', userContextMiddleware, impersonationWriteGuardMiddleware);
     app.use('/cumplimiento/*', firebaseAuthMiddleware);

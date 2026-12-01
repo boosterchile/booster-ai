@@ -5,6 +5,10 @@ import { ArrowLeft } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { Layout } from '../components/Layout.js';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
+import {
+  SelectorArchivo,
+  subirArchivoDeDocumentoNuevo,
+} from '../components/documentos/SelectorArchivo.js';
 import type { MeResponse } from '../hooks/use-me.js';
 import { api } from '../lib/api-client.js';
 import { flagsDe } from '../lib/capacidades.js';
@@ -14,6 +18,7 @@ import {
   type CumplimientoResponse,
   type DuenoDocumento,
   TEXTO_ESTADO_PENDIENTE,
+  mensajeSubidaArchivo,
   tiposDe,
 } from '../lib/subir-documento.js';
 
@@ -86,7 +91,7 @@ function Formulario({
   const tipos = tiposDe(de);
   const [tipo, setTipo] = useState<string>(tipoPedido ?? tipos[0]?.value ?? 'otro');
   const [vence, setVence] = useState('');
-  const [enlace, setEnlace] = useState('');
+  const [archivo, setArchivo] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // La misma entrada de caché que la vista Documentos de Flota.
@@ -110,11 +115,21 @@ function Formulario({
 
   const guardar = useMutation({
     mutationFn: async () => {
-      const cuerpo: Record<string, unknown> = { tipo, fecha_vencimiento: vence };
-      if (enlace.trim()) {
-        cuerpo.archivo_url = enlace.trim();
+      const creado = await api.post<{ documento: { id: string } }>(
+        `/documentos/${de}/${id}`,
+        { tipo, fecha_vencimiento: vence },
+        scope.init,
+      );
+      if (archivo) {
+        await subirArchivoDeDocumentoNuevo({
+          de,
+          documentoId: creado.documento.id,
+          archivo,
+          subir: (ruta, form) => api.postForm(ruta, form, scope.init),
+          borrar: (ruta) => api.delete(ruta, scope.init),
+          mensaje: mensajeSubidaArchivo,
+        });
       }
-      return await api.post(`/documentos/${de}/${id}`, cuerpo, scope.init);
     },
     onSuccess: async () => {
       // La cifra de pendientes sale en Flota, los Inicios, Conductores y la
@@ -198,24 +213,12 @@ function Formulario({
               </select>
             </label>
             <div className="sm:col-span-2">
-              <label
-                htmlFor="documento-enlace"
-                className="block font-medium text-neutral-700 text-sm"
-              >
-                Enlace al archivo (opcional)
-              </label>
-              <input
-                id="documento-enlace"
-                type="url"
-                value={enlace}
-                onChange={(e) => setEnlace(e.target.value)}
-                placeholder="https://…"
-                aria-describedby="documento-enlace-nota"
-                className={CAMPO}
+              <SelectorArchivo
+                archivo={archivo}
+                onCambio={setArchivo}
+                onError={setError}
+                disabled={guardar.isPending}
               />
-              <p id="documento-enlace-nota" className="mt-1 text-neutral-500 text-xs">
-                Si guardas el PDF o la foto en otro servicio, pega aquí su dirección.
-              </p>
             </div>
           </div>
 
