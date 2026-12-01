@@ -296,7 +296,7 @@ describe('caché del inicio compatible con las pantallas dueñas', () => {
     expect(screen.getByText('Sin conductor asignado')).toBeInTheDocument();
     serviciosPagina.unmount();
 
-    const cumplimientoPagina = renderEn(client, <PanelCumplimiento />);
+    const cumplimientoPagina = renderEn(client, <PanelCumplimiento puedeSubir />);
     expect(await screen.findByText('Vencidos')).toBeInTheDocument();
     expect(screen.getByText('Documentos de la flota')).toBeInTheDocument();
     cumplimientoPagina.unmount();

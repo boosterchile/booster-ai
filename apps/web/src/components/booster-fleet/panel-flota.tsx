@@ -134,7 +134,8 @@ function Controles({
             solicitudesAbiertas={panel.solicitudes_booster_abiertas}
           />
           <div className="space-y-6">
-            <DocumentosFlota documental={panel.documental} hallazgos={hallazgos} />
+            {/* El panel es de dueño y administrador: los dos pueden subir documentos. */}
+            <DocumentosFlota documental={panel.documental} hallazgos={hallazgos} puedeSubir />
             <MantencionesFlota
               mantenciones={panel.mantenciones}
               vehiculos={vehiculos}
