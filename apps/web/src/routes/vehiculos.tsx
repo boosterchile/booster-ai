@@ -17,6 +17,7 @@ import { DocumentosSection } from '../components/DocumentosSection.js';
 import { FormField, inputClass as fieldInputClass } from '../components/FormField.js';
 import { Layout } from '../components/Layout.js';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
+import { puedeVerBoosterFleet } from '../components/booster-fleet/use-panel.js';
 import { CargasCombustibleSeccion } from '../components/cargas-combustible-seccion.js';
 import { PedirABooster } from '../components/pedir-a-booster.js';
 import { VehiculoHub } from '../components/vehiculo-hub.js';
@@ -32,6 +33,7 @@ import {
   numericFieldError,
   serverValidationFieldsMessage,
 } from '../lib/form-validation.js';
+import { DetalleFlotaVehiculo } from './booster-fleet-vehiculo.js';
 
 type MeOnboarded = Extract<MeResponse, { needs_onboarding: false }>;
 
@@ -468,6 +470,13 @@ function VehiculoDetallePage({ me }: { me: MeOnboarded }) {
             puedeConfigurar={canManageDispositivo}
             onAbrirConfig={abrirConfig}
           />
+
+          {/* frente5-fusion-pantallas §2: una sola ficha. La parte de Booster
+              Fleet (semana, trayectos, documentos, mantención) va aquí para
+              quien ve el panel de flota. */}
+          {puedeVerBoosterFleet(me) ? (
+            <DetalleFlotaVehiculo vehiculoId={vehicleQ.data.id} onAbrirConfig={abrirConfig} />
+          ) : null}
 
           {canWrite ? <CargasCombustibleSeccion vehiculoId={vehicleQ.data.id} /> : null}
 

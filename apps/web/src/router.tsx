@@ -220,6 +220,17 @@ const trayectosTeltonikaRoute = createRoute({
   ),
 });
 
+// Trayectos de un camión: subpágina de su ficha (frente5-fusion-pantallas §2).
+const vehiculoTrayectosRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/app/vehiculos/$id/trayectos',
+  validateSearch: searchTrayectos,
+  component: lazyRouteComponent(
+    () => import('./routes/trayectos-teltonika.js'),
+    'VehiculoTrayectosRoute',
+  ),
+});
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function searchTrayectos(search: Record<string, unknown>): {
@@ -769,6 +780,7 @@ const routeTree = rootRoute.addChildren([
   boosterFleetRoute,
   boosterFleetVehiculoRoute,
   trayectosTeltonikaRoute,
+  vehiculoTrayectosRoute,
   equipoRoute,
   zonasMatchingRoute,
   activarRoute,

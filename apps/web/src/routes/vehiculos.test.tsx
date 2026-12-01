@@ -45,6 +45,14 @@ vi.mock('../hooks/use-impersonation.js', () => ({
   }),
 }));
 
+// La parte de Booster Fleet de la ficha tiene sus propias pruebas
+// (`booster-fleet-vehiculo.test`); aquí solo importa si se monta.
+vi.mock('./booster-fleet-vehiculo.js', () => ({
+  DetalleFlotaVehiculo: ({ vehiculoId }: { vehiculoId: string }) => (
+    <section data-testid="ficha-flota" data-vehiculo={vehiculoId} />
+  ),
+}));
+
 vi.mock('../components/Layout.js', () => ({
   Layout: ({ children, title }: { children: ReactNode; title: string }) => (
     <div data-testid="layout" data-title={title}>
@@ -979,6 +987,32 @@ describe('VehiculoDetallePage — Dispositivo Teltonika (W2b)', () => {
 });
 
 describe('VehiculoDetallePage — hub', () => {
+  // frente5-fusion-pantallas §2: el camión tiene una sola ficha.
+  it('la ficha incluye la parte de Booster Fleet, entre el resumen y la configuración', async () => {
+    mockDetalleGet(null);
+    providedContext = { kind: 'onboarded', me: makeMe() };
+    wrap(<VehiculosDetalleRoute />);
+    const resumen = await screen.findByTestId('hub-resumen');
+    const flota = screen.getByTestId('ficha-flota');
+    const config = screen.getByTestId('configuracion-vehiculo');
+    expect(flota).toHaveAttribute('data-vehiculo', 'veh-1');
+    expect(resumen.compareDocumentPosition(flota) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(flota.compareDocumentPosition(config) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('quien no ve el panel de flota tiene la misma ficha, sin la parte de Booster Fleet', async () => {
+    mockDetalleGet(null);
+    const me = makeMe();
+    if (me.active_membership) {
+      me.active_membership.role = 'despachador';
+    }
+    providedContext = { kind: 'onboarded', me };
+    wrap(<VehiculosDetalleRoute />);
+    expect(await screen.findByTestId('configuracion-vehiculo')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('AB·CD·12');
+    expect(screen.queryByTestId('ficha-flota')).toBeNull();
+  });
+
   it('dueño ve el hub antes del formulario de IMEI y sin placa decorativa', async () => {
     mockDetalleGet(null);
     providedContext = { kind: 'onboarded', me: makeMe() };
@@ -1121,11 +1155,10 @@ describe('VehiculoDetallePage — hub', () => {
       '/app/vehiculos/$id/live',
     );
     const trayectos = screen.getByRole('link', { name: /ver trayectos/i });
-    expect(trayectos).toHaveAttribute('to', '/app/trayectos');
-    expect(trayectos.getAttribute('data-search')).toContain('"vehiculo":"veh-1"');
+    expect(trayectos).toHaveAttribute('to', '/app/vehiculos/$id/trayectos');
     const detalle = screen.getAllByRole('link', { name: 'Ver detalle' })[0];
+    expect(detalle).toHaveAttribute('to', '/app/vehiculos/$id/trayectos');
     expect(detalle?.getAttribute('data-search')).toContain('"detalle":"t-1"');
-    expect(detalle?.getAttribute('data-search')).toContain('"vehiculo":"veh-1"');
     expect(screen.getByRole('link', { name: /^recorrido$/i })).toHaveAttribute(
       'to',
       '/app/vehiculos/$id/historial',

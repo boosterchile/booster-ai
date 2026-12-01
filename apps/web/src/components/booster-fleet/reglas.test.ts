@@ -152,10 +152,10 @@ describe('medianaLectura', () => {
 });
 
 describe('accionDe', () => {
-  it('la desviación confirmada lleva a la ficha del camión en Booster Fleet', () => {
+  it('la desviación confirmada lleva a la ficha del camión, que es una sola', () => {
     const ficha = {
       etiqueta: 'Ver la desviación',
-      destino: { to: '/app/booster-fleet/vehiculos/$id', params: { id: A } },
+      destino: { to: '/app/vehiculos/$id', params: { id: A } },
     };
     expect(accionDe(vehiculo('AAAA11', { senal: 'posible_robo', desviacion: DESVIACION }))).toEqual(
       ficha,
@@ -165,7 +165,7 @@ describe('accionDe', () => {
 
   it('cada señal tiene su acción y su destino', () => {
     const ficha = { to: '/app/vehiculos/$id', params: { id: A } };
-    const trayectos = { to: '/app/trayectos', search: { vehiculo: A } };
+    const trayectos = { to: '/app/vehiculos/$id/trayectos', params: { id: A } };
     expect(accionDe(vehiculo('A', { senal: 'sin_telemetria' }))).toEqual({
       etiqueta: 'Ir al vehículo',
       destino: ficha,

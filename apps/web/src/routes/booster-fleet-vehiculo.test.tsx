@@ -59,7 +59,20 @@ vi.mock('../components/map/EventoCombustibleMap.js', () => ({
   ),
 }));
 
-const { BoosterFleetVehiculoRoute } = await import('./booster-fleet-vehiculo.js');
+const { DetalleFlotaVehiculo } = await import('./booster-fleet-vehiculo.js');
+const { puedeVerBoosterFleet } = await import('../components/booster-fleet/use-panel.js');
+
+const abrirConfig = vi.fn();
+
+/**
+ * La sección de Booster Fleet de la ficha del camión. La ficha la monta solo
+ * para quien ve el panel de flota; aquí se repite esa condición.
+ */
+function BoosterFleetVehiculoRoute() {
+  return providedContext.kind === 'onboarded' && puedeVerBoosterFleet(providedContext.me) ? (
+    <DetalleFlotaVehiculo vehiculoId={idDeRuta} onAbrirConfig={abrirConfig} />
+  ) : null;
+}
 
 const VEHICULO = '11111111-1111-4111-8111-111111111111';
 const OTRO = '22222222-2222-4222-8222-222222222222';
@@ -242,7 +255,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('BoosterFleetVehiculoRoute', () => {
+describe('sección de Booster Fleet en la ficha del camión', () => {
   it('sin sesión no muestra nada y un despachador no ve el detalle', () => {
     const client = new QueryClient();
     const { rerender } = render(
@@ -258,7 +271,8 @@ describe('BoosterFleetVehiculoRoute', () => {
         <BoosterFleetVehiculoRoute />
       </QueryClientProvider>,
     );
-    expect(screen.getByText(/control de flota del dueño/)).toBeInTheDocument();
+    // La ficha no monta esta sección para quien no ve el panel de flota.
+    expect(screen.queryByTestId('ficha-flota')).not.toBeInTheDocument();
     expect(get).not.toHaveBeenCalled();
   });
 
@@ -267,7 +281,11 @@ describe('BoosterFleetVehiculoRoute', () => {
     expect(
       await screen.findByRole('heading', { name: 'Desviación de combustible por analizar' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('AAAA11');
+    // Es una sección de la ficha: la patente y el título de página los pone la ficha.
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('region', { name: 'Combustible, documentos y mantención' }),
+    ).toBeInTheDocument();
     const bloque = within(
       screen.getByRole('region', { name: 'Desviación de combustible por analizar' }),
     );
@@ -278,7 +296,7 @@ describe('BoosterFleetVehiculoRoute', () => {
     expect(screen.getByTestId('mapa-evento')).toHaveTextContent('-34.98,-71.23');
     expect(screen.getByRole('link', { name: 'Ver trayectos' })).toHaveAttribute(
       'href',
-      `/app/trayectos?vehiculo=${VEHICULO}`,
+      `/app/vehiculos/${VEHICULO}/trayectos`,
     );
     expect(screen.getByText(/bajó más de lo que quemó el motor/)).toBeInTheDocument();
     expect(screen.getByText(/puede venir de la vía/)).toBeInTheDocument();
@@ -445,7 +463,9 @@ describe('BoosterFleetVehiculoRoute', () => {
   it('un camión sin desviación ni trayectos lo dice y no dibuja nivel', async () => {
     idDeRuta = OTRO;
     entrar(panel(), { trayectos: [] });
-    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('BBBB22');
+    expect(
+      await screen.findByRole('heading', { name: 'Combustible, documentos y mantención' }),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/por analizar/)).not.toBeInTheDocument();
     expect(await screen.findByText('Sin trayectos en la semana.')).toBeInTheDocument();
     expect(screen.getByText('Sin lectura de nivel en la semana.')).toBeInTheDocument();
@@ -490,6 +510,10 @@ describe('BoosterFleetVehiculoRoute', () => {
     expect(await screen.findByText('Revisión técnica')).toBeInTheDocument();
     expect(screen.getByText(/Vencido · 2 nov/)).toBeInTheDocument();
     expect(screen.queryByText('SOAP')).not.toBeInTheDocument();
+    // Los documentos se suben en la configuración de la misma ficha.
+    abrirConfig.mockClear();
+    await user.click(screen.getByTestId('ficha-subir-documentos'));
+    expect(abrirConfig).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole('button', { name: 'Programar inspección' }));
     const dialogo = await screen.findByRole('dialog', { name: 'Programar inspección' });
     const campo = dialogo.querySelector('input[name="titulo"]');
