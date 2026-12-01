@@ -94,6 +94,30 @@ export function plazoEleccion(input: MomentosDeCarga & { minutos?: number }): Pl
   return { ok: true, hasta: new Date(hasta) };
 }
 
+/**
+ * Cuánto dura la invitación de la forma «Directa» (decisión 6 de la spec): lo
+ * mismo que el plazo para elegir. «Directa» se ofrece también con el retiro a
+ * menos de 2 h 30 (decisión 3), donde ese plazo no existe: ahí la invitación
+ * dura la mitad del tiempo que queda hasta el retiro, y la otra mitad queda
+ * para la forma a la que pasa la carga si el invitado no acepta.
+ */
+export function plazoInvitacionDirecta(
+  input: MomentosDeCarga & { minutos?: number },
+): PlazoEleccion {
+  const { publicadaEn, inicioVentana, minutos } = input;
+  if (minutos !== undefined && (!Number.isInteger(minutos) || minutos <= 0)) {
+    return { ok: false, motivo: 'plazo_invalido' };
+  }
+  const queda = inicioVentana.getTime() - publicadaEn.getTime();
+  if (queda <= 0) {
+    return { ok: false, motivo: 'sin_tiempo_para_elegir' };
+  }
+  if (hayTiempoParaElegir(input)) {
+    return plazoEleccion(input);
+  }
+  return { ok: true, hasta: new Date(publicadaEn.getTime() + Math.floor(queda / 2)) };
+}
+
 // ---------------------------------------------------------------------------
 // Desistimiento del transportista (ADR-095 §4)
 // ---------------------------------------------------------------------------

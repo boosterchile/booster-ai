@@ -9,6 +9,8 @@ import type { Db } from '../db/client.js';
 import { offers, trips, vehicles } from '../db/schema.js';
 import { zValidator } from '../lib/validation.js';
 import { getBusinessCounter } from '../observability/business-metrics.js';
+import { alRechazarInvitacion } from '../services/asignacion-directa.js';
+import { buscarReemplazo } from '../services/buscar-reemplazo.js';
 import {
   OfferForbiddenForPreviewError,
   OfferNotFoundForPreviewError,
@@ -53,6 +55,8 @@ export function createOfferRoutes(opts: {
   notifyTrackingLink?: import('../services/notify-tracking-link.js').NotifyTrackingLinkDeps;
   /** seguimiento-por-correo — el mismo link por correo (canal independiente). */
   notifyTrackingLinkEmail?: NotifyTrackingLinkEmailDeps;
+  /** Aviso de oferta: lo usa el matching cuando una carga «Directa» pasa a otra forma. */
+  notify?: import('../services/notify-offer.js').NotifyOfferDeps | undefined;
 }) {
   const app = new Hono();
 
@@ -383,6 +387,21 @@ export function createOfferRoutes(opts: {
         userId: userContext.user.id,
         reason: body.reason,
       });
+      // ADR-095 §1: si era la invitación de una carga «Directa», la carga
+      // pasa de inmediato a la forma siguiente y sale a buscar transportista.
+      if (
+        await alRechazarInvitacion(
+          { db: opts.db, logger: opts.logger },
+          { tripId: offer.tripId, empresaId: active.empresa.id },
+        )
+      ) {
+        await buscarReemplazo({
+          db: opts.db,
+          logger: opts.logger,
+          tripId: offer.tripId,
+          notify: opts.notify,
+        });
+      }
       return c.json({
         offer: {
           id: offer.id,

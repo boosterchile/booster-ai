@@ -8,6 +8,7 @@ import {
   formasDisponibles,
   modalidadPorPlazo,
   plazoEleccion,
+  plazoInvitacionDirecta,
   puntajeConDesistimientos,
   suspensionPorHistorial,
 } from './asignacion.js';
@@ -235,5 +236,38 @@ describe('puntaje con desistimientos (ADR-095 §4: cada uno baja la posición)',
     expect(puntajeConDesistimientos(850, 0)).toBe(850);
     expect(puntajeConDesistimientos(850, 2)).toBe(650);
     expect(puntajeConDesistimientos(150, 3)).toBe(0);
+  });
+});
+
+describe('plazo de la invitación directa (ADR-095 §1; decisión 6 de la spec)', () => {
+  const MIN = 60_000;
+  const en = (ms: number) => new Date(AHORA.getTime() + ms);
+  const plazo = (retiroEnMin: number, minutos?: number) =>
+    plazoInvitacionDirecta({
+      publicadaEn: AHORA,
+      inicioVentana: en(retiroEnMin * MIN),
+      ...(minutos === undefined ? {} : { minutos }),
+    });
+
+  it('dura lo mismo que el plazo para elegir: 24 horas la programada y 30 minutos la inmediata', () => {
+    expect(plazo(72 * 60)).toEqual({ ok: true, hasta: en(24 * 60 * MIN) });
+    expect(plazo(10 * 60)).toEqual({ ok: true, hasta: en(30 * MIN) });
+  });
+
+  it('respeta lo pedido, sin pasar de 2 horas antes del retiro', () => {
+    expect(plazo(72 * 60, 90)).toEqual({ ok: true, hasta: en(90 * MIN) });
+    expect(plazo(5 * 60, 600)).toEqual({ ok: true, hasta: en(3 * 60 * MIN) });
+  });
+
+  it('con el retiro a menos de 2 h 30 la invitación igual existe: dura hasta la mitad del tiempo que queda', () => {
+    // «Directa» se ofrece también ahí (decisión 3): queda la otra mitad para la forma siguiente.
+    expect(plazo(120)).toEqual({ ok: true, hasta: en(60 * MIN) });
+    expect(plazo(40, 600)).toEqual({ ok: true, hasta: en(20 * MIN) });
+  });
+
+  it('con el retiro ya empezado no hay invitación, y un plazo inválido se rechaza', () => {
+    expect(plazo(0)).toEqual({ ok: false, motivo: 'sin_tiempo_para_elegir' });
+    expect(plazo(-30)).toEqual({ ok: false, motivo: 'sin_tiempo_para_elegir' });
+    expect(plazo(72 * 60, 0)).toEqual({ ok: false, motivo: 'plazo_invalido' });
   });
 });

@@ -53,6 +53,9 @@ vi.mock('../../src/services/eleccion-transportista.js', () => ({
   cerrarPlazosDeEleccion: vi.fn(),
 }));
 
+vi.mock('../../src/services/asignacion-directa.js', () => ({
+  cerrarInvitacionesDirectas: vi.fn(async () => ({ reabiertas: [] })),
+}));
 vi.mock('../../src/services/matching.js', () => ({
   runMatching: vi.fn(),
 }));
@@ -293,10 +296,34 @@ describe('POST /admin/jobs/cerrar-plazos-asignacion', () => {
       plazos_asignadas: 1,
       plazos_reabiertas: 2,
       plazos_reofertadas: 1,
+      directas_reabiertas: 0,
       plazos_expiradas: 1,
     });
     expect(cerrarCargasSinTransportista).toHaveBeenCalledOnce();
     expect(runMatching).toHaveBeenCalledTimes(2);
+  });
+
+  it('las invitaciones directas vencidas pasan a otra forma y también se vuelven a ofertar', async () => {
+    const { cerrarPlazosDeEleccion } = await import('../../src/services/eleccion-transportista.js');
+    const { cerrarInvitacionesDirectas } = await import('../../src/services/asignacion-directa.js');
+    const { runMatching } = await import('../../src/services/matching.js');
+    (cerrarCargasSinTransportista as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      expiradas: [],
+      ofertasExpiradas: 0,
+    });
+    vi.mocked(cerrarPlazosDeEleccion).mockResolvedValueOnce({
+      asignadas: [],
+      reabiertas: [],
+      expiradas: [],
+    });
+    vi.mocked(cerrarInvitacionesDirectas).mockResolvedValueOnce({ reabiertas: ['d1', 'd2'] });
+    vi.mocked(runMatching).mockClear();
+    vi.mocked(runMatching).mockResolvedValue({} as never);
+    const app = await buildApp();
+    const res = await app.request('/admin/jobs/cerrar-plazos-asignacion', { method: 'POST' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ directas_reabiertas: 2, plazos_reofertadas: 2 });
+    expect(vi.mocked(runMatching).mock.calls.map(([o]) => o.tripId)).toEqual(['d1', 'd2']);
   });
 });
 

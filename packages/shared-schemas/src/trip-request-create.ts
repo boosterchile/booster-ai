@@ -244,8 +244,21 @@ export const asignacionInputSchema = z
         z.literal('todos'),
       ])
       .optional(),
+    /** Solo en `directa`: la empresa transportista invitada. */
+    transportista_empresa_id: z.string().uuid().optional(),
+    /** Solo en `directa`: a qué forma pasa la carga si el invitado no acepta. */
+    si_no_acepta: z.enum(['automatica', 'elijo_yo']).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((v, ctx) => {
+    if (v.forma !== 'directa' && (v.transportista_empresa_id || v.si_no_acepta)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'El transportista invitado solo va en la forma directa',
+        path: ['forma'],
+      });
+    }
+  });
 export type AsignacionInput = z.infer<typeof asignacionInputSchema>;
 
 export const tripRequestCreateInputSchema = z.object({

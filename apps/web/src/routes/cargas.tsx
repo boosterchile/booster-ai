@@ -40,6 +40,7 @@ import {
   type ModalidadCarga,
   SeccionComercial,
 } from '../components/comercial/SeccionComercial.js';
+import { NoSePresento } from '../components/desistimiento/NoSePresento.js';
 import { CifraHuella } from '../components/huella/CifraHuella.js';
 import { TablaMedicion } from '../components/huella/TablaMedicion.js';
 import { comunaDesdeDireccion } from '../components/inicio-transportista/modelo.js';
@@ -85,6 +86,7 @@ import {
   opcionesDeEntrega,
   opcionesDeRetiro,
 } from '../lib/lugares-guardados.js';
+import { plazoEnPalabras } from '../lib/postulacion.js';
 import type { Medicion, PresentacionHuella } from '../lib/presentacion-huella.js';
 
 type MeOnboarded = Extract<MeResponse, { needs_onboarding: false }>;
@@ -143,6 +145,8 @@ interface TripDetail extends TripSummary {
   modalidad_carga?: string;
   /** ADR-095: forma de asignar y plazo para elegir. Ausentes en un API anterior. */
   forma_asignacion?: string;
+  forma_si_no_acepta?: string | null;
+  transportista_invitado?: { empresa_id: string; nombre: string } | null;
   plazo_eleccion_hasta?: string | null;
   /** Carga anulada antes del match: quién y cuándo (editar-anular-cargas §8.8). */
   anulacion?: { en: string; por_nombre: string | null; razon: string | null } | null;
@@ -787,7 +791,11 @@ interface TripFormValues {
   /** seguimiento-por-correo — el link también le llega por correo. */
   consignee_email: string;
   /** ADR-095 §1 — forma de asignar. `automatica` no manda el bloque. */
-  asignacion_forma: 'automatica' | 'elijo_yo';
+  asignacion_forma: 'automatica' | 'elijo_yo' | 'directa';
+  /** «Directa»: empresa transportista invitada. */
+  asignacion_transportista: string;
+  /** «Directa»: forma a la que pasa si el invitado no acepta. Vacío = la sugerida. */
+  asignacion_si_no_acepta: string;
   /** Minutos para elegir. Vacío = el plazo por defecto. */
   asignacion_plazo_minutos: string;
   /** Cuántos invitar: un número o `todos`. Vacío = por defecto. */
@@ -819,6 +827,8 @@ const EMPTY_FORM: TripFormValues = {
   consignee_phone_e164: '',
   consignee_email: '',
   asignacion_forma: 'automatica',
+  asignacion_transportista: '',
+  asignacion_si_no_acepta: '',
   asignacion_plazo_minutos: '',
   asignacion_invitados: '',
 };
@@ -1030,6 +1040,20 @@ function tripFormToBody(v: TripFormValues): Record<string, unknown> {
                       ? 'todos'
                       : Number.parseInt(v.asignacion_invitados, 10),
                 }
+              : {}),
+          },
+        }
+      : {}),
+    ...(v.asignacion_forma === 'directa'
+      ? {
+          asignacion: {
+            forma: v.asignacion_forma,
+            ...(v.asignacion_transportista
+              ? { transportista_empresa_id: v.asignacion_transportista }
+              : {}),
+            ...(v.asignacion_si_no_acepta ? { si_no_acepta: v.asignacion_si_no_acepta } : {}),
+            ...(v.asignacion_plazo_minutos
+              ? { plazo_minutos: Number.parseInt(v.asignacion_plazo_minutos, 10) }
               : {}),
           },
         }
@@ -1246,7 +1270,21 @@ interface FormasAsignacionDto {
   por_defecto: string;
   plazo_por_defecto_minutos: number | null;
   invitados_por_defecto: number;
+  /** «Directa»: a qué forma puede pasar la carga si el invitado no acepta. */
+  si_no_acepta?: { formas: Array<'automatica' | 'elijo_yo'>; por_defecto: string };
 }
+
+interface TransportistaConocidoDto {
+  empresa_id: string;
+  nombre: string;
+  viajes_entregados: number;
+}
+
+const NOMBRE_FORMA: Record<string, string> = {
+  automatica: 'Automática',
+  elijo_yo: 'Elijo yo',
+  directa: 'Directa',
+};
 
 const PLAZOS_MINUTOS: Array<{ minutos: number; texto: string }> = [
   { minutos: 30, texto: '30 minutos' },
@@ -1273,7 +1311,7 @@ function plazoEnTexto(minutos: number | null): string {
  * «Cómo se asigna» (ADR-095 §1; `.specs/asignacion-el-generador-elige`,
  * frente 3). Solo aparece si el API ofrece más de una forma para esta carga.
  */
-function ComoSeAsigna({
+export function ComoSeAsigna({
   formas,
   forma,
   plazoMinutos,
@@ -1281,6 +1319,12 @@ function ComoSeAsigna({
   onForma,
   onPlazo,
   onInvitados,
+  conocidos,
+  transportista = '',
+  siNoAcepta = '',
+  errorTransportista,
+  onTransportista,
+  onSiNoAcepta,
 }: {
   formas: FormasAsignacionDto | undefined;
   forma: TripFormValues['asignacion_forma'];
@@ -1289,10 +1333,22 @@ function ComoSeAsigna({
   onForma: (f: TripFormValues['asignacion_forma']) => void;
   onPlazo: (minutos: string) => void;
   onInvitados: (n: string) => void;
+  /** «Directa»: transportistas con un viaje entregado para esta empresa. */
+  conocidos?: TransportistaConocidoDto[] | undefined;
+  transportista?: string;
+  siNoAcepta?: string;
+  errorTransportista?: string | undefined;
+  onTransportista?: (empresaId: string) => void;
+  onSiNoAcepta?: (forma: string) => void;
 }) {
   if (!formas) {
     return null;
   }
+  const sinConocidos = Array.isArray(conocidos) && conocidos.length === 0;
+  const siguientes = formas.si_no_acepta ?? {
+    formas: ['automatica' as const],
+    por_defecto: 'automatica',
+  };
   const opciones: Array<{
     valor: TripFormValues['asignacion_forma'];
     titulo: string;
@@ -1307,6 +1363,13 @@ function ComoSeAsigna({
       valor: 'elijo_yo',
       titulo: 'Elijo yo',
       detalle: 'Los transportistas postulan con tu precio y tú eliges a quién se la asignas.',
+    },
+    {
+      valor: 'directa',
+      titulo: 'Directa',
+      detalle: sinConocidos
+        ? 'Todavía no tienes transportistas con viajes entregados para invitar.'
+        : 'Invitas a un transportista con el que ya trabajaste. Si no acepta, la carga pasa a otra forma.',
     },
   ];
   const tope = formas.plazo_por_defecto_minutos;
@@ -1331,6 +1394,7 @@ function ComoSeAsigna({
                   name="asignacion_forma"
                   value={o.valor}
                   checked={forma === o.valor}
+                  disabled={o.valor === 'directa' && sinConocidos}
                   onChange={() => onForma(o.valor)}
                   className="mt-0.5 h-4 w-4 shrink-0 accent-primary-600"
                 />
@@ -1345,6 +1409,84 @@ function ComoSeAsigna({
             ))}
         </div>
       </fieldset>
+      {forma === 'directa' && (
+        <div
+          className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2"
+          data-testid="asignacion-directa"
+        >
+          <FormField
+            label="A quién invitas"
+            required
+            error={errorTransportista}
+            hint="Transportistas que ya entregaron un viaje para tu empresa."
+            render={({ id, describedBy }) => (
+              <select
+                id={id}
+                aria-describedby={describedBy}
+                aria-invalid={errorTransportista ? true : undefined}
+                value={transportista}
+                onChange={(e) => onTransportista?.(e.target.value)}
+                className={fieldInputClass(Boolean(errorTransportista))}
+              >
+                <option value="">Elige un transportista</option>
+                {(conocidos ?? []).map((t) => (
+                  <option key={t.empresa_id} value={t.empresa_id}>
+                    {t.nombre} ·{' '}
+                    {t.viajes_entregados === 1
+                      ? '1 viaje entregado'
+                      : `${t.viajes_entregados} viajes entregados`}
+                  </option>
+                ))}
+              </select>
+            )}
+          />
+          <FormField
+            label="Plazo para responder"
+            hint="Si no acepta a tiempo, o si rechaza, la carga pasa a la forma que elijas al lado."
+            render={({ id, describedBy }) => (
+              <select
+                id={id}
+                aria-describedby={describedBy}
+                value={plazoMinutos}
+                onChange={(e) => onPlazo(e.target.value)}
+                className={fieldInputClass(false)}
+              >
+                <option value="">
+                  {tope === null
+                    ? 'Por defecto: la mitad del tiempo hasta el retiro'
+                    : `Por defecto: ${plazoEnTexto(tope)}`}
+                </option>
+                {PLAZOS_MINUTOS.filter((p) => tope !== null && p.minutos <= tope).map((p) => (
+                  <option key={p.minutos} value={String(p.minutos)}>
+                    {p.texto}
+                  </option>
+                ))}
+              </select>
+            )}
+          />
+          <FormField
+            label="Si no acepta, la carga pasa a"
+            render={({ id, describedBy }) => (
+              <select
+                id={id}
+                aria-describedby={describedBy}
+                value={siNoAcepta}
+                onChange={(e) => onSiNoAcepta?.(e.target.value)}
+                className={fieldInputClass(false)}
+              >
+                <option value="">
+                  Por defecto: {NOMBRE_FORMA[siguientes.por_defecto] ?? siguientes.por_defecto}
+                </option>
+                {siguientes.formas.map((f) => (
+                  <option key={f} value={f}>
+                    {NOMBRE_FORMA[f] ?? f}
+                  </option>
+                ))}
+              </select>
+            )}
+          />
+        </div>
+      )}
       {forma === 'elijo_yo' && (
         <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
           <FormField
@@ -1532,6 +1674,16 @@ function TripForm({
   // Una respuesta sin la lista (un API anterior) cuenta como «solo automática».
   const formasOfrecidas = Array.isArray(formasQ.data?.formas) ? formasQ.data : undefined;
   const ofreceFormas = eligeForma && (formasOfrecidas?.formas.length ?? 0) > 1;
+  // «Directa»: a quién puede invitar. Solo se pide si el api ofrece la forma.
+  const conocidosQ = useQuery({
+    queryKey: ['cargas', 'transportistas-conocidos'],
+    queryFn: async () =>
+      await api.get<{ transportistas: TransportistaConocidoDto[] }>(
+        '/trip-requests-v2/transportistas-conocidos',
+      ),
+    enabled: ofreceFormas && Boolean(formasOfrecidas?.formas.includes('directa')),
+    staleTime: 60_000,
+  });
   // Si cambia la fecha y la forma elegida deja de estar disponible, vuelve a automática.
   useEffect(() => {
     if (
@@ -1622,6 +1774,14 @@ function TripForm({
    * complejo en superRefine — el helper actual ya hace ese mapping.
    */
   function submit(values: TripFormValues) {
+    // «Directa» necesita a quién invitar: sin eso el api la rechaza.
+    if (values.asignacion_forma === 'directa' && !values.asignacion_transportista) {
+      setError('asignacion_transportista', {
+        type: 'manual',
+        message: 'Elige a qué transportista invitas',
+      });
+      return;
+    }
     const fieldErrors = validateTripForm(values);
     if (fieldErrors) {
       for (const [field, message] of Object.entries(fieldErrors)) {
@@ -1944,6 +2104,15 @@ function TripForm({
           onForma={(f) => setValue('asignacion_forma', f, { shouldDirty: true })}
           onPlazo={(m) => setValue('asignacion_plazo_minutos', m, { shouldDirty: true })}
           onInvitados={(n) => setValue('asignacion_invitados', n, { shouldDirty: true })}
+          conocidos={conocidosQ.data?.transportistas}
+          transportista={valores.asignacion_transportista}
+          siNoAcepta={valores.asignacion_si_no_acepta}
+          errorTransportista={errors.asignacion_transportista?.message}
+          onTransportista={(id) => {
+            clearErrors('asignacion_transportista');
+            setValue('asignacion_transportista', id, { shouldDirty: true });
+          }}
+          onSiNoAcepta={(f) => setValue('asignacion_si_no_acepta', f, { shouldDirty: true })}
         />
       )}
 
@@ -2175,6 +2344,39 @@ function CargaDetallePage({ me }: { me: MeOnboarded }) {
         (trip.status === 'ofertas_enviadas' || trip.status === 'esperando_eleccion') && (
           <div className="mb-6">
             <ElegirTransportista tripId={trip.id} puedeElegir={flagsDe(me).publicarCarga} />
+          </div>
+        )}
+
+      {/* ADR-095 §1, «Directa»: a quién se invitó y qué pasa si no acepta. */}
+      {trip && trip.forma_asignacion === 'directa' && trip.status === 'ofertas_enviadas' && (
+        <output
+          className="mb-6 block rounded-lg border border-primary-200 bg-white p-5 text-neutral-800 text-sm shadow-sm"
+          data-testid="invitacion-directa"
+        >
+          <span className="block font-semibold text-neutral-900">
+            Invitaste a {trip.transportista_invitado?.nombre ?? 'un transportista'}
+          </span>
+          {plazoEnPalabras(trip.plazo_eleccion_hasta)
+            ? `Tiene hasta el ${plazoEnPalabras(trip.plazo_eleccion_hasta)} para aceptar. `
+            : ''}
+          Si no acepta, la carga pasa a la forma{' '}
+          {NOMBRE_FORMA[trip.forma_si_no_acepta ?? 'automatica'] ?? 'Automática'} y se oferta a
+          otros transportistas.
+        </output>
+      )}
+
+      {/* ADR-095 §4: con la ventana terminada y el viaje aún asignado, el
+          generador puede declarar que el transportista no se presentó. */}
+      {trip &&
+        trip.status === 'asignado' &&
+        flagsDe(me).publicarCarga &&
+        trip.pickup_window_end != null &&
+        new Date(trip.pickup_window_end).getTime() < Date.now() && (
+          <div className="mb-6">
+            <NoSePresento
+              tripId={trip.id}
+              transportista={tripQ.data?.assignment?.empresa_legal_name ?? null}
+            />
           </div>
         )}
 

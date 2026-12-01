@@ -639,6 +639,7 @@ export function createServer(opts: CreateServerOptions): Hono {
       createOfferRoutes({
         db: opts.db,
         logger,
+        ...(opts.notify ? { notify: opts.notify } : {}),
         ...(opts.notifyTrackingLink ? { notifyTrackingLink: opts.notifyTrackingLink } : {}),
         // seguimiento-por-correo: sin RESEND_API_KEY el sender registra el
         // intento y la marca queda libre para cuando exista el secreto.

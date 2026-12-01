@@ -4,6 +4,7 @@ import { ArrowRight, Inbox, Plus, Waypoints } from 'lucide-react';
 import { EmptyState } from '../components/EmptyState.js';
 import { Layout } from '../components/Layout.js';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
+import { MisDesistimientos } from '../components/desistimiento/MisDesistimientos.js';
 import { CifraHuella, type Presentacion } from '../components/huella/CifraHuella.js';
 import { useFeatureFlags } from '../hooks/use-feature-flags.js';
 import type { MeResponse } from '../hooks/use-me.js';
@@ -161,6 +162,9 @@ function ViajesPage({ me }: { me: MeOnboarded }) {
               </div>
             )}
           </div>
+
+          {/* ADR-095 §4: los desistimientos de la empresa y su respaldo. */}
+          {vista === 'hoy' && flags.asignar && flags.ofertasCarga && <MisDesistimientos />}
         </>
       )}
     </Layout>

@@ -26,6 +26,7 @@ import { ProtectedRoute } from '../components/ProtectedRoute.js';
 import { ChatPanel } from '../components/chat/ChatPanel.js';
 import { PushSubscribeBanner } from '../components/chat/PushSubscribeBanner.js';
 import { CobraHoyButton } from '../components/cobra-hoy/CobraHoyButton.js';
+import { DesistirDelViaje } from '../components/desistimiento/DesistirDelViaje.js';
 import { comunaDesdeDireccion } from '../components/inicio-transportista/modelo.js';
 import { AssignmentEcoRouteCard } from '../components/scoring/AssignmentEcoRouteCard.js';
 import { BehaviorScoreCard } from '../components/scoring/BehaviorScoreCard.js';
@@ -52,6 +53,8 @@ interface AssignmentDetail {
     cargo_type: string;
     cargo_weight_kg: number;
     shipper_legal_name: string | null;
+    pickup_window_start?: string | null;
+    pickup_window_end?: string | null;
     /** editar-anular-cargas §12-P4 — datos libres que fija el generador. */
     consignee?: { name: string | null; phone_e164: string | null } | null;
     notes?: string | null;
@@ -273,6 +276,15 @@ function AsignacionDetallePage({
             {assignment.cancellation_reason ? `: ${assignment.cancellation_reason}` : ''}
           </output>
         )}
+
+      {/* ADR-095 §4: quien gestiona la empresa puede desistir antes del retiro. */}
+      {assignment && trip && puedeAsignar && assignment.status === 'asignado' && (
+        <DesistirDelViaje
+          assignmentId={assignmentId}
+          trackingCode={trip.tracking_code}
+          inicioVentana={trip.pickup_window_start}
+        />
+      )}
 
       {/* Una asignación cancelada ya no se reasigna (editar-anular-cargas §9). */}
       {assignment && puedeAsignar && assignment.status !== 'cancelado' && (

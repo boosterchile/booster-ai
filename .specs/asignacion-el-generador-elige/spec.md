@@ -116,13 +116,35 @@ ADR-095 §4 pide que, cuando el transportista desiste, la carga vuelva a buscar 
 - `POST /assignments/:id/desistir` `{ causa?, causa_detalle? }`: quien gestiona la transportista (dueño, administrador o despachador; el conductor recibe 403) desiste de un viaje `asignado`. La asignación queda `cancelado` y sustituida, se registra el desistimiento, la carga vuelve a `esperando_match` con las mismas condiciones y el matching corre de inmediato. Es **tardío** si faltan menos de 2 horas para el inicio de la ventana o si el conductor ya reportó posición para ese viaje («el camión ya salió»). Una carga con plazo para elegir parte un plazo nuevo; si ya no cabe, vuelve como automática.
 - `POST /trip-requests-v2/:id/no-presentacion`: el generador la declara con la ventana de retiro terminada y el viaje todavía `asignado`. Cuenta como dos tardíos.
 - **Consecuencia**: `suspensionPorHistorial` (`packages/matching-algorithm`) calcula con todo el historial hasta cuándo queda suspendida la empresa (segundo punto en 90 días, 7 días; tercero, 30 y revisión), y se guarda en `empresas.spot_suspendida_hasta`. Se calcula de nuevo con cada desistimiento y cada resolución: no se acumula a mano. Un desistimiento con causa declarada no cuenta mientras esté pendiente ni si se acredita; rechazada, cuenta.
-- **Matching**: no invita a una empresa suspendida ni a quien desistió de esa carga, y ninguna de las dos puede reclamarla. Cada punto de desistimiento resta 100 al puntaje con que la oferta queda guardada (el orden que ve el generador); no cambia a quién se invita.
+- **Matching**: no invita a una empresa suspendida ni a quien desistió de esa carga; ninguna de las dos puede reclamarla ni la ve entre las cargas abiertas. Cada punto de desistimiento resta 100 al puntaje con que la oferta queda guardada (el orden que ve el generador); no cambia a quién se invita.
 - **Causa y respaldo**: `GET /assignments/desistimientos` (los de la empresa en 90 días y su suspensión) y `POST /assignments/desistimientos/:id/evidencia` (JPEG o PNG, hasta 24 horas después de desistir). Panel: `GET /admin/plataforma/desistimientos`, `POST /admin/plataforma/desistimientos/:id/resolver` `{ resolucion: acreditada | rechazada }` (también revierte una no presentación, acreditándola) y `GET /admin/plataforma/desistimientos/:id/evidencia`.
 - **El destinatario conserva su enlace**: la asignación del reemplazo hereda el enlace de seguimiento público de la sustituida.
 - **Una asignación sustituida no se lee por su id**: el detalle, el chat, la traza y el seguimiento responden 404 al transportista que desistió. Lo suyo queda en `GET /assignments/desistimientos`.
 - Contador `asignacion_desistimientos_total` (tipo, tardío, con causa) y span en cada ruta.
 
-**Parte 3, falta** (web): «Desistir de este viaje» en el viaje asignado del transportista, con lo que implica antes de confirmar; sus desistimientos y la subida del respaldo; «El transportista no se presentó» en la carga del generador; y la página del panel. Los avisos de §4.5 (al generador, que su transportista desistió y que hay reemplazo; al transportista, el aviso o la suspensión) siguen pendientes junto con los del frente 3. La anulación de la carta de porte entra cuando la carta de porte exista.
+**Parte 3, hecha** (web):
+
+- **Viaje asignado del transportista** (`/app/asignaciones/:id`): «Desistir de este viaje», para quien gestiona la empresa y mientras el viaje esté asignado. Antes de confirmar dice lo que implica según la hora (a más de 2 horas del retiro, sin consecuencia; después, tardío y qué pasa con el segundo y el tercero) y permite declarar una causa de las cuatro de ADR-095. Después muestra la consecuencia real que devolvió el api.
+- **Viajes del transportista** (`/app/viajes`, vista «Hoy»): «Desistimientos de los últimos 90 días», con la suspensión vigente y su fecha, el estado de cada uno en una frase y la subida del respaldo mientras el plazo esté abierto. No aparece si no hay desistimientos ni suspensión.
+- **Carga del generador** (`/app/cargas/:id`): con la ventana de retiro terminada y el viaje todavía asignado, «El transportista no se presentó», con confirmación.
+- **Panel** (`/app/platform-admin/desistimientos`): empresas suspendidas y la lista de desistimientos tardíos y causas, con «Acreditar», «Rechazar», «Revertir» (no presentación) y «Ver respaldo».
+- **Prueba E2E** `apps/web/e2e-conductor/desistir.spec.ts` (criterio 9): un transportista acepta, desiste a tiempo, no vuelve a ver la carga, y otro la toma con el mismo código.
+
+**Falta del frente 4**: los avisos de §4.5 (al generador, que su transportista desistió y que hay reemplazo; al transportista, el aviso o la suspensión), junto con los del frente 3. La anulación de la carta de porte entra cuando la carta de porte exista.
+
+### Frente 5, «Directa»: lo construido
+
+Interruptor: `directa` en `ASIGNACION_FORMAS_ACTIVAS`. Apagada, publicar con la forma responde 422 y nada cambia.
+
+- **A quién se puede invitar** (`GET /trip-requests-v2/transportistas-conocidos`): empresas con un viaje entregado para el generador (criterio 8) que hoy pueden recibir cargas: activas, con el servicio de ofertas y sin suspensión. Las más frecuentes primero.
+- **Publicar**: el bloque `asignacion` acepta `forma: 'directa'`, `transportista_empresa_id`, `si_no_acepta` (`automatica` o `elijo_yo`) y `plazo_minutos`. Sin invitado, con uno que no es conocido o con uno que hoy no puede recibir cargas, responde 422 y no guarda nada. `si_no_acepta` por defecto es la forma que corresponde al tipo de carga; «Elijo yo» solo si está encendida y queda tiempo para elegir.
+- **Plazo de la invitación** (`plazoInvitacionDirecta`): el mismo que el plazo para elegir (decisión 6). Con el retiro a menos de 2 h 30, donde ese plazo no existe y «Directa» igual se ofrece (decisión 3), la invitación dura la mitad del tiempo que queda hasta el retiro.
+- **Matching**: la carga se le ofrece solo al invitado, tenga o no zona en la región. Nadie más la ve entre las cargas abiertas ni puede reclamarla. Aceptar asigna, como en la automática.
+- **Si no acepta**: la carga pasa a la forma siguiente y se oferta como cualquiera. Ocurre de inmediato si el invitado rechaza; al vencer el plazo, por el trabajo `/admin/jobs/cerrar-plazos-asignacion`; y en el mismo matching si el invitado ya no puede recibir cargas o desistió de esa carga. «Elijo yo» como forma siguiente parte un plazo nuevo; si ya no cabe, queda automática. Queda el evento `plazo_eleccion_vencido` con `forma: 'directa'` y el motivo. A quien rechazó la invitación no se le vuelve a ofrecer esa carga.
+- **Pantallas**: en «Cómo se asigna», la opción «Directa» con «A quién invitas», «Plazo para responder» y «Si no acepta, la carga pasa a»; deshabilitada, con el motivo, si el generador no tiene transportistas conocidos. En la carga del generador, «Invitaste a …» con el plazo y la forma siguiente. En la oferta del transportista, el aviso de que el generador lo invitó directamente.
+- **Pruebas**: reglas en `packages/matching-algorithm`; `asignacion-directa.integration.test.ts`; y el E2E `e2e-conductor/directa.spec.ts`, que **se salta mientras el api del E2E no tenga `directa` encendida** (`e2e-pr.yml` es un archivo protegido: encenderla ahí necesita el permiso del PO).
+
+**Falta del frente 5**: el aviso al transportista de la invitación directa (§4.5).
 
 ### Frente 3, «Elijo yo»: lo construido y lo que falta
 

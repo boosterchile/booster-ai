@@ -29,6 +29,12 @@ vi.mock('../../src/services/matching.js', () => ({
   TripRequestNotMatchableError: class extends Error {},
 }));
 vi.mock('../../src/services/geocodificar-origen.js', () => ({ geocodificarOrigen: vi.fn() }));
+const invitadoMock = vi.fn();
+const conocidosMock = vi.fn();
+vi.mock('../../src/services/asignacion-directa.js', () => ({
+  invitadoDirecta: (...a: unknown[]) => invitadoMock(...a),
+  transportistasConocidos: (...a: unknown[]) => conocidosMock(...a),
+}));
 vi.mock('../../src/services/eleccion-transportista.js', () => ({
   listarPostulantes: vi.fn(),
   elegirPostulante: vi.fn(),
@@ -153,6 +159,106 @@ describe('POST /trip-requests-v2 con forma de asignar', () => {
     expect((await publicar(hono, cuerpo({ forma: 'elijo_yo', plazo_minutos: 5 }))).status).toBe(
       400,
     );
+  });
+});
+
+describe('POST /trip-requests-v2 con la forma «Directa»', () => {
+  const INVITADO = '0b5f4c1e-2a3d-4e6f-8a9b-1c2d3e4f5a6b';
+  const directa = (extra: Record<string, unknown> = {}) =>
+    cuerpo({ forma: 'directa', transportista_empresa_id: INVITADO, ...extra });
+
+  it('apagada → 422 forma_no_activa', async () => {
+    invitadoMock.mockResolvedValue({ conocido: true, disponible: true });
+    const { hono, valores } = await app();
+    const res = await publicar(hono, directa());
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: 'forma_no_activa' });
+    expect(valores).not.toHaveBeenCalled();
+  });
+
+  it('encendida, con un transportista conocido: guarda al invitado, el plazo y la forma siguiente', async () => {
+    config.ASIGNACION_FORMAS_ACTIVAS = ['elijo_yo', 'directa'];
+    invitadoMock.mockResolvedValue({ conocido: true, disponible: true });
+    const { hono, valores } = await app();
+    const res = await publicar(hono, directa({ si_no_acepta: 'automatica' }));
+    expect(res.status).toBe(201);
+    expect(invitadoMock).toHaveBeenCalledWith(expect.anything(), {
+      generadorEmpresaId: 'emp-gen',
+      transportistaEmpresaId: INVITADO,
+    });
+    expect(valores).toHaveBeenCalledWith(
+      expect.objectContaining({
+        formaAsignacion: 'directa',
+        transportistaInvitadoEmpresaId: INVITADO,
+        formaSiNoAcepta: 'automatica',
+        plazoEleccionHasta: expect.any(Date),
+        invitadosMax: null,
+      }),
+    );
+  });
+
+  it('un transportista que no es conocido del generador → 422 y no se guarda nada (criterio 8)', async () => {
+    config.ASIGNACION_FORMAS_ACTIVAS = ['directa'];
+    invitadoMock.mockResolvedValue({ conocido: false, disponible: false });
+    const { hono, valores } = await app();
+    const res = await publicar(hono, directa());
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: 'transportista_no_conocido' });
+    expect(valores).not.toHaveBeenCalled();
+  });
+
+  it('un conocido que hoy no puede recibir cargas → 422 transportista_no_disponible', async () => {
+    config.ASIGNACION_FORMAS_ACTIVAS = ['directa'];
+    invitadoMock.mockResolvedValue({ conocido: true, disponible: false });
+    const { hono } = await app();
+    const res = await publicar(hono, directa());
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: 'transportista_no_disponible' });
+  });
+
+  it('sin invitado → 422; con invitado en otra forma, o con un id mal formado → 400', async () => {
+    config.ASIGNACION_FORMAS_ACTIVAS = ['elijo_yo', 'directa'];
+    const { hono } = await app();
+    const sinInvitado = await publicar(hono, cuerpo({ forma: 'directa' }));
+    expect(sinInvitado.status).toBe(422);
+    expect(await sinInvitado.json()).toMatchObject({ code: 'falta_transportista_invitado' });
+    expect(invitadoMock).not.toHaveBeenCalled();
+    expect(
+      (await publicar(hono, cuerpo({ forma: 'elijo_yo', transportista_empresa_id: INVITADO })))
+        .status,
+    ).toBe(400);
+    expect((await publicar(hono, directa({ transportista_empresa_id: 'no-es-uuid' }))).status).toBe(
+      400,
+    );
+  });
+});
+
+describe('GET /trip-requests-v2/transportistas-conocidos', () => {
+  it('lista a quién puede invitar el generador de la sesión', async () => {
+    conocidosMock.mockResolvedValue([
+      {
+        empresaId: 'emp-t',
+        nombre: 'Transportes Uno',
+        viajesEntregados: 3,
+        ultimoEntregadoEn: new Date('2026-11-20T15:00:00.000Z'),
+      },
+    ]);
+    const { hono } = await app();
+    const res = await hono.request('/trip-requests-v2/transportistas-conocidos');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      transportistas: [
+        {
+          empresa_id: 'emp-t',
+          nombre: 'Transportes Uno',
+          viajes_entregados: 3,
+          ultimo_entregado_en: '2026-11-20T15:00:00.000Z',
+        },
+      ],
+    });
+    expect(conocidosMock).toHaveBeenCalledWith(expect.anything(), {
+      generadorEmpresaId: 'emp-gen',
+    });
   });
 });
 
