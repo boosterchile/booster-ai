@@ -701,6 +701,13 @@
       "when": 1782518400430,
       "tag": "0099_asignacion_sustituida",
       "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1782518400440,
+      "tag": "0100_varias_asignaciones_por_viaje",
+      "breakpoints": true
     }
   ]
 }

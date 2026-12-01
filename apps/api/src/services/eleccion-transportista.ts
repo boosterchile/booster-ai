@@ -22,6 +22,7 @@ import {
   vehicles,
 } from '../db/schema.js';
 import { setResultAttributes, withBusinessSpan } from '../observability/business-span.js';
+import { desistimientoCuenta } from './desistimiento-transportista.js';
 import type { NotifyTrackingLinkEmailDeps } from './notify-tracking-link-email.js';
 import type { NotifyTrackingLinkDeps } from './notify-tracking-link.js';
 import { asignarOfertaEnTx, efectosTrasAsignar } from './offer-actions.js';
@@ -135,12 +136,12 @@ export async function listarPostulantes(opts: {
       .where(
         and(
           inArray(desistimientosTransportista.empresaId, empresaIds),
-          eq(desistimientosTransportista.tardio, true),
           gte(
             desistimientosTransportista.desistidoEn,
             new Date(ahora.getTime() - DIAS_VENTANA_DESISTIMIENTOS * DIA_MS),
           ),
-          sql`${desistimientosTransportista.resolucion} IS DISTINCT FROM 'acreditada'`,
+          // Tardío y sin causa acreditada ni pendiente (decisión 7 de la spec).
+          desistimientoCuenta,
         ),
       )
       .groupBy(desistimientosTransportista.empresaId);

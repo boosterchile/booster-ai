@@ -31,6 +31,7 @@ import { createAdminBackfillDistanciaRoutes } from './routes/admin-backfill-dist
 import { createAdminCobraHoyRoutes } from './routes/admin-cobra-hoy.js';
 import { createAdminCombustibleRoutes } from './routes/admin-combustible.js';
 import { createAdminConfiguracionComercialRoutes } from './routes/admin-configuracion-comercial.js';
+import { createAdminDesistimientosRoutes } from './routes/admin-desistimientos.js';
 import { createAdminDispositivosPlataformaRoutes } from './routes/admin-dispositivos-plataforma.js';
 import { createAdminDispositivosRoutes } from './routes/admin-dispositivos.js';
 import { createAdminEmpresaMiembrosRoutes } from './routes/admin-empresa-miembros.js';
@@ -792,6 +793,8 @@ export function createServer(opts: CreateServerOptions): Hono {
       db: opts.db,
       logger,
       certConfig,
+      // ADR-095 §4: aviso de oferta al buscar reemplazo tras un desistimiento.
+      ...(opts.notify ? { notify: opts.notify } : {}),
       // `.specs/foto-entrega`: foto de la entrega del conductor.
       deliveryEvidenceBucket: bucketEvidenciaEfectivo(
         config.NODE_ENV,
@@ -935,6 +938,28 @@ export function createServer(opts: CreateServerOptions): Hono {
     app.route(
       '/admin/plataforma/combustible',
       createAdminCombustibleRoutes({ db: opts.db, logger }),
+    );
+
+    // Panel de plataforma: desistimientos tardíos, causas y suspensiones (ADR-095 §4).
+    app.use('/admin/plataforma/desistimientos', firebaseAuthMiddleware);
+    app.use('/admin/plataforma/desistimientos/*', firebaseAuthMiddleware);
+    app.use(
+      '/admin/plataforma/desistimientos',
+      userContextMiddleware,
+      impersonationWriteGuardMiddleware,
+    );
+    app.use(
+      '/admin/plataforma/desistimientos/*',
+      userContextMiddleware,
+      impersonationWriteGuardMiddleware,
+    );
+    app.route(
+      '/admin/plataforma/desistimientos',
+      createAdminDesistimientosRoutes({
+        db: opts.db,
+        logger,
+        evidenceBucket: bucketEvidenciaEfectivo(config.NODE_ENV, config.DELIVERY_EVIDENCE_BUCKET),
+      }),
     );
 
     // Admin platform-wide: gestión de adelantos Cobra Hoy (ADR-029 v1 /

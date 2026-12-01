@@ -34,7 +34,7 @@ import type { Logger } from '@booster-ai/logger';
 import { regionLabel } from '@booster-ai/notification-fan-out';
 import { comunaPorCodigo } from '@booster-ai/shared-schemas';
 import { eq } from 'drizzle-orm';
-import { viajeDeLaAsignacion } from '../db/asignacion-del-viaje.js';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { vehiculoDeAsignacion } from '../db/configuracion-de-asignacion.js';
 import { assignments, tripMetrics, trips, vehicles } from '../db/schema.js';
@@ -323,7 +323,7 @@ export async function getPublicTracking(opts: {
     })
     // rls-allowlist: tracking público por token, sin tenant de sesión por diseño (censo §2 / rls-viabilidad §3)
     .from(assignments)
-    .innerJoin(trips, viajeDeLaAsignacion())
+    .innerJoin(trips, asignacionDelViaje())
     .leftJoin(vehicles, eq(vehicles.id, vehiculoDeAsignacion))
     .leftJoin(tripMetrics, eq(tripMetrics.tripId, trips.id))
     .where(eq(assignments.publicTrackingToken, token))

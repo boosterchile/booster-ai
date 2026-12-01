@@ -23,7 +23,7 @@ import { and, eq, isNull } from 'drizzle-orm';
  * Llamado fire-and-forget desde `offer-actions.ts` después de la transacción.
  * El `EmailSender` nunca lanza; los errores de BD sí, y el llamador los loguea.
  */
-import { viajeDeLaAsignacion } from '../db/asignacion-del-viaje.js';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { vehiculoDeAsignacion } from '../db/configuracion-de-asignacion.js';
 import { assignments, empresas, trips, users, vehicles } from '../db/schema.js';
@@ -150,7 +150,7 @@ async function enviarCorreoTracking(
     })
     // rls-allowlist: notificador server-side; destinatarios derivados del assignmentId recién creado por acceptOffer.
     .from(assignments)
-    .innerJoin(trips, viajeDeLaAsignacion())
+    .innerJoin(trips, asignacionDelViaje())
     .leftJoin(users, eq(users.id, trips.createdByUserId))
     .leftJoin(empresas, eq(empresas.id, assignments.empresaId))
     .leftJoin(vehicles, eq(vehicles.id, vehiculoDeAsignacion))
@@ -282,7 +282,7 @@ async function reenviarCorreoTracking(
     })
     // rls-allowlist: notificador server-side; assignmentId de la carga que el generador acaba de editar.
     .from(assignments)
-    .innerJoin(trips, viajeDeLaAsignacion())
+    .innerJoin(trips, asignacionDelViaje())
     .leftJoin(vehicles, eq(vehicles.id, vehiculoDeAsignacion))
     .where(eq(assignments.id, assignmentId))
     .limit(1);

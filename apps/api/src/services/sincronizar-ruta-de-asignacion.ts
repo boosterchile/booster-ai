@@ -166,7 +166,8 @@ export type OrigenSincronizacion =
   | 'conductor_asignado'
   | 'recogida_confirmada'
   | 'entrega_confirmada'
-  | 'carga_cancelada';
+  | 'carga_cancelada'
+  | 'transportista_desistio';
 
 export interface ContextoSincronizacion {
   readonly origen: OrigenSincronizacion;

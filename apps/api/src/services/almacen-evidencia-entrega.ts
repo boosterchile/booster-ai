@@ -23,6 +23,12 @@ export type MimeFotoEntrega = 'image/jpeg' | 'image/png';
 const PREFIJO_LOCAL = 'file:';
 const CARPETA = 'entregas';
 
+/**
+ * Carpetas del bucket de evidencia: fotos de entrega y respaldos de la causa
+ * de un desistimiento (ADR-095 §4).
+ */
+export type CarpetaEvidencia = 'entregas' | 'desistimientos';
+
 let cachedStorage: Storage | null = null;
 function getStorage(): Storage {
   if (!cachedStorage) {
@@ -82,8 +88,10 @@ export async function guardarFotoEntrega(opts: {
   assignmentId: string;
   buffer: Buffer;
   mime: MimeFotoEntrega;
+  /** Por defecto, la de las fotos de entrega. */
+  carpeta?: CarpetaEvidencia;
 }): Promise<string> {
-  const objeto = `${CARPETA}/${opts.assignmentId}/${randomUUID()}.${extension(opts.mime)}`;
+  const objeto = `${opts.carpeta ?? CARPETA}/${opts.assignmentId}/${randomUUID()}.${extension(opts.mime)}`;
   if (esAlmacenLocal(opts.bucket)) {
     const raiz = opts.bucket.slice(PREFIJO_LOCAL.length);
     const destino = path.join(raiz, objeto);
@@ -109,7 +117,9 @@ export async function guardarFotoEntrega(opts: {
 export async function leerFotoEntrega(opts: {
   bucket: string;
   uri: string;
+  carpeta?: CarpetaEvidencia;
 }): Promise<{ buffer: Buffer; mime: MimeFotoEntrega } | null> {
+  const carpeta = opts.carpeta ?? CARPETA;
   const mime = mimeDeUbicacion(opts.uri);
   if (!mime) {
     return null;
@@ -118,7 +128,7 @@ export async function leerFotoEntrega(opts: {
     if (!opts.uri.startsWith(PREFIJO_LOCAL)) {
       return null;
     }
-    const base = path.resolve(opts.bucket.slice(PREFIJO_LOCAL.length), CARPETA);
+    const base = path.resolve(opts.bucket.slice(PREFIJO_LOCAL.length), carpeta);
     const archivo = path.resolve(opts.uri.slice(PREFIJO_LOCAL.length));
     if (!archivo.startsWith(`${base}${path.sep}`)) {
       return null;
@@ -132,7 +142,7 @@ export async function leerFotoEntrega(opts: {
       throw err;
     }
   }
-  const prefijo = `gs://${opts.bucket}/${CARPETA}/`;
+  const prefijo = `gs://${opts.bucket}/${carpeta}/`;
   if (!opts.uri.startsWith(prefijo) || opts.uri.includes('..')) {
     return null;
   }

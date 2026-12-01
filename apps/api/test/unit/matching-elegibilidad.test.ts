@@ -2,6 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as elegibilidad from '../../src/services/matching-elegibilidad.js';
 import { runMatching } from '../../src/services/matching.js';
 
+// ADR-095 §4: el matching consulta quién desistió y sus puntos. Sin efecto acá.
+vi.mock('../../src/services/desistimiento-transportista.js', () => ({
+  empresasQueDesistieron: vi.fn(async () => []),
+  puntosDeDesistimiento: vi.fn(async () => new Map()),
+}));
+
 // La carga de candidatas se envuelve para poder hacerla fallar. El recorrido
 // contra PostgreSQL está en test/integration/matching-elegibilidad.integration.test.ts.
 vi.mock('../../src/services/matching-elegibilidad.js', async (original) => {

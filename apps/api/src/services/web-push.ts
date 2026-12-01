@@ -26,7 +26,7 @@
 import type { Logger } from '@booster-ai/logger';
 import { and, eq, ne } from 'drizzle-orm';
 import webpush from 'web-push';
-import { viajeDeLaAsignacion } from '../db/asignacion-del-viaje.js';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { assignments, chatMessages, memberships, pushSubscriptions, trips } from '../db/schema.js';
 
@@ -236,7 +236,7 @@ export async function notifyChatMessageViaPush(opts: {
     })
     .from(chatMessages)
     .innerJoin(assignments, eq(assignments.id, chatMessages.assignmentId))
-    .innerJoin(trips, viajeDeLaAsignacion())
+    .innerJoin(trips, asignacionDelViaje())
     .where(eq(chatMessages.id, messageId))
     .limit(1);
 
