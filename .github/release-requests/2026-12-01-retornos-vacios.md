@@ -27,7 +27,7 @@
 - [x] Volver a correr el migrador no hace nada.
 - [x] La reversa de `drizzle/down/` repone la restricción mientras ningún viaje tenga dos asignaciones, y se niega si alguno las tiene.
 
-**Lo que la corrida no cubre**: prod corre otra versión mayor de Postgres que la local, y no se ejercitó el flujo de desistir contra una base recién migrada (lo cubre el E2E `desistir.spec.ts` en el CI). Los valores agregados al enum no se pueden quitar.
+**Lo que la corrida no cubre**: prod corre Postgres 16.13 y la corrida fue en Postgres 17.10, y no se ejercitó el flujo de desistir contra una base recién migrada (lo cubre el E2E `desistir.spec.ts` en el CI). Los valores agregados al enum no se pueden quitar.
 
 **Si hay que volver atrás**: el rollback es de código (Camino A de `docs/runbooks/db-migration-rollback.md`); el esquema nuevo soporta la revisión anterior. La reversa de la restricción solo sirve mientras `SELECT viaje_id FROM asignaciones GROUP BY viaje_id HAVING count(*) > 1` no devuelva filas, es decir, antes del primer desistimiento con reemplazo.
 
