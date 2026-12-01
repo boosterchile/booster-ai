@@ -26,10 +26,46 @@ function resolver(
 }
 
 describe('resolverEstadoMotor — orden de las reglas', () => {
-  it('RPM > 0 → en marcha por las RPM, aunque la llave diga 0', () => {
-    expect(resolver({ '85': 650, '239': 0, '66': 24_900 })).toEqual({
+  it('RPM > 0 con la llave en 1 → en marcha por las RPM', () => {
+    expect(resolver({ '85': 703, '239': 1, '66': 13_800 })).toEqual({
       estado: 'en_marcha',
       fuente: 'rpm',
+      razon: null,
+    });
+  });
+
+  it('RPM > 0 con la llave en 0 y el alternador cargando (KZXB64) → en marcha por las RPM', () => {
+    expect(resolver({ '85': 1_200, '239': 0, '66': 28_600 })).toEqual({
+      estado: 'en_marcha',
+      fuente: 'rpm',
+      razon: null,
+    });
+  });
+
+  it('RPM pegada con la llave en 0 y 0 V (FHJS10 14:52:51) → apagado', () => {
+    expect(resolver({ '85': 703, '239': 0, '66': 0 })).toEqual({
+      estado: 'apagado',
+      fuente: 'ignicion',
+      razon: null,
+    });
+  });
+
+  it('RPM con la llave en 0 sin carga (JWTH77 tras apagar, 12,9 V) → apagado', () => {
+    expect(resolver({ '85': 650, '239': 0, '66': 12_900 }).estado).toBe('apagado');
+  });
+
+  it('RPM con la llave en 0 sin carga en 24 V (24,9 V) → apagado', () => {
+    expect(resolver({ '85': 650, '239': 0, '66': 24_900 }).estado).toBe('apagado');
+  });
+
+  it('RPM con la llave en 0 y sin voltaje en el punto → apagado', () => {
+    expect(resolver({ '85': 650, '239': 0 }).estado).toBe('apagado');
+  });
+
+  it('RPM con la llave en 0 sin carga pero andando a 60 km/h → en marcha por la velocidad', () => {
+    expect(resolver({ '85': 650, '239': 0, '66': 0 }, { velocidadKmh: 60 })).toEqual({
+      estado: 'en_marcha',
+      fuente: 'movimiento',
       razon: null,
     });
   });

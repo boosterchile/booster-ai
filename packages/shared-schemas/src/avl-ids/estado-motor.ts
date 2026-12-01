@@ -4,7 +4,8 @@ import { AVL_ID } from './low-priority.js';
 /**
  * Estado del motor de un camión a partir de su último punto Teltonika.
  * Regla de `.specs/indicador-motor-en-vivo/spec.md` §3, aceptada por el PO
- * el 2026-12-01 (D1 a D4).
+ * el 2026-12-01 (D1 a D4), con la regla 1 cambiada por
+ * `.specs/motor-rpm-llave-apagada/spec.md` (D1 «solo si carga», 2026-12-01).
  */
 export type EstadoMotor = 'en_marcha' | 'contacto_puesto' | 'apagado' | 'sin_dato';
 export type FuenteEstadoMotor = 'rpm' | 'movimiento' | 'voltaje' | 'ignicion';
@@ -58,22 +59,26 @@ function estadoDelPunto(
   velocidadKmh: number | null,
 ): EstadoMotorResuelto {
   const rpm = io[String(AVL_ID_CAN.CAN_ENGINE_RPM)];
+  const ignicion = io[String(AVL_ID.IGNITION)];
+  const voltajeMv = io[String(AVL_ID.EXTERNAL_VOLTAGE)];
+  const cargando = voltajeMv !== undefined && alternadorCargando(voltajeMv);
   // RPM 0 no prueba que el motor esté detenido: hay adaptadores que mandan 0
-  // con el motor girando. Solo cuenta RPM > 0.
-  if (rpm !== undefined && rpm > 0) {
+  // con el motor girando. Solo cuenta RPM > 0, y con la llave en 0 solo si el
+  // alternador carga (`.specs/motor-rpm-llave-apagada`): el CAN puede dejar la
+  // última RPM pegada tras apagar (FHJS10, 703 con 0 V), mientras que KZXB64,
+  // sin la llave conectada, gira con la llave en 0 y el alternador cargando.
+  if (rpm !== undefined && rpm > 0 && (ignicion !== 0 || cargando)) {
     return { estado: 'en_marcha', fuente: 'rpm', razon: null };
   }
   if (velocidadKmh !== null && velocidadKmh > MOTOR_VELOCIDAD_MOVIMIENTO_KMH) {
     return { estado: 'en_marcha', fuente: 'movimiento', razon: null };
   }
-  const ignicion = io[String(AVL_ID.IGNITION)];
   // La llave en 0 va antes que el voltaje: recién apagado, el voltaje tarda
   // en bajar (KZBB26 apagado con 28,4 V).
   if (ignicion === 0) {
     return { estado: 'apagado', fuente: 'ignicion', razon: null };
   }
-  const voltajeMv = io[String(AVL_ID.EXTERNAL_VOLTAGE)];
-  if (voltajeMv !== undefined && alternadorCargando(voltajeMv)) {
+  if (cargando) {
     return { estado: 'en_marcha', fuente: 'voltaje', razon: null };
   }
   if (ignicion === 1) {
