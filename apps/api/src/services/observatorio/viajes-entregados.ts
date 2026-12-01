@@ -1,5 +1,6 @@
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import { asignacionDelViaje } from '../../db/asignacion-del-viaje.js';
 import type { Db } from '../../db/client.js';
 import { vehiculoDeAsignacion } from '../../db/configuracion-de-asignacion.js';
 import { assignments, empresas, tripMetrics, trips, vehicles } from '../../db/schema.js';
@@ -34,7 +35,7 @@ export async function leerViajesEntregados(db: Db): Promise<ViajeEntregado[]> {
       coveragePct: tripMetrics.coveragePct,
     })
     .from(trips)
-    .innerJoin(assignments, eq(assignments.tripId, trips.id))
+    .innerJoin(assignments, asignacionDelViaje())
     .innerJoin(vehicles, eq(vehicles.id, vehiculoDeAsignacion))
     .innerJoin(generador, eq(generador.id, trips.generadorCargaEmpresaId))
     .leftJoin(tripMetrics, eq(tripMetrics.tripId, trips.id))

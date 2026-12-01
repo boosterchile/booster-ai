@@ -1,5 +1,6 @@
 import type { Logger } from '@booster-ai/logger';
 import { and, eq, gt, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { conductorDeAsignacion, vehiculoDeAsignacion } from '../db/configuracion-de-asignacion.js';
 import { assignments, trips } from '../db/schema.js';
@@ -110,7 +111,7 @@ async function tomarEtapa(db: Db, etapa: EtapaVehiculoPendiente, now: Date): Pro
     const filas = await tx
       .select({ id: assignments.id, pickupWindowStart: trips.pickupWindowStart })
       .from(assignments)
-      .innerJoin(trips, eq(trips.id, assignments.tripId))
+      .innerJoin(trips, asignacionDelViaje())
       .where(and(base, porEtapa))
       .orderBy(trips.pickupWindowStart)
       .limit(TOPE_POR_CORRIDA)

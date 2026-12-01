@@ -5,6 +5,7 @@ import {
 } from '@booster-ai/driver-scoring';
 import type { Logger } from '@booster-ai/logger';
 import { and, eq, gte, lte, sql } from 'drizzle-orm';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { vehiculoDeAsignacion } from '../db/configuracion-de-asignacion.js';
 import { assignments, greenDrivingEvents, tripMetrics, trips } from '../db/schema.js';
@@ -67,7 +68,7 @@ export async function calcularScoreConduccionViaje(opts: {
       deliveredAt: assignments.deliveredAt,
     })
     .from(assignments)
-    .where(eq(assignments.tripId, tripId))
+    .where(asignacionDelViaje(tripId))
     .limit(1);
   const assignment = assignmentRows[0];
 

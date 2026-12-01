@@ -5,6 +5,7 @@ import {
 } from '@booster-ai/coaching-generator';
 import type { Logger } from '@booster-ai/logger';
 import { eq, sql } from 'drizzle-orm';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { assignments, tripMetrics, trips } from '../db/schema.js';
 import { createGeminiGenFn } from './gemini-client.js';
@@ -93,7 +94,7 @@ export async function generarCoachingViaje(opts: {
   const assignmentRows = await db
     .select({ deliveredAt: assignments.deliveredAt })
     .from(assignments)
-    .where(eq(assignments.tripId, tripId))
+    .where(asignacionDelViaje(tripId))
     .limit(1);
   const assignment = assignmentRows[0];
 

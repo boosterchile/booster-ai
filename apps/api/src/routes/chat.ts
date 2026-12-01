@@ -36,6 +36,7 @@ import { streamSSE } from 'hono/streaming';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import { ctxDeUserContext, esSoloLectura, veSoloSuViaje } from '../auth/capacidades.js';
+import { viajeDeLaAsignacion } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { conductorDeAsignacion } from '../db/configuracion-de-asignacion.js';
 import { assignments, chatMessages, trips, users as usersTable } from '../db/schema.js';
@@ -177,7 +178,7 @@ export function createChatRoutes(opts: {
       })
       // rls-allowlist: chat valida AMBAS partes (carrier+shipper) explícitamente abajo
       .from(assignments)
-      .innerJoin(trips, eq(trips.id, assignments.tripId))
+      .innerJoin(trips, viajeDeLaAsignacion())
       .where(eq(assignments.id, assignmentId))
       .limit(1);
     const row = rows[0];

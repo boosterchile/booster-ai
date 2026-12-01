@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { assignments, rutas } from '../db/schema.js';
 
@@ -14,7 +15,7 @@ export async function rutaCompartidaDelViaje(
   const [asignacion] = await db
     .select({ rutaId: assignments.rutaId })
     .from(assignments)
-    .where(eq(assignments.tripId, tripId))
+    .where(asignacionDelViaje(tripId))
     .limit(1);
   const rutaId = asignacion?.rutaId ?? null;
   if (rutaId === null) {

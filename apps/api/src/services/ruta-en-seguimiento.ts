@@ -1,4 +1,5 @@
 import { asc, eq } from 'drizzle-orm';
+import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import { assignments, paradasRuta, trips } from '../db/schema.js';
 import { haversineKm } from './calcular-cobertura-telemetria.js';
@@ -63,7 +64,7 @@ export async function contextoDeRuta(
     // rls-allowlist: paradas de la ruta de una asignación ya autorizada (token público o dueño del viaje)
     .from(paradasRuta)
     .innerJoin(trips, eq(trips.id, paradasRuta.tripId))
-    .innerJoin(assignments, eq(assignments.tripId, paradasRuta.tripId))
+    .innerJoin(assignments, asignacionDelViaje(paradasRuta.tripId))
     .where(eq(paradasRuta.rutaId, opts.rutaId))
     .orderBy(asc(paradasRuta.orden));
 

@@ -31,6 +31,7 @@ import {
   puedeAsignarViaje,
   veSoloSuViaje,
 } from '../auth/capacidades.js';
+import { asignacionDelViaje, viajeDeLaAsignacion } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
 import {
   asignacionConConductor,
@@ -401,7 +402,7 @@ export function createAssignmentsRoutes(opts: {
         )`,
       })
       .from(assignments)
-      .innerJoin(trips, eq(trips.id, assignments.tripId))
+      .innerJoin(trips, asignacionDelViaje())
       .leftJoin(vehicles, eq(vehicles.id, vehiculoDeAsignacion))
       .leftJoin(usersTable, eq(usersTable.id, conductorDeAsignacion))
       .leftJoin(tripMetrics, eq(tripMetrics.tripId, trips.id))
@@ -569,7 +570,7 @@ export function createAssignmentsRoutes(opts: {
         shipperLegalName: empresaShipper.legalName,
       })
       .from(assignments)
-      .innerJoin(trips, eq(trips.id, assignments.tripId))
+      .innerJoin(trips, viajeDeLaAsignacion())
       .leftJoin(empresasTable, eq(empresasTable.id, assignments.empresaId))
       .leftJoin(empresaShipper, eq(empresaShipper.id, trips.generadorCargaEmpresaId))
       .leftJoin(vehicles, eq(vehicles.id, vehiculoDeAsignacion))
@@ -1324,7 +1325,7 @@ export function createAssignmentsRoutes(opts: {
         teltonikaImeiEspejo: vehicles.teltonikaImeiEspejo,
       })
       .from(assignments)
-      .innerJoin(trips, eq(trips.id, assignments.tripId))
+      .innerJoin(trips, viajeDeLaAsignacion())
       .leftJoin(tripMetrics, eq(tripMetrics.tripId, trips.id))
       .leftJoin(vehicles, eq(vehicles.id, vehiculoDeAsignacion))
       .where(eq(assignments.id, assignmentId))
@@ -1611,7 +1612,7 @@ export function createAssignmentsRoutes(opts: {
         originLongitude: trips.originLongitude,
       })
       .from(assignments)
-      .innerJoin(trips, eq(trips.id, assignments.tripId))
+      .innerJoin(trips, viajeDeLaAsignacion())
       .where(eq(assignments.id, assignmentId))
       .limit(1);
     if (!assignment) {
@@ -1836,7 +1837,7 @@ export function createAssignmentsRoutes(opts: {
         calculatedAt: tripMetrics.calculatedAt,
       })
       .from(assignments)
-      .leftJoin(tripMetrics, eq(tripMetrics.tripId, assignments.tripId))
+      .leftJoin(tripMetrics, viajeDeLaAsignacion(tripMetrics.tripId))
       .where(eq(assignments.id, assignmentId))
       .limit(1);
 
@@ -1898,7 +1899,7 @@ export function createAssignmentsRoutes(opts: {
         generadoEn: tripMetrics.coachingGeneradoEn,
       })
       .from(assignments)
-      .leftJoin(tripMetrics, eq(tripMetrics.tripId, assignments.tripId))
+      .leftJoin(tripMetrics, viajeDeLaAsignacion(tripMetrics.tripId))
       .where(eq(assignments.id, assignmentId))
       .limit(1);
 

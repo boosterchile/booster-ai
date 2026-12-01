@@ -100,6 +100,22 @@ Span de negocio y contador en cada ruta nueva: `asignacion_postulaciones_total`,
 
 Los frentes 0 y 1 no cambian el modelo de asignación: corrigen dos cosas que ADR-095 encontró y se pueden construir apenas se apruebe esta spec. La anulación de la carta de porte al desistir entra cuando la carta de porte exista (frente 8 de `comision-dentro-del-precio`); hasta entonces el desistimiento registra el evento y no hay documento que anular.
 
+### Frente 4, desistimiento: la asignación del viaje
+
+ADR-095 §4 pide que, cuando el transportista desiste, la carga vuelva a buscar transportista con las mismas condiciones. Eso deja dos filas en `asignaciones` para un viaje, y la tabla tenía `viaje_id` como único. **Decisión del PO (2026-11-30)**: un viaje puede tener varias asignaciones y una sola vigente; la restricción se cambia con una migración de contrato. Se descartó que desistir cancelara la carga (otro código y otro enlace de seguimiento) y reutilizar la fila (el reemplazo heredaría el chat y los eventos del anterior).
+
+**Parte 1, hecha** (sin cambio de comportamiento; ninguna fila queda sustituida todavía):
+
+- Migración 0099 (expansión): `asignaciones.sustituida_en` e índice único parcial `uq_asignaciones_viaje_vigente` sobre `viaje_id` donde `sustituida_en IS NULL`. La asignación del viaje es la que no fue sustituida: vigente, entregada o cancelada por el generador.
+- `apps/api/src/db/asignacion-del-viaje.ts` es el único lugar que compara `asignaciones.viaje_id`. `asignacionDelViaje` va del viaje a su asignación, o lista asignaciones con datos de su viaje, y deja fuera las sustituidas (39 consultas). `viajeDeLaAsignacion` va de una asignación ya identificada por su id, su ruta, su enlace de seguimiento o su liquidación a su viaje, sin filtrar (26 consultas).
+- Guardián `apps/api/test/unit/asignacion-del-viaje.guardian.test.ts`: falla si un archivo vuelve a comparar `viaje_id` a mano. Integración `asignacion-del-viaje.integration.test.ts`: con dos asignaciones en un viaje, la del viaje es la del reemplazo.
+
+**Parte 2, falta**:
+
+- Migración de contrato: quitar el `UNIQUE` de `asignaciones.viaje_id` (queda el índice parcial). Lleva el visto del PO en el PR.
+- `POST /assignments/:id/desistir` y lo demás de §4.2 a §4.4: registro en `desistimientos_transportista`, tardío o no, consecuencia y suspensión, vuelta al matching sin el que desistió, no presentación, panel, pantallas.
+- Lo que la parte 1 dejó anotado: el enlace de seguimiento público pasa a la asignación del reemplazo, para que el destinatario no pierda su enlace; y las lecturas por id de una asignación sustituida (detalle, chat, traza) muestran solo lo de esa asignación, nunca el estado del viaje con el reemplazo.
+
 ### Frente 3, «Elijo yo»: lo construido y lo que falta
 
 **API, hecho** (interruptor `ASIGNACION_FORMAS_ACTIVAS`, vacío por defecto: con él apagado publicar con «Elijo yo» responde 422 y nada cambia):
