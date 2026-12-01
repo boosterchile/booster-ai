@@ -264,15 +264,7 @@ describe('navGroupsForMe (frente 8, menú superior)', () => {
     expect(Object.keys(grupos(me))).toEqual(['Inicio', 'Flota', 'Viajes', 'Ofertas', 'Empresa']);
     expect(grupos(me, true)).toEqual({
       Inicio: ['Inicio'],
-      Flota: [
-        'Booster Fleet',
-        'Seguimiento de flota',
-        'Trayectos',
-        'Vehículos',
-        'Conductores',
-        'Cumplimiento',
-        'Dispositivos',
-      ],
+      Flota: ['Flota'],
       Viajes: ['Viajes'],
       Ofertas: ['Ofertas'],
       Empresa: ['Empresa'],
@@ -341,9 +333,22 @@ describe('navGroupsForMe (frente 8, menú superior)', () => {
         '/app/liquidaciones',
       ];
       const catalogo = navSectionsForMe(me, { rutas }).flatMap((s) => s.items.map((i) => i.to));
+      // Flota también (§1). `/app/booster-fleet` es de Flota salvo cuando es
+      // el Inicio de Booster Fleet solo, que aquí no se prueba.
+      const DE_FLOTA = [
+        '/app/booster-fleet',
+        '/app/flota',
+        '/app/trayectos',
+        '/app/vehiculos',
+        '/app/conductores',
+        '/app/cumplimiento',
+        '/app/admin/dispositivos',
+      ];
+      const fusionadas = [...DE_VIAJES, ...DE_FLOTA];
       const antes = [
-        ...catalogo.filter((to) => !DE_VIAJES.includes(to)),
+        ...catalogo.filter((to) => !fusionadas.includes(to)),
         ...(catalogo.some((to) => DE_VIAJES.includes(to)) ? ['/app/viajes'] : []),
+        ...(catalogo.some((to) => DE_FLOTA.includes(to)) ? ['/app/flota'] : []),
       ].sort();
       const despues = navGroupsForMe(me, { rutas })
         .flatMap((x) => x.items.map((i) => i.to))

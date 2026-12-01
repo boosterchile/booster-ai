@@ -216,33 +216,48 @@ describe('Layout — armazón con menú superior (frente 8)', () => {
     );
   });
 
-  it('una pantalla dentro de Flota abre sus pestañas', () => {
+  // frente5-fusion-pantallas: Flota, Viajes y Empresa son una pantalla cada
+  // una; las pestañas quedan para las entradas del generador.
+  it('una pantalla dentro de Flota marca la entrada Flota, sin fila de pestañas', () => {
     rutaActual.pathname = '/app/vehiculos/v-1';
     renderLayout(
       <Layout me={buildMe([membership('e-1', 'Trans', { transportista: true })])} title="Vehículo">
         <div>x</div>
       </Layout>,
     );
-    const pestanas = screen.getByRole('navigation', { name: 'Secciones de Flota' });
-    expect(within(pestanas).getByRole('link', { name: 'Vehículos' })).toHaveAttribute(
+    const menu = screen.getByRole('navigation', { name: 'Navegación principal' });
+    expect(within(menu).getByRole('link', { name: 'Flota' })).toHaveAttribute(
       'aria-current',
       'page',
     );
-    expect(
-      within(pestanas).getByRole('link', { name: 'Seguimiento de flota' }),
-    ).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: /^Secciones de/ })).not.toBeInTheDocument();
   });
 
-  it('la fila de pestañas contiene lo que desborda: es relative y se desplaza en su caja', () => {
-    rutaActual.pathname = '/app/vehiculos';
+  it('una entrada con varias pantallas abre sus pestañas', () => {
+    rutaActual.pathname = '/app/sucursales';
     renderLayout(
-      <Layout me={buildMe([membership('e-1', 'Trans', { transportista: true })])} title="Vehículos">
+      <Layout me={buildMe([membership('e-1', 'Naviera Costera')])} title="Sucursales">
         <div>x</div>
       </Layout>,
     );
-    const lista = within(screen.getByRole('navigation', { name: 'Secciones de Flota' })).getByRole(
-      'list',
+    const pestanas = screen.getByRole('navigation', { name: 'Secciones de Mis cargas' });
+    expect(within(pestanas).getByRole('link', { name: 'Sucursales' })).toHaveAttribute(
+      'aria-current',
+      'page',
     );
+    expect(within(pestanas).getByRole('link', { name: 'Mis cargas' })).toBeInTheDocument();
+  });
+
+  it('la fila de pestañas contiene lo que desborda: es relative y se desplaza en su caja', () => {
+    rutaActual.pathname = '/app/sucursales';
+    renderLayout(
+      <Layout me={buildMe([membership('e-1', 'Naviera Costera')])} title="Sucursales">
+        <div>x</div>
+      </Layout>,
+    );
+    const lista = within(
+      screen.getByRole('navigation', { name: 'Secciones de Mis cargas' }),
+    ).getByRole('list');
     expect(lista).toHaveClass('relative', 'overflow-x-auto');
   });
 
@@ -308,6 +323,33 @@ describe('Layout — armazón con menú superior (frente 8)', () => {
       switchToMock.mock.invocationCallOrder[0] ?? 0,
     );
     rutaActual.pathname = '/app';
+  });
+
+  it('menú de cuenta: si la persona pulsa algo mientras cambia, no se la devuelve al Inicio', async () => {
+    switchToMock.mockClear();
+    navigateMock.mockClear();
+    // Mientras cambia la empresa, la persona pulsa una entrada del menú.
+    switchToMock.mockImplementationOnce(async () => {
+      fireEvent.pointerDown(document.body);
+    });
+    renderLayout(
+      <Layout
+        me={buildMe([membership('e-1', 'Naviera Costera'), membership('e-2', 'Frutas del Elqui')])}
+        title="Inicio"
+      >
+        <div>x</div>
+      </Layout>,
+    );
+    fireEvent.click(screen.getByTestId('menu-cuenta'));
+    fireEvent.click(
+      within(screen.getByRole('region', { name: 'Cambiar de empresa' })).getByRole('button', {
+        name: /Frutas del Elqui/,
+      }),
+    );
+    await waitFor(() => expect(switchToMock).toHaveBeenCalledWith('e-2'));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(navigateMock).toHaveBeenCalledTimes(1);
   });
 
   it('menú de cuenta: el personal de Booster puede volver al panel', () => {

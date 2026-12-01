@@ -1,15 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
-import { AlertTriangle, ArrowLeft, CheckCircle, Clock, ShieldAlert } from 'lucide-react';
+import { Link, Navigate } from '@tanstack/react-router';
+import { AlertTriangle, CheckCircle, Clock, ShieldAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { ChileanPlate } from '../components/ChileanPlate.js';
-import { Layout } from '../components/Layout.js';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
-import type { MeResponse } from '../hooks/use-me.js';
 import { api } from '../lib/api-client.js';
 import { useEmpresaScope } from '../lib/empresa-activa.js';
-
-type MeOnboarded = Extract<MeResponse, { needs_onboarding: false }>;
 
 const VEHICLE_DOC_LABELS: Record<string, string> = {
   revision_tecnica: 'Revisión técnica',
@@ -70,36 +66,26 @@ interface CumplimientoResponse {
   conductores: CumplimientoDriverDoc[];
 }
 
-/**
- * /app/cumplimiento — Dashboard de documentos del carrier que están
- * vencidos o por vencer. Surface dedicada para el flujo "cultura de
- * mantenimiento preventivo" — el dueño/admin entra y ve de un golpe qué
- * necesita renovar pronto en su flota o entre sus conductores.
- *
- * Solo visible a carriers (transportistas). Shipper no ve esto.
- */
+/** `/app/cumplimiento`: dirección anterior; lleva a la vista Documentos de Flota. */
 export function CumplimientoRoute() {
   return (
     <ProtectedRoute meRequirement="require-onboarded">
-      {(ctx) => {
-        if (ctx.kind !== 'onboarded') {
-          return null;
-        }
-        const empresa = ctx.me.active_membership?.empresa;
-        if (!empresa?.is_transportista) {
-          return (
-            <Layout me={ctx.me} title="Cumplimiento">
-              <NoCarrierPermission />
-            </Layout>
-          );
-        }
-        return <CumplimientoPage me={ctx.me} />;
-      }}
+      {(ctx) =>
+        ctx.kind === 'onboarded' ? (
+          <Navigate to="/app/flota" search={{ vista: 'documentos' }} replace />
+        ) : null
+      }
     </ProtectedRoute>
   );
 }
 
-function CumplimientoPage({ me }: { me: MeOnboarded }) {
+/**
+ * Documentos de camiones y conductores que están vencidos, faltan o vencen
+ * pronto: la vista «Documentos» de `/app/flota`
+ * (`.specs/frente5-fusion-pantallas` §1). Quien la monta ya comprobó que la
+ * empresa es transportista.
+ */
+export function PanelCumplimiento() {
   const scope = useEmpresaScope();
   const q = useQuery({
     queryKey: scope.key('cumplimiento'),
@@ -107,25 +93,15 @@ function CumplimientoPage({ me }: { me: MeOnboarded }) {
   });
 
   return (
-    <Layout me={me} title="Cumplimiento">
-      <div className="flex items-center gap-3">
-        <Link
-          to="/app"
-          className="inline-flex items-center gap-1 text-neutral-500 text-sm hover:text-neutral-700"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden />
-          Inicio
-        </Link>
-      </div>
-
-      <header className="mt-4 flex items-start gap-4">
+    <section aria-labelledby="documentos-titulo" data-testid="flota-documentos">
+      <header className="flex items-start gap-4">
         <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-amber-50 text-amber-700">
           <ShieldAlert className="h-6 w-6" aria-hidden />
         </div>
         <div>
-          <h1 className="font-bold text-3xl text-neutral-900 tracking-tight">
-            Cumplimiento normativo
-          </h1>
+          <h2 id="documentos-titulo" className="font-semibold text-neutral-900 text-xl">
+            Documentos de la flota
+          </h2>
           <p className="mt-1 max-w-2xl text-neutral-600 text-sm">
             Documentos del vehículo (revisión técnica, permiso de circulación, SOAP) y del conductor
             (licencia, examen psicotécnico) que están <strong>vencidos</strong>, que{' '}
@@ -278,21 +254,7 @@ function CumplimientoPage({ me }: { me: MeOnboarded }) {
           </p>
         </>
       )}
-    </Layout>
-  );
-}
-
-function NoCarrierPermission() {
-  return (
-    <div className="rounded-lg border border-neutral-200 bg-white p-6 shadow-sm">
-      <h2 className="font-semibold text-neutral-900 text-xl">Sin permisos</h2>
-      <p className="mt-2 text-neutral-600 text-sm">
-        El dashboard de cumplimiento es para empresas que operan como transportista.
-      </p>
-      <Link to="/app" className="mt-4 inline-block text-primary-600 underline">
-        Volver al inicio
-      </Link>
-    </div>
+    </section>
   );
 }
 
