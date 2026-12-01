@@ -205,9 +205,9 @@ describe('TrayectosTeltonikaRoute', () => {
     });
     renderPage();
     expect(await screen.findByText(/Todavía no tienes un Teltonika/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Vincular Teltonika' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Elegir el camión' })).toHaveAttribute(
       'href',
-      '/app/admin/dispositivos',
+      '/app/vehiculos',
     );
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });

@@ -46,12 +46,7 @@ export function InicioMixta({ me, soloLectura }: { me: MeOnboarded; soloLectura:
   // §4), pero el Inicio conserva su acceso directo, en el lugar de antes.
   const flags = flagsDe(me);
   if (flags.administrar && flags.ofertasCarga) {
-    const antesDe = accesosTransporte.findIndex((item) => item.to === '/app/admin/dispositivos');
-    accesosTransporte.splice(antesDe === -1 ? accesosTransporte.length : antesDe, 0, {
-      label: 'Zonas de matching',
-      to: '/app/zonas',
-      icon: MapPinned,
-    });
+    accesosTransporte.push({ label: 'Zonas de matching', to: '/app/zonas', icon: MapPinned });
   }
   const accesosGenerador = secciones.flatMap((seccion) =>
     seccion.heading === 'Generador' ? seccion.items : [],
