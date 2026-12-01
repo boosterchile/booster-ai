@@ -291,11 +291,12 @@ function ServiciosContratados({
                 <div className="max-w-xl">
                   <p className="font-medium text-neutral-900 text-sm">{s.nombre}</p>
                   <p className="mt-1 text-neutral-600 text-sm">{s.descripcion}</p>
-                  {/* D2: Dispositivos salió del menú; se llega desde aquí. */}
+                  {/* El equipo Teltonika se gestiona en la ficha de cada camión
+                      (`.specs/frente7-flota-diaria` §5); desde aquí se llega a la lista. */}
                   {s.nombre === 'Booster Fleet' && administra && (
                     <p className="mt-1 text-sm">
                       <Link
-                        to="/app/admin/dispositivos"
+                        to="/app/vehiculos"
                         data-testid="empresa-dispositivos"
                         className="font-medium text-primary-700 underline"
                       >

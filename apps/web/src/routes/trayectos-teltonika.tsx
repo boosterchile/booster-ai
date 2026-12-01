@@ -255,21 +255,15 @@ function ListadoTrayectos({
     return (
       <div className="mt-8 max-w-xl rounded-lg border border-neutral-200 bg-neutral-50 p-6">
         <p className="text-neutral-800">
-          Todavía no tienes un Teltonika vinculado a la flota. Vincula un dispositivo para auditar
-          los trayectos.
+          Todavía no tienes un Teltonika vinculado a la flota. Abre la ficha del camión y asocia su
+          equipo para auditar los trayectos.
         </p>
         <div className="mt-4 flex flex-wrap gap-3">
           <Link
-            to="/app/admin/dispositivos"
+            to="/app/vehiculos"
             className="inline-flex rounded-md bg-neutral-900 px-3 py-2 text-sm text-white"
           >
-            Vincular Teltonika
-          </Link>
-          <Link
-            to="/app/vehiculos"
-            className="inline-flex rounded-md border border-neutral-300 px-3 py-2 text-neutral-800 text-sm"
-          >
-            Ver vehículos
+            Elegir el camión
           </Link>
         </div>
       </div>

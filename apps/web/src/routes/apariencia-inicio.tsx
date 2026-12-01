@@ -7,7 +7,6 @@ import {
   Fuel,
   type LucideIcon,
   MapPinned,
-  Radio,
   Receipt,
   ShieldAlert,
   Truck,
@@ -349,12 +348,6 @@ const CARDS_ANTERIOR: Array<{
     icon: Fuel,
     title: 'Trayectos Teltonika',
     desc: 'Litros y consumo (km/L) para armar el costo de operación.',
-  },
-  {
-    to: '/app/admin/dispositivos',
-    icon: Radio,
-    title: 'Dispositivos pendientes',
-    desc: 'Aprueba dispositivos Teltonika que conectaron y asígnalos a vehículos.',
   },
 ];
 

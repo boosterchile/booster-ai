@@ -136,8 +136,7 @@ export type HrefInicio =
   | '/app/conductores'
   | '/app/cobra-hoy/historial'
   | '/app/liquidaciones'
-  | '/app/trayectos'
-  | '/app/admin/dispositivos';
+  | '/app/trayectos';
 
 export type FilaAtencion =
   | { kind: 'skeleton'; id: string }
@@ -884,12 +883,6 @@ function buildAccesos(datos: DatosInicio, ctx: ContextoInicio): AccesoVista[] {
         label: 'Trayectos',
         to: '/app/trayectos',
         testId: 'dashboard-link-trayectos',
-      }),
-      acceso({
-        id: 'dispositivos',
-        label: 'Dispositivos',
-        to: '/app/admin/dispositivos',
-        testId: 'dashboard-link-dispositivos',
       }),
     );
   }

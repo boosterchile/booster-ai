@@ -11,7 +11,6 @@ import {
   MapPinned,
   Package,
   PackagePlus,
-  Radio,
   Receipt,
   ShieldAlert,
   Truck,
@@ -132,7 +131,6 @@ export function navSectionsForMe(
         to: '/app/trayectos',
         icon: Fuel,
       });
-      transporte.push({ label: 'Dispositivos', to: '/app/admin/dispositivos', icon: Radio });
     }
     sections.push({ heading: 'Transporte', items: transporte });
   }
@@ -183,9 +181,6 @@ function navFleet(opts: { flags: FlagsCapacidad; esDueno: boolean; rutas: boolea
     { label: 'Conductores', to: '/app/conductores', icon: Users },
     { label: 'Cumplimiento', to: '/app/cumplimiento', icon: ShieldAlert },
   );
-  if (esAdmin) {
-    flota.push({ label: 'Dispositivos', to: '/app/admin/dispositivos', icon: Radio });
-  }
 
   const viajes: NavItem[] = [{ label: 'Servicios', to: '/app/servicios', icon: ClipboardList }];
   if (opts.rutas) {
@@ -220,7 +215,6 @@ const DENTRO_DE_FLOTA = [
   '/app/vehiculos',
   '/app/conductores',
   '/app/cumplimiento',
-  '/app/admin/dispositivos',
 ];
 
 /** Grupo del menú superior (frente 8, `.specs/frente8-menu-superior`). */
@@ -266,7 +260,6 @@ const GRUPO_POR_RUTA: Record<string, NavGroupId> = {
   '/app/vehiculos': 'flota',
   '/app/conductores': 'flota',
   '/app/cumplimiento': 'flota',
-  '/app/admin/dispositivos': 'flota',
   '/app/servicios': 'viajes',
   '/app/rutas': 'viajes',
   '/app/cobra-hoy/historial': 'viajes',
@@ -322,7 +315,8 @@ export function navGroupsForMe(me: MeOnboarded, opciones: { rutas?: boolean } = 
   }
 
   // §1: Flota también es una sola pantalla. Seguimiento, Trayectos,
-  // Vehículos, Conductores, Cumplimiento y Dispositivos quedan dentro.
+  // Vehículos, Conductores y Cumplimiento quedan dentro. El equipo Teltonika
+  // se gestiona en la ficha de cada camión (`.specs/frente7-flota-diaria` §5).
   const deFlota = porGrupo.get('flota');
   if (deFlota && deFlota.length > 0) {
     porGrupo.set('flota', [

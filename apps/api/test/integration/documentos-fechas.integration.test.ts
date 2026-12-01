@@ -192,4 +192,40 @@ describe('integration: fechas de los documentos de vehículo y conductor', () =>
         .fecha_emision,
     ).toBeNull();
   });
+
+  // `.specs/frente7-flota-diaria` §4, criterio 2.
+  test('conductor: una licencia con vencimiento posterior actualiza la fecha de la ficha', async () => {
+    const { eq } = await import('drizzle-orm');
+    const ficha = async () =>
+      (
+        await handle.db
+          .select({ licenseExpiry: schema.conductores.licenseExpiry })
+          .from(schema.conductores)
+          .where(eq(schema.conductores.id, conductorId))
+      ).at(0)?.licenseExpiry;
+    expect(await ficha()).toBe('2027-06-01');
+
+    const renovada = await enviar(`/documentos/conductor/${conductorId}`, 'POST', {
+      tipo: 'licencia_conducir',
+      fecha_vencimiento: '2031-06-01',
+    });
+    expect(renovada.status).toBe(201);
+    expect(await ficha()).toBe('2031-06-01');
+
+    // Una licencia más antigua que la de la ficha no la retrocede.
+    const antigua = await enviar(`/documentos/conductor/${conductorId}`, 'POST', {
+      tipo: 'licencia_conducir',
+      fecha_vencimiento: '2025-01-01',
+    });
+    expect(antigua.status).toBe(201);
+    expect(await ficha()).toBe('2031-06-01');
+
+    // Otro documento del conductor no toca la licencia.
+    const otro = await enviar(`/documentos/conductor/${conductorId}`, 'POST', {
+      tipo: 'certificado_salud',
+      fecha_vencimiento: '2035-01-01',
+    });
+    expect(otro.status).toBe(201);
+    expect(await ficha()).toBe('2031-06-01');
+  });
 });
