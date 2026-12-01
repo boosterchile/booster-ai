@@ -33,7 +33,9 @@ overrides:
   # Quitar cuando esas apps declaren hono ^4.13.11 / node-server ^2.1.3.
   "hono@<4.13.11": ">=4.13.11 <5"
   "@hono/node-server@<2.1.3": ">=2.1.3 <3"
-  "websocket-driver@<0.7.5": ">=0.7.5"
+  # 2026-12-01: GHSA-v36f-rjg3-3v46 (critical) y una high vía api → firebase-admin
+  # → @firebase/database → faye-websocket (acepta >=0.5.1).
+  "websocket-driver@<0.8.0": ">=0.8.0"
   # 2026-10-06 (follow-up npm-audit-high-critical-2026-10): GHSA-p6vx-979v-rg4c (critical)
   # vía @tanstack/router-core; GHSA-xjh9-v7x6-24jw + GHSA-x8mw-p69m-v3mx vía firebase-admin.
   "seroval@<1.6.2": ">=1.6.2"

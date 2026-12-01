@@ -129,8 +129,8 @@ describe('GET / — las solicitudes abiertas de todas las empresas', () => {
   });
 });
 
-describe('POST /:id/resolver — con la fuente CAN configurada (.specs/frente2-cierre D3)', () => {
-  it('pasa la fuente CAN al servicio para escribirla en el camión', async () => {
+describe('POST /:id/resolver — sin elegir fuente (.specs/fuente-combustible-por-datos D3)', () => {
+  it('una fuente en el cuerpo (pantalla anterior) se ignora: resuelve sin escribirla', async () => {
     resolver.mockResolvedValue({
       resultado: 'resuelta',
       solicitud: {
@@ -149,20 +149,15 @@ describe('POST /:id/resolver — con la fuente CAN configurada (.specs/frente2-c
       body: JSON.stringify({ fuente_combustible_can: '83' }),
     });
     expect(res.status).toBe(200);
-    expect(resolver).toHaveBeenCalledWith({
-      db,
-      id: SOLICITUD,
-      resueltaPor: 'admin-id',
-      fuenteCombustibleCan: '83',
-    });
+    expect(resolver).toHaveBeenCalledWith({ db, id: SOLICITUD, resueltaPor: 'admin-id' });
   });
 
-  it('una fuente CAN fuera del conjunto: 400 sin resolver', async () => {
+  it('un cuerpo que no es un objeto JSON: 400 sin resolver', async () => {
     resolver.mockReset();
     const res = await (await app()).request(`/${SOLICITUD}/resolver`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ fuente_combustible_can: '99' }),
+      body: JSON.stringify(['83']),
     });
     expect(res.status).toBe(400);
     expect(resolver).not.toHaveBeenCalled();

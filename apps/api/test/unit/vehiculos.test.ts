@@ -2284,40 +2284,34 @@ describe('capacidad de estanque y fuente CAN', () => {
     return { res, stub };
   }
 
-  it('create sin datos persiste sin_sensor y capacidad null', async () => {
+  it('create sin datos persiste capacidad null, y un vehículo nuevo no tiene fuente detectada', async () => {
     const { res, stub } = await post(base);
     expect(res.status).toBe(201);
     const body = (await res.json()) as {
-      vehicle: { capacidad_estanque_l: number | null; fuente_combustible_can: string };
+      vehicle: { capacidad_estanque_l: number | null; fuente_detectada: string | null };
     };
-    expect(body.vehicle.fuente_combustible_can).toBe('sin_sensor');
+    expect(body.vehicle.fuente_detectada).toBeNull();
+    expect(body.vehicle).not.toHaveProperty('fuente_combustible_can');
     expect(body.vehicle.capacidad_estanque_l).toBeNull();
-    const inserted = stub.spies.valuesInsert.mock.calls[0]?.[0] as {
-      fuenteCombustibleCan: string;
-      capacidadEstanqueL: number | null;
-    };
-    expect(inserted.fuenteCombustibleCan).toBe('sin_sensor');
+    const inserted = stub.spies.valuesInsert.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(inserted).not.toHaveProperty('fuenteCombustibleCan');
     expect(inserted.capacidadEstanqueL).toBeNull();
   });
 
-  it('persiste capacidad válida y la fuente (personal de Booster), y el GET de detalle las devuelve', async () => {
+  it('persiste capacidad válida, y el GET de detalle la devuelve con la fuente detectada', async () => {
     const stub = makeDbStub({
-      insertRows: [buildVehicleRow({ capacidadEstanqueL: 200, fuenteCombustibleCan: '84' })],
-      selectRows: [buildVehicleRow({ capacidadEstanqueL: 200, fuenteCombustibleCan: '84' })],
+      insertRows: [buildVehicleRow({ capacidadEstanqueL: 200 })],
+      selectRows: [{ ...buildVehicleRow({ capacidadEstanqueL: 200 }), fuente_detectada: 'nivel' }],
     });
-    const app = await buildApp(stub.db, { impersonatedBy: 'admin-booster' });
+    const app = await buildApp(stub.db, { role: 'dueno' });
     const created = await app.request('/vehiculos', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ...base, capacidad_estanque_l: 200, fuente_combustible_can: '84' }),
+      body: JSON.stringify({ ...base, capacidad_estanque_l: 200 }),
     });
     expect(created.status).toBe(201);
-    const createdBody = (await created.json()) as {
-      vehicle: { capacidad_estanque_l: number; fuente_combustible_can: string };
-    };
-    expect(createdBody.vehicle).toMatchObject({
+    expect(((await created.json()) as { vehicle: unknown }).vehicle).toMatchObject({
       capacidad_estanque_l: 200,
-      fuente_combustible_can: '84',
     });
 
     const detail = await app.request(`/vehiculos/${VEHICLE_ID}`);
@@ -2325,12 +2319,13 @@ describe('capacidad de estanque y fuente CAN', () => {
     const detailBody = (await detail.json()) as {
       vehicle: {
         capacidad_estanque_l: number;
-        fuente_combustible_can: string;
+        fuente_detectada: string | null;
         capacity_kg: number;
       };
     };
     expect(detailBody.vehicle.capacidad_estanque_l).toBe(200);
-    expect(detailBody.vehicle.fuente_combustible_can).toBe('84');
+    expect(detailBody.vehicle.fuente_detectada).toBe('nivel');
+    expect(detailBody.vehicle).not.toHaveProperty('fuente_combustible_can');
     expect(detailBody.vehicle.capacity_kg).toBe(3500);
   });
 
@@ -2343,14 +2338,7 @@ describe('capacidad de estanque y fuente CAN', () => {
     }
   });
 
-  it('fuente fuera del conjunto → 400 (antes de mirar quién la manda)', async () => {
-    const { res } = await post({ ...base, fuente_combustible_can: '85' });
-    expect(res.status).toBe(400);
-    const body = (await res.json()) as { error: { issues: Array<{ message: string }> } };
-    expect(body.error.issues[0]?.message).toMatch(/fuente CAN/i);
-  });
-
-  it('despachador no puede editar estanque ni fuente, y sí puede cambiar kg', async () => {
+  it('despachador no puede editar el estanque, y sí puede cambiar kg', async () => {
     const prohibido = await post({ ...base, capacidad_estanque_l: 200 }, 'despachador');
     expect(prohibido.res.status).toBe(403);
     const prohibidoBody = (await prohibido.res.json()) as { code: string; message: string };
@@ -2371,42 +2359,51 @@ describe('capacidad de estanque y fuente CAN', () => {
     const body = (await ok.json()) as { vehicle: { capacity_kg: number; capacity_m3: number } };
     expect(body.vehicle.capacity_kg).toBe(4000);
     expect(body.vehicle.capacity_m3).toBe(12);
-
-    const no = await app.request(`/vehiculos/${VEHICLE_ID}`, {
-      method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ fuente_combustible_can: '89' }),
-    });
-    expect(no.status).toBe(403);
   });
 });
 
 /**
- * `.specs/frente2-cierre` §3.4 (D3): la fuente CAN de combustible la configura
- * el personal de Booster; el dueño y el admin de la empresa la piden.
+ * `.specs/fuente-combustible-por-datos` D2: la fuente se detecta desde los
+ * datos. Nadie la elige: el alta y la edición ignoran el campo, y la lectura
+ * devuelve lo que manda el equipo.
  */
-describe('fuente CAN: solo el personal de Booster', () => {
-  const patchFuente = (app: Hono) =>
-    app.request(`/vehiculos/${VEHICLE_ID}`, {
-      method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ fuente_combustible_can: '83' }),
-    });
-
+describe('fuente de combustible detectada, no elegida (D2)', () => {
   it.each(['dueno', 'admin'] as const)(
-    '%s de la empresa que manda la fuente en el PATCH → 403 con code claro, sin escribir',
+    '%s que manda la fuente en el PATCH → 200 y la fuente no se escribe',
     async (role) => {
-      const stub = makeDbStub({ selectRows: [buildVehicleRow({ bodyType: 'plano' })] });
-      const res = await patchFuente(await buildApp(stub.db, { role }));
-      expect(res.status).toBe(403);
-      const body = (await res.json()) as { code: string; message: string };
-      expect(body.code).toBe('fuente_can_solo_booster');
-      expect(body.message).toMatch(/la configura Booster/i);
-      expect(stub.spies.updateFn).not.toHaveBeenCalled();
+      const stub = makeDbStub({
+        selectRows: [buildVehicleRow({ bodyType: 'plano' })],
+        updateRows: [buildVehicleRow({ bodyType: 'plano', capacidadEstanqueL: 300 })],
+      });
+      const res = await (await buildApp(stub.db, { role })).request(`/vehiculos/${VEHICLE_ID}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ fuente_combustible_can: '83', capacidad_estanque_l: 300 }),
+      });
+      expect(res.status).toBe(200);
+      const set = stub.spies.setUpdate.mock.calls[0]?.[0] as Record<string, unknown>;
+      expect(set).not.toHaveProperty('fuenteCombustibleCan');
+      expect(set.capacidadEstanqueL).toBe(300);
     },
   );
 
-  it('el dueño que manda la fuente al crear el vehículo → 403, sin insertar', async () => {
+  it('el personal de Booster tampoco la escribe', async () => {
+    const stub = makeDbStub({
+      selectRows: [buildVehicleRow({ bodyType: 'plano' })],
+      updateRows: [buildVehicleRow({ bodyType: 'plano', capacidadEstanqueL: 300 })],
+    });
+    const app = await buildApp(stub.db, { role: 'dueno', impersonatedBy: 'admin-booster' });
+    const res = await app.request(`/vehiculos/${VEHICLE_ID}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ fuente_combustible_can: '89', capacidad_estanque_l: 300 }),
+    });
+    expect(res.status).toBe(200);
+    const set = stub.spies.setUpdate.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(set).not.toHaveProperty('fuenteCombustibleCan');
+  });
+
+  it('el dueño que manda la fuente al crear el vehículo → 201, sin escribirla', async () => {
     const stub = makeDbStub({ insertRows: [buildVehicleRow()] });
     const app = await buildApp(stub.db, { role: 'dueno' });
     const res = await app.request('/vehiculos', {
@@ -2421,60 +2418,31 @@ describe('fuente CAN: solo el personal de Booster', () => {
         fuente_combustible_can: '84',
       }),
     });
-    expect(res.status).toBe(403);
-    expect(((await res.json()) as { code: string }).code).toBe('fuente_can_solo_booster');
-    expect(stub.spies.insertFn).not.toHaveBeenCalled();
+    expect(res.status).toBe(201);
+    const inserted = stub.spies.valuesInsert.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(inserted).not.toHaveProperty('fuenteCombustibleCan');
   });
 
-  it('el dueño sigue editando la capacidad del estanque', async () => {
+  it('la lista devuelve la fuente detectada de cada vehículo, y nunca la etiqueta', async () => {
     const stub = makeDbStub({
-      selectRows: [buildVehicleRow({ bodyType: 'plano' })],
-      updateRows: [buildVehicleRow({ bodyType: 'plano', capacidadEstanqueL: 300 })],
+      selectRows: [
+        { ...buildVehicleRow(), fuente_detectada: 'contador_y_nivel' },
+        { ...buildVehicleRow({ id: 'v-2' }), fuente_detectada: null },
+        { ...buildVehicleRow({ id: 'v-3' }), fuente_detectada: 'otra_cosa' },
+      ],
     });
-    const app = await buildApp(stub.db, { role: 'dueno' });
-    const res = await app.request(`/vehiculos/${VEHICLE_ID}`, {
-      method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ capacidad_estanque_l: 300 }),
-    });
+    const res = await (await buildApp(stub.db, { role: 'dueno' })).request('/vehiculos');
     expect(res.status).toBe(200);
-  });
-
-  it('el personal de Booster con acceso al panel la edita', async () => {
-    const stub = makeDbStub({
-      selectRows: [buildVehicleRow({ bodyType: 'plano' })],
-      updateRows: [buildVehicleRow({ bodyType: 'plano', fuenteCombustibleCan: '83' })],
-    });
-    const app = await buildApp(stub.db, {
-      role: 'dueno',
-      user: { isPlatformAdmin: true, status: 'activo' },
-    });
-    const res = await patchFuente(app);
-    expect(res.status).toBe(200);
-    const set = stub.spies.setUpdate.mock.calls[0]?.[0] as { fuenteCombustibleCan: string };
-    expect(set.fuenteCombustibleCan).toBe('83');
-  });
-
-  it('el personal de Booster impersonando a la empresa la edita', async () => {
-    const stub = makeDbStub({
-      selectRows: [buildVehicleRow({ bodyType: 'plano' })],
-      updateRows: [buildVehicleRow({ bodyType: 'plano', fuenteCombustibleCan: '83' })],
-    });
-    const app = await buildApp(stub.db, { role: 'dueno', impersonatedBy: 'admin-booster' });
-    const res = await patchFuente(app);
-    expect(res.status).toBe(200);
-    const set = stub.spies.setUpdate.mock.calls[0]?.[0] as { fuenteCombustibleCan: string };
-    expect(set.fuenteCombustibleCan).toBe('83');
-  });
-
-  it('una cuenta marcada como personal pero no activa no la edita', async () => {
-    const stub = makeDbStub({ selectRows: [buildVehicleRow({ bodyType: 'plano' })] });
-    const app = await buildApp(stub.db, {
-      role: 'dueno',
-      user: { isPlatformAdmin: true, status: 'suspendido' },
-    });
-    const res = await patchFuente(app);
-    expect(res.status).toBe(403);
+    const body = (await res.json()) as { vehicles: Record<string, unknown>[] };
+    expect(body.vehicles.map((v) => v.fuente_detectada)).toEqual([
+      'contador_y_nivel',
+      null,
+      // Un valor que no es una fuente conocida no se muestra.
+      null,
+    ]);
+    for (const v of body.vehicles) {
+      expect(v).not.toHaveProperty('fuente_combustible_can');
+    }
   });
 });
 
@@ -2489,14 +2457,14 @@ describe('POST /vehiculos/:id/pedir-booster', () => {
     id: SOLICITUD_ID,
     empresaId: EMPRESA_ID,
     vehiculoId: VEHICLE_ID,
-    tipo: 'configurar_fuente_combustible',
+    tipo: 'configurar_equipo_combustible',
     estado: 'abierta',
     creadaPor: 'u-1',
     creadaEn: new Date('2026-11-26T12:00:00Z'),
     resueltaEn: null,
     resueltaPor: null,
   };
-  const pedir = (app: Hono, body: unknown = { tipo: 'configurar_fuente_combustible' }) =>
+  const pedir = (app: Hono, body: unknown = { tipo: 'configurar_equipo_combustible' }) =>
     app.request(`/vehiculos/${VEHICLE_ID}/pedir-booster`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -2515,7 +2483,7 @@ describe('POST /vehiculos/:id/pedir-booster', () => {
     expect(await res.json()).toEqual({
       solicitud: {
         id: SOLICITUD_ID,
-        tipo: 'configurar_fuente_combustible',
+        tipo: 'configurar_equipo_combustible',
         estado: 'abierta',
         vehiculo_id: VEHICLE_ID,
         creada_en: '2026-11-26T12:00:00.000Z',
@@ -2525,7 +2493,7 @@ describe('POST /vehiculos/:id/pedir-booster', () => {
       db: stub.db,
       empresaId: EMPRESA_ID,
       vehiculoId: VEHICLE_ID,
-      tipo: 'configurar_fuente_combustible',
+      tipo: 'configurar_equipo_combustible',
       creadaPor: 'u-1',
     });
   });
@@ -2566,10 +2534,19 @@ describe('POST /vehiculos/:id/pedir-booster', () => {
     const res = await app.request('/vehiculos/no-es-uuid/pedir-booster', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ tipo: 'configurar_fuente_combustible' }),
+      body: JSON.stringify({ tipo: 'configurar_equipo_combustible' }),
     });
     expect(res.status).toBe(404);
     expect(stub.spies.selectFn).not.toHaveBeenCalled();
+  });
+
+  it('ya no se pide la fuente: el tipo anterior → 400 (D3)', async () => {
+    const stub = makeDbStub({ selectRows: [{ id: VEHICLE_ID }] });
+    const res = await pedir(await buildApp(stub.db, { role: 'dueno' }), {
+      tipo: 'configurar_fuente_combustible',
+    });
+    expect(res.status).toBe(400);
+    expect(pedirABooster).not.toHaveBeenCalled();
   });
 
   it('un tipo que no existe → 400', async () => {

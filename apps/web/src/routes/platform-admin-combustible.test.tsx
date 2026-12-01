@@ -141,7 +141,6 @@ describe('PlatformAdminCombustibleRoute', () => {
     const filaDom = within(await screen.findByTestId('combustible-KFKW23'));
     expect(get).toHaveBeenCalledWith('/admin/plataforma/combustible');
     expect(filaDom.getByText('Transportes Uno')).toBeInTheDocument();
-    expect(filaDom.getByText('Configurado: IO 83')).toBeInTheDocument();
     expect(filaDom.getByTestId('detectada-KFKW23')).toHaveTextContent('Envía contador y nivel');
     expect(filaDom.getByText('5,28 L por punto')).toBeInTheDocument();
     expect(filaDom.getByText('medido en 13 ciclos')).toBeInTheDocument();
@@ -214,7 +213,8 @@ describe('PlatformAdminCombustibleRoute', () => {
     const user = userEvent.setup();
     wrap(<PlatformAdminCombustibleRoute />);
     const filaDom = within(await screen.findByTestId('combustible-FHJS10'));
-    expect(filaDom.getByText('Configurado: Sin sensor')).toBeInTheDocument();
+    // La etiqueta configurada ya no se muestra (D2): solo lo que envía el equipo.
+    expect(filaDom.queryByText(/Configurado/)).toBeNull();
     expect(filaDom.getByTestId('detectada-FHJS10')).toHaveTextContent('No envía combustible');
     await user.click(screen.getByRole('button', { name: 'Ver el detalle de FHJS10' }));
     expect(screen.getByTestId('lo-que-envia')).toHaveTextContent(
