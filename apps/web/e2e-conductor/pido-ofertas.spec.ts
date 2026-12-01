@@ -213,7 +213,7 @@ test.describe('«Pido ofertas»: el generador publica sin precio, dos transporti
     await generador.goto('/app/cargas');
     await generador
       .getByRole('row', { name: new RegExp(codigo) })
-      .getByRole('link', { name: /Ver/ })
+      .getByRole('link', { name: `Elegir transportista: ${codigo}` })
       .click();
     await expect(generador.getByRole('heading', { level: 1 })).toHaveText(codigo);
     const panel = generador.getByTestId('elegir-transportista');

@@ -185,6 +185,38 @@ Todo lo que sigue está hecho, salvo lo que dice «Falta» al final.
 
 **Falta del frente 6**: los avisos de §4.5, incluido el de la invitación; y correr el E2E en CI, que necesita `PRICING_V3_ACTIVATED` en el api del E2E (`e2e-pr.yml`, archivo protegido) y revisar antes qué cambia en las demás pruebas con ese interruptor encendido. En local pasa con los dos interruptores.
 
+### Frente 7, Mis cargas con «qué pasa ahora»: lo construido
+
+Maqueta `GeneradorMisCargas` (`docs/design/rediseno-2026-11-25`). Hoy la lista muestra el estado de cada carga y nada más: el generador tiene que abrir cada una para saber si le toca hacer algo.
+
+**Entradas**: el listado de cargas del generador (`GET /trip-requests-v2`), que gana cuatro campos por carga, sin quitar ninguno: `forma_asignacion`, `plazo_eleccion_hasta`, `postulantes` (postulaciones vigentes) y `retirado_en` (cuándo se registró el retiro).
+
+**Salidas**
+
+- **Regla pura** `quePasaAhora` (`apps/web/src/lib/que-pasa-ahora.ts`): de una carga activa y la hora sale la etiqueta, una frase, lo que va en «Transportista» y la acción. Todo lo que dice sale de datos que existen:
+
+| Situación | Etiqueta | Frase | Acción |
+|---|---|---|---|
+| Hay postulantes y falta elegir | **Te toca a ti** | cuántos postularon (u ofrecieron, en «Pido ofertas») y hasta cuándo se puede elegir | Elegir transportista |
+| Buscando, automática | Buscando transportista | hace cuánto se publicó y cuántos la evalúan; si las invitaciones vencieron, que sigue abierta hasta el retiro | Ver |
+| Buscando, «Elijo yo» o «Pido ofertas» sin postulantes | Esperando postulantes | que todavía nadie postuló y hasta cuándo dura el plazo | Ver |
+| Buscando, «Directa» | Esperando respuesta | que el invitado tiene hasta el plazo para aceptar | Ver |
+| Asignada | Asignada | cuándo es el retiro; si la ventana ya terminó, que el retiro no se ha registrado | Ver |
+| En camino | En camino | a qué hora se retiró | Ver en el mapa |
+| Borrador | Borrador | que no está publicada | Ver |
+
+- **Mis cargas** (`/app/cargas`): la tabla de cargas activas pasa a Carga, Estado, Qué pasa ahora, Transportista y Acción. Las que esperan una elección van primero y destacadas. El título resume: cuántas cargas activas hay y cuántas esperan que el generador elija. En el teléfono, la misma información en tarjetas.
+- El historial no cambia.
+
+**Fuera** (la maqueta lo muestra y este frente no lo construye): las pestañas Entregadas y Borradores, el buscador, la tarjeta «Última entrega» y la hora estimada de llegada, que hoy no es un dato del listado. Tampoco promete avisos («te avisamos»): los de §4.5 no existen todavía.
+
+**Criterios**
+
+- Una carga en `esperando_eleccion` sale primera, con «Te toca a ti», el número de postulantes y un enlace «Elegir transportista» a su detalle.
+- Ninguna carga activa queda sin frase: una prueba recorre todos los estados activos y todas las formas.
+- Con el api anterior (sin los campos nuevos) la pantalla no falla: cae a la frase del estado.
+- El E2E de «Elijo yo» comprueba en Mis cargas que la carga con dos postulantes dice «Te toca a ti».
+
 ### Frente 3, «Elijo yo»: lo construido y lo que falta
 
 **API, hecho** (interruptor `ASIGNACION_FORMAS_ACTIVAS`, vacío por defecto: con él apagado publicar con «Elijo yo» responde 422 y nada cambia):
