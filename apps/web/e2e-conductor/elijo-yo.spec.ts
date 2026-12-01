@@ -146,11 +146,24 @@ test.describe('«Elijo yo»: el generador publica, dos transportistas postulan y
     await postular(dos, codigo);
 
     // 3. El generador ve a los dos, en el orden del matching, y nadie está asignado.
+    //    Mis cargas lo dice sin abrir la carga: va primera, «Te toca a ti»
+    //    (frente 7 de la spec).
     await generador.goto('/app/cargas');
-    await generador
-      .getByRole('row', { name: new RegExp(codigo) })
-      .getByRole('link', { name: /Ver/ })
-      .click();
+    await expect(generador.getByTestId('resumen-cargas')).toContainText(
+      'espera que elijas transportista',
+    );
+    const fila = generador.getByTestId('carga-activa').first();
+    await expect(fila).toContainText(codigo);
+    await expect(fila.getByTestId('carga-etiqueta')).toHaveText('Te toca a ti');
+    await expect(fila).toContainText('2 transportistas postularon. Puedes elegir hasta');
+    await expect(fila).toContainText('Por elegir');
+    informe['Mis cargas dice'] = (await fila.innerText()).replace(/\s+/g, ' ').trim();
+    await revisarPantalla(generador, '/app/cargas (una carga espera elección)');
+    await test.info().attach('mis-cargas.png', {
+      body: await generador.screenshot(),
+      contentType: 'image/png',
+    });
+    await fila.getByRole('link', { name: `Elegir transportista: ${codigo}` }).click();
     await expect(generador.getByRole('heading', { level: 1 })).toHaveText(codigo);
     await expect(generador.getByText('Esperando tu elección').first()).toBeVisible();
     const panel = generador.getByTestId('elegir-transportista');

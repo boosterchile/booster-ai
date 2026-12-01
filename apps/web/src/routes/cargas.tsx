@@ -27,6 +27,7 @@ import {
 import { SolicitarCambioForm } from '../components/cambios/SolicitarCambioForm.js';
 import { UltimaSolicitudCambio } from '../components/cambios/UltimaSolicitudCambio.js';
 import { BajaCarga, EstadoBajaCarga, type ModoBaja } from '../components/cargas/BajaCarga.js';
+import { CargasActivas } from '../components/cargas/CargasActivas.js';
 import {
   ContactoYNotasCard,
   type DatosLibresCarga,
@@ -88,6 +89,7 @@ import {
 } from '../lib/lugares-guardados.js';
 import { plazoEnPalabras } from '../lib/postulacion.js';
 import type { Medicion, PresentacionHuella } from '../lib/presentacion-huella.js';
+import { resumenDeActivas } from '../lib/que-pasa-ahora.js';
 
 type MeOnboarded = Extract<MeResponse, { needs_onboarding: false }>;
 
@@ -112,6 +114,13 @@ interface TripSummary {
   created_at: string;
   /** ISO string si el certificado de carbono ya fue emitido, sino null. */
   certificate_issued_at: string | null;
+  /** Para «qué pasa ahora» en Mis cargas. Ausentes en un API anterior. */
+  forma_asignacion?: string;
+  plazo_eleccion_hasta?: string | null;
+  postulantes?: number | null;
+  ofertas_pendientes?: number | null;
+  transportista_nombre?: string | null;
+  retirado_en?: string | null;
 }
 
 interface TripDetail extends TripSummary {
@@ -323,8 +332,10 @@ function CargasListPage({ me }: { me: MeOnboarded }) {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="font-bold text-3xl text-neutral-900 tracking-tight">Mis cargas</h1>
-          <p className="mt-1 text-neutral-600 text-sm">
-            Crea cargas, sigue el estado del matching y recibe certificados de huella de carbono.
+          <p className="mt-1 text-neutral-600 text-sm" data-testid="resumen-cargas">
+            {tripsQ.data
+              ? resumenDeActivas(tripsQ.data.filter((t) => ESTADOS_CARGA_ACTIVOS.has(t.status)))
+              : 'Crea cargas, sigue en qué está cada una y recibe certificados de huella de carbono.'}
           </p>
         </div>
         {puedePublicar && (
@@ -355,7 +366,7 @@ function CargasListPage({ me }: { me: MeOnboarded }) {
               <section className="mt-6">
                 <h2 className="font-semibold text-lg text-neutral-900">Cargas activas</h2>
                 <p className="mt-1 text-neutral-500 text-xs">
-                  En búsqueda de transportista, asignadas o en ruta.
+                  En qué está cada una y qué puedes hacer ahora.
                 </p>
                 {activas.length === 0 ? (
                   <div className="mt-3 rounded-md border border-neutral-200 border-dashed bg-white p-10 text-center">
@@ -375,7 +386,7 @@ function CargasListPage({ me }: { me: MeOnboarded }) {
                     )}
                   </div>
                 ) : (
-                  <CargasTable trips={activas} />
+                  <CargasActivas cargas={activas} />
                 )}
               </section>
 
