@@ -66,6 +66,20 @@ El login por RUT admite 5 intentos cada 15 minutos por RUT y cuenta también los
 - La siembra contra una base y un Identity Platform reales: no se pudo ejecutar fuera de staging, porque rechaza el emulador. Su primera corrida es la del PO.
 - Las pruebas con sesión: dependen de esa siembra.
 
+## Conductor de prueba (2026-12-01)
+
+**Pedido por el PO en el chat el 2026-12-01** («Agrégalo a la siembra»), para probar en staging la foto de entrega por el flujo normal: solo un conductor asignado puede confirmar la entrega y adjuntar la foto, y staging tenía solo los dos dueños.
+
+- **Entrada:** `SEED_E2E_CLAVE_CONDUCTOR`, seis dígitos, con las mismas guardas que las otras dos claves.
+- **Salida:** `seed-staging-e2e.ts` crea o actualiza un conductor de «Transportes Van Oosterwyk» (RUT ficticio `19900003-9`): cuenta en Identity Platform, clave numérica, membresía `conductor` activa y su ficha en `conductores`. Queda con la cuenta ya activada, para entrar por RUT y clave sin el PIN que el alta envía por WhatsApp. `seed-staging-e2e.sh` genera su clave y deja en GitHub `STAGING_E2E_CONDUCTOR_RUT` (variable) y `STAGING_E2E_CONDUCTOR_CLAVE` (secreto).
+- **Fuera de alcance:** una prueba de la suite `apps/web/e2e/` que use al conductor. `e2e-staging.yml` no cambia y todavía no lee esos valores.
+
+### Criterios de éxito
+
+- [ ] La siembra, corrida por el PO, crea el conductor y deja 3 variables y 3 secretos.
+- [ ] El conductor inicia sesión en staging por RUT y clave y llega a `/app/conductor`.
+- [ ] Lint y typecheck del api en verde.
+
 ## Fuera de alcance
 
 - La suite local (`e2e-conductor/`, `e2e-local/`), que funciona y es check obligatorio.
