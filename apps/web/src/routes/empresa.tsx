@@ -4,6 +4,11 @@ import { Leaf } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Layout } from '../components/Layout.js';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
+import {
+  InvitacionRetornos,
+  RetornosConCarga,
+  useRetornosDelMes,
+} from '../components/retornos/RetornosDelMes.js';
 import type { MeResponse } from '../hooks/use-me.js';
 import { ApiError, api } from '../lib/api-client.js';
 import { flagsDe } from '../lib/capacidades.js';
@@ -258,6 +263,8 @@ function ServiciosContratados({
     });
   }
   const tieneSpot = empresa.is_generador_carga || empresa.recibe_ofertas_carga !== false;
+  // `.specs/retornos-vacios`: el dato propio de la empresa en Booster Spot.
+  const retornos = useRetornosDelMes({ enabled: empresa.is_transportista });
   servicios.push({
     nombre: 'Booster Spot',
     descripcion: empresa.is_transportista
@@ -295,6 +302,15 @@ function ServiciosContratados({
                         Equipos instalados en tus camiones
                       </Link>
                     </p>
+                  )}
+                  {s.nombre === 'Booster Spot' && empresa.is_transportista && (
+                    <div className="mt-2 empty:hidden">
+                      {s.contratado ? (
+                        <RetornosConCarga datos={retornos} />
+                      ) : (
+                        <InvitacionRetornos datos={retornos} />
+                      )}
+                    </div>
                   )}
                   {!s.contratado && (
                     <p className="mt-1 text-neutral-700 text-sm">
