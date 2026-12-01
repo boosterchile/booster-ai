@@ -1,6 +1,6 @@
 # Retornos vacíos y kilómetros vacíos evitados
 
-**Estado**: propuesta (pedida por el PO el 2026-11-30). Define un dato nuevo que se muestra al cliente y agrega una lectura al API, así que se acepta con el visto del PO y sus respuestas a «Decisiones para el PO».
+**Estado**: aceptada por el PO el 2026-12-01, con las cuatro decisiones de «Decisiones del PO» (pedida el 2026-11-30). Define un dato nuevo que se muestra al cliente y agrega una lectura al API.
 **Completa**: el frente 5 de `docs/design/rediseno-2026-11-25/FRENTES.md`, viñetas «Nuevo: el dato de retornos vacíos del mes y de kilómetros vacíos evitados» y «Lo que no está contratado […] aparece como una invitación, con un dato propio de esa empresa».
 **Se apoya en**: ADR-021 §6.4 (retorno vacío atribuido al tramo con carga), `actualizar-factor-matching.ts` (la misma geometría), ADR-091 (sello «Estimado») y `.specs/frente5-dos-servicios/`.
 **Maquetas**: `TransportistaSoloFleet` («Tus camiones volvieron vacíos 14 veces este mes»), `TransportistaOfertas` («4 fueron retornos: 310 km que no hiciste vacío») y `TransportistaEmpresa`.
@@ -22,7 +22,7 @@ Ninguna de las dos sirve como cifra del mes: la primera queda congelada antes de
 
 **El retorno de un viaje** es el tramo desde su destino de vuelta a su origen. Su largo es la distancia en línea recta entre ambos por 1,3, el mismo factor vial que ya usan el certificado y el seguimiento público. Se usan las coordenadas del viaje; si falta alguna, el centro de la región, como hoy.
 
-**El viaje siguiente** de un camión es el primero que ese mismo camión retira después de la entrega, dentro de la ventana de retorno (decisión R1).
+**El viaje siguiente** de un camión es el primero que ese mismo camión retira después de la entrega, dentro de la ventana de retorno: 48 horas (decisión R1).
 
 **Fracción cubierta** `f`, entre 0 y 1: cuánto del retorno quedó cubierto por el viaje siguiente. Es la regla de `calcularFactorMatchingGeo`, que hoy solo recibe regiones, aplicada a los puntos del viaje cuando existen:
 
@@ -91,12 +91,14 @@ Los retornos por resolver no entran en ninguna cifra y la respuesta dice cuánto
 5. La cifra de retornos vacíos y la de kilómetros son las mismas en Empresa y en el Inicio de Booster Fleet solo (`una-sola-verdad.spec.ts` las compara).
 6. Toda cifra de kilómetros vacíos sale con el sello «Estimado».
 
-## Decisiones para el PO
+## Decisiones del PO
 
-- **R1 · Ventana de retorno.** Cuánto después de la entrega puede retirar el viaje siguiente para contar como retorno con carga. Recomiendo **48 horas**. El certificado usa 7 días para su propio cálculo, pero ahí el error favorece al cliente en una cifra que hoy casi nunca se activa; aquí una ventana larga contaría como «retorno con carga» un viaje retirado cinco días después, con el camión ya de vuelta en su base, e inflaría los kilómetros evitados. La alternativa es 7 días, para tener una sola regla.
-- **R2 · Umbral de «con carga».** Recomiendo `f ≥ 0,5`: el viaje siguiente cubre al menos la mitad del retorno. La alternativa es contar cualquier `f > 0`.
-- **R3 · Quién se lleva el mérito.** Recomiendo mostrar el total y, aparte, la parte de Booster Spot. La alternativa es mostrar solo lo de Booster Spot.
-- **R4 · Texto de la invitación.** Recomiendo decir siempre «según los viajes registrados en Booster». La maqueta dice «Tus camiones volvieron vacíos 14 veces», que afirma más de lo que el dato sabe.
+Tomadas el 2026-12-01; el PO aceptó las cuatro recomendaciones.
+
+- **R1 · Ventana de retorno: 48 horas.** Es cuánto después de la entrega puede retirar el viaje siguiente para contar como retorno con carga. El certificado usa 7 días para su propio cálculo, pero ahí el error favorece al cliente en una cifra que hoy casi nunca se activa; aquí una ventana larga contaría como «retorno con carga» un viaje retirado cinco días después, con el camión ya de vuelta en su base, e inflaría los kilómetros evitados. Se descartó usar 7 días para tener una sola regla: quedan dos ventanas distintas, esta y la del certificado.
+- **R2 · Umbral de «con carga»: `f ≥ 0,5`.** El viaje siguiente cubre al menos la mitad del retorno. Se descartó contar cualquier `f > 0`.
+- **R3 · Quién se lleva el mérito: el total y, aparte, la parte de Booster Spot.** Se descartó mostrar solo lo de Booster Spot.
+- **R4 · Texto de la invitación: siempre «según los viajes registrados en Booster».** La maqueta dice «Tus camiones volvieron vacíos 14 veces», que afirma más de lo que el dato sabe.
 
 ## Lo que hay hoy en prod (2026-11-30, solo lectura)
 
