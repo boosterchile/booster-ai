@@ -521,6 +521,24 @@ describe('BoosterFleetRoute', () => {
     expect(screen.getByText(/más mantenciones/)).toBeInTheDocument();
   });
 
+  // `.specs/frente7-flota-diaria` §2.
+  it('cada documento pendiente lleva al formulario con el dueño y el tipo puestos', async () => {
+    entrar(panel());
+    await screen.findByText('Revisión técnica');
+    expect(
+      screen.getByRole('link', { name: 'Subir Revisión técnica de la patente AAAA11' }),
+    ).toHaveAttribute(
+      'href',
+      `/app/flota/documentos/subir?de=vehiculo&id=${VEHICULO}&tipo=revision_tecnica`,
+    );
+    expect(
+      screen.getByRole('link', { name: 'Subir Licencia de conducir de Ana Soto' }),
+    ).toHaveAttribute(
+      'href',
+      `/app/flota/documentos/subir?de=conductor&id=${CONDUCTOR}&tipo=licencia_conducir`,
+    );
+  });
+
   it('con más de seis documentos pendientes despliega el resto en el mismo lugar', async () => {
     const datos = panel();
     const tipos = [

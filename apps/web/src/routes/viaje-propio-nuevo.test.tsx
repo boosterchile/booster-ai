@@ -43,7 +43,8 @@ vi.mock('../lib/api-client.js', async () => {
   };
 });
 
-const { ViajePropioNuevoRoute } = await import('./viaje-propio-nuevo.js');
+const { ViajePropioNuevoRoute, mensajeApi } = await import('./viaje-propio-nuevo.js');
+const { ApiError } = await import('../lib/api-client.js');
 
 function makeMe(over: { role?: string; transportista?: boolean } = {}): MeOnboarded {
   return {
@@ -110,5 +111,26 @@ describe('formToBody — correo del cliente externo (.specs/frente2-cierre D2)',
       correo: 'compras@vina.cl',
     });
     expect(formToBody({ ...base, externo_correo: '' }).cliente).not.toHaveProperty('correo');
+  });
+});
+
+// `.specs/frente7-flota-diaria` §6: lo que falló en el recorrido del E2E.
+describe('mensajeApi', () => {
+  it('explica el rechazo por generador sin vínculo en vez de mostrar el código', () => {
+    const texto = mensajeApi(
+      new ApiError(403, 'generador_sin_vinculo', null, 'generador_sin_vinculo'),
+    );
+    expect(texto).toMatch(/ya hiciste un viaje en Booster/);
+    expect(texto).toMatch(/cliente externo/);
+    expect(texto).not.toMatch(/generador_sin_vinculo/);
+  });
+
+  it('conserva los mensajes de los demás rechazos', () => {
+    expect(mensajeApi(new ApiError(404, 'generador_not_found', null, 'x'))).toBe(
+      'No encontramos esa empresa generadora en Booster.',
+    );
+    expect(mensajeApi(new Error('sin red'))).toBe(
+      'No pudimos crear el viaje. Intenta de nuevo en unos segundos.',
+    );
   });
 });

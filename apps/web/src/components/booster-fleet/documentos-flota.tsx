@@ -9,55 +9,83 @@ import { type HallazgoDocumental, TONO_DOCUMENTO, contar } from './reglas.js';
 const VISIBLES = 6;
 const ENLACE = 'whitespace-nowrap font-medium text-primary-700 text-sm hover:underline';
 
-/** Un documento pendiente, con el enlace a la ficha donde se resuelve. */
-export function AlertaDocumental({ hallazgo }: { hallazgo: HallazgoDocumental }) {
+/**
+ * Un documento pendiente. La patente o el nombre abren la ficha; «Subir
+ * documento» abre el formulario que lo resuelve
+ * (`.specs/frente7-flota-diaria` §2), solo para quien puede escribir.
+ */
+export function AlertaDocumental({
+  hallazgo,
+  puedeSubir,
+}: {
+  hallazgo: HallazgoDocumental;
+  puedeSubir: boolean;
+}) {
   const nombre = hallazgo.de === 'vehiculo' ? `la patente ${hallazgo.quien}` : hallazgo.quien;
   const etiqueta = `Abrir ficha de ${nombre}`;
+  const quien =
+    hallazgo.de === 'vehiculo' ? (
+      <Patente>{hallazgo.quien}</Patente>
+    ) : (
+      <span>{hallazgo.quien}</span>
+    );
   return (
     <li className="flex items-center justify-between gap-3 border-neutral-200 border-t px-4 py-2.5">
       <div className="min-w-0">
         <div className="flex items-center gap-2 font-medium text-neutral-900 text-sm">
           <MarcaTono tono={TONO_DOCUMENTO[hallazgo.estado]} />
-          {hallazgo.de === 'vehiculo' ? <Patente>{hallazgo.quien}</Patente> : hallazgo.quien}
+          {hallazgo.de === 'vehiculo' ? (
+            <Link
+              to="/app/vehiculos/$id"
+              params={{ id: hallazgo.id }}
+              aria-label={etiqueta}
+              className="hover:underline"
+            >
+              {quien}
+            </Link>
+          ) : (
+            <Link
+              to="/app/conductores/$id"
+              params={{ id: hallazgo.id }}
+              aria-label={etiqueta}
+              className="hover:underline"
+            >
+              {quien}
+            </Link>
+          )}
         </div>
         <p className="mt-0.5 text-neutral-600 text-xs">
           <span className="font-semibold text-neutral-900">{hallazgo.documento}</span> ·{' '}
           {hallazgo.texto}
         </p>
       </div>
-      {hallazgo.de === 'vehiculo' ? (
+      {puedeSubir ? (
         <Link
-          to="/app/vehiculos/$id"
-          params={{ id: hallazgo.id }}
-          aria-label={etiqueta}
+          to="/app/flota/documentos/subir"
+          search={{ de: hallazgo.de, id: hallazgo.id, tipo: hallazgo.tipo }}
+          aria-label={`Subir ${hallazgo.documento} de ${nombre}`}
           className={ENLACE}
         >
-          Abrir ficha
+          Subir documento
         </Link>
-      ) : (
-        <Link
-          to="/app/conductores/$id"
-          params={{ id: hallazgo.id }}
-          aria-label={etiqueta}
-          className={ENLACE}
-        >
-          Abrir ficha
-        </Link>
-      )}
+      ) : null}
     </li>
   );
 }
 
 /**
  * Documentos pendientes de vehículos y conductores, ya ordenados. Muestra
- * seis y despliega el resto en el mismo lugar. No sube ni edita archivos.
+ * seis y despliega el resto en el mismo lugar.
  */
 export function DocumentosFlota({
   documental,
   hallazgos,
+  puedeSubir,
 }: {
   documental: PanelBoosterFleet['documental'];
   hallazgos: readonly HallazgoDocumental[];
+  /** `gestionarFlota`: dueño, administrador y despachador. */
+  puedeSubir: boolean;
 }) {
   const [todos, setTodos] = useState(false);
   const visibles = todos ? hallazgos : hallazgos.slice(0, VISIBLES);
@@ -87,7 +115,7 @@ export function DocumentosFlota({
       ) : (
         <ul>
           {visibles.map((hallazgo) => (
-            <AlertaDocumental key={hallazgo.clave} hallazgo={hallazgo} />
+            <AlertaDocumental key={hallazgo.clave} hallazgo={hallazgo} puedeSubir={puedeSubir} />
           ))}
         </ul>
       )}

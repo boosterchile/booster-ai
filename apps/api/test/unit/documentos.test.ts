@@ -91,10 +91,15 @@ function makeDbStub(opts: {
   const deleteWhere = vi.fn(() => ({ returning: deleteReturning }));
   const del = vi.fn(() => ({ where: deleteWhere }));
 
+  const db = { select, insert, update, delete: del };
+  // La transacción del stub corre sobre el mismo objeto.
+  const transaction = vi.fn((fn: (tx: typeof db) => unknown) => fn(db));
+
   return {
-    db: { select, insert, update, delete: del } as unknown as Parameters<
+    db: { ...db, transaction } as unknown as Parameters<
       typeof import('../../src/routes/documentos.js').createDocumentosRoutes
     >[0]['db'],
+    set,
   };
 }
 
@@ -375,6 +380,37 @@ describe('documentos conductor routes', () => {
     expect(res.status).toBe(201);
     const body = (await res.json()) as { documento: { tipo: string } };
     expect(body.documento.tipo).toBe('curso_b6');
+  });
+
+  // `.specs/frente7-flota-diaria` §4.
+  it('POST /conductor/:id con una licencia posterior a la ficha actualiza la ficha', async () => {
+    const stub = makeDbStub({
+      selectQueue: [[{ id: CONDUCTOR_ID, licenseExpiry: '2020-03-01' }]],
+      insertRows: [buildDriverDocRow({ tipo: 'licencia_conducir' })],
+    });
+    const app = await buildDocumentosApp(stub.db, { role: 'dueno' });
+    const res = await app.request(`/documentos/conductor/${CONDUCTOR_ID}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ tipo: 'licencia_conducir', fecha_vencimiento: '2030-03-01' }),
+    });
+    expect(res.status).toBe(201);
+    expect(stub.set).toHaveBeenCalledWith(expect.objectContaining({ licenseExpiry: '2030-03-01' }));
+  });
+
+  it('POST /conductor/:id con una licencia anterior a la ficha no la toca', async () => {
+    const stub = makeDbStub({
+      selectQueue: [[{ id: CONDUCTOR_ID, licenseExpiry: '2032-03-01' }]],
+      insertRows: [buildDriverDocRow({ tipo: 'licencia_conducir' })],
+    });
+    const app = await buildDocumentosApp(stub.db, { role: 'dueno' });
+    const res = await app.request(`/documentos/conductor/${CONDUCTOR_ID}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ tipo: 'licencia_conducir', fecha_vencimiento: '2030-03-01' }),
+    });
+    expect(res.status).toBe(201);
+    expect(stub.set).not.toHaveBeenCalled();
   });
 
   it('POST /conductor/:id conductor ajeno → 404', async () => {
