@@ -142,13 +142,15 @@ Interruptor: `directa` en `ASIGNACION_FORMAS_ACTIVAS`. Apagada, publicar con la 
 - **Matching**: la carga se le ofrece solo al invitado, tenga o no zona en la región. Nadie más la ve entre las cargas abiertas ni puede reclamarla. Aceptar asigna, como en la automática.
 - **Si no acepta**: la carga pasa a la forma siguiente y se oferta como cualquiera. Ocurre de inmediato si el invitado rechaza; al vencer el plazo, por el trabajo `/admin/jobs/cerrar-plazos-asignacion`; y en el mismo matching si el invitado ya no puede recibir cargas o desistió de esa carga. «Elijo yo» como forma siguiente parte un plazo nuevo; si ya no cabe, queda automática. Queda el evento `plazo_eleccion_vencido` con `forma: 'directa'` y el motivo. A quien rechazó la invitación no se le vuelve a ofrecer esa carga.
 - **Pantallas**: en «Cómo se asigna», la opción «Directa» con «A quién invitas», «Plazo para responder» y «Si no acepta, la carga pasa a»; deshabilitada, con el motivo, si el generador no tiene transportistas conocidos. En la carga del generador, «Invitaste a …» con el plazo y la forma siguiente. En la oferta del transportista, el aviso de que el generador lo invitó directamente.
-- **Pruebas**: reglas en `packages/matching-algorithm`; `asignacion-directa.integration.test.ts`; y el E2E `e2e-conductor/directa.spec.ts`, que **se salta mientras el api del E2E no tenga `directa` encendida** (`e2e-pr.yml` es un archivo protegido: encenderla ahí necesita el permiso del PO).
+- **Pruebas**: reglas en `packages/matching-algorithm`; `asignacion-directa.integration.test.ts`; y el E2E `e2e-conductor/directa.spec.ts`, que corre en CI desde que el api del E2E tiene `directa` encendida (#1181, con permiso del PO del 2026-12-01).
 
 **Falta del frente 5**: el aviso al transportista de la invitación directa (§4.5).
 
-### Frente 6, «Pido ofertas»: lo que se construye
+### Frente 6, «Pido ofertas»: lo construido
 
 **Dos interruptores.** La forma existe solo con `pido_ofertas` en `ASIGNACION_FORMAS_ACTIVAS` **y** `PRICING_V3_ACTIVATED` encendido (§7, «Dinero»): sin tasa congelada en la carga no hay cómo pasar de lo que pide el transportista a lo que paga el generador. Con el segundo apagado, publicar con la forma responde 422 `precios_nuevos_no_activos` y `GET /formas-asignacion` no la ofrece. `PRICING_V3_ACTIVATED` sigue apagado en producción hasta cerrar los frentes 4 y 5 de `.specs/comision-dentro-del-precio/` (la liquidación y el cobro todavía suman la comisión encima): este frente deja la forma construida y probada, no encendida.
+
+Todo lo que sigue está hecho, salvo lo que dice «Falta» al final.
 
 **Entradas**
 
@@ -165,6 +167,9 @@ Interruptor: `directa` en `ASIGNACION_FORMAS_ACTIVAS`. Apagada, publicar con la 
 - **Elegir** (`POST /:id/elegir` y el vencimiento del plazo en la carga inmediata): en la misma transacción fija `viajes.precio_propuesto_clp = P` y la asignación acuerda `R`. Desde ahí la carga se lee como cualquier carga con precio (desglose, IVA y total del generador).
 - **Orden** (decisión 4): el del matching; el precio no entra a la fórmula. La pantalla deja ordenar por precio. El vencimiento del plazo asigna al primero del orden del matching, no al más barato.
 - **Desistimiento**: la carga vuelve a pedir ofertas sin precio. Si ya no cabe un plazo, vuelve como automática con el precio que el generador había aceptado.
+- **Después de asignar** (`precio-para-generador.ts`): en el detalle de su carga el generador recibía el precio acordado con el transportista y el evento `asignacion_creada` con ese mismo monto. En una carga con tasa congelada ahora recibe el precio del viaje, y el evento sale sin el monto. **Decisión de implementación, a la vista del PO**: vale para toda carga con tasa congelada, no solo «Pido ofertas», porque ADR-095 §3 dice que el generador nunca ve lo que recibe el transportista; sin tasa congelada los dos montos son el mismo y nada cambia. La propuesta de cambio de una carga asignada sigue como está (frente 4 de `comision-dentro-del-precio`).
+- **Editar la carga**: no cambia la forma ni el máximo, y la carga sigue sin precio aunque el cuerpo traiga uno.
+- **Aviso por WhatsApp de la invitación**: no sale. La plantilla aprobada lleva el precio y esta invitación no lo tiene; el transportista la ve en la aplicación.
 - **Pantallas**: en «Cómo se asigna», la opción «Pido ofertas» con plazo, invitados y «Precio máximo (opcional)», y el campo de precio del formulario fuera. En la oferta del transportista, «Lo que quieres recibir» con el máximo a la vista y «Postular». En la carga del generador, el precio de cada postulante y «Ordenar por precio».
 - **Observabilidad**: `asignacion_postulaciones_total` y `asignacion_elecciones_total` llevan la forma.
 
@@ -175,6 +180,10 @@ Interruptor: `directa` en `ASIGNACION_FORMAS_ACTIVAS`. Apagada, publicar con la 
 - Con `PRICING_V3_ACTIVATED` apagado no se puede publicar con la forma aunque esté en `ASIGNACION_FORMAS_ACTIVAS`.
 - Las formas automática, «Elijo yo» y «Directa» no cambian: sus pruebas pasan sin tocar.
 - E2E `e2e-conductor/pido-ofertas.spec.ts`: el generador publica con máximo, dos transportistas ofertan precios distintos, el generador ve los dos precios del viaje y elige. Se salta donde el api no ofrece la forma (el api del E2E de CI no tiene `PRICING_V3_ACTIVATED`).
+
+**Pruebas**: `packages/pricing-engine/src/oferta-de-precio.test.ts` (la regla, con más de 100.000 combinaciones de máximo, tasa y oferta), `precio-postulacion.test.ts`, `precio-para-generador.test.ts`, `asignacion-al-publicar.test.ts`, las rutas (`trip-requests-v2-asignacion`, `offers`, `marketplace-reclamar-precio`), `test/integration/pido-ofertas.integration.test.ts` (7, contra Postgres) y las de pantalla (`OfferCard`, `ElegirTransportista`, `cargas-como-se-asigna`, `postulacion`).
+
+**Falta del frente 6**: los avisos de §4.5, incluido el de la invitación; y correr el E2E en CI, que necesita `PRICING_V3_ACTIVATED` en el api del E2E (`e2e-pr.yml`, archivo protegido) y revisar antes qué cambia en las demás pruebas con ese interruptor encendido. En local pasa con los dos interruptores.
 
 ### Frente 3, «Elijo yo»: lo construido y lo que falta
 
