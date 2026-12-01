@@ -255,6 +255,11 @@ module "service_api" {
     # storage_unavailable y la entrega se confirma igual.
     DELIVERY_EVIDENCE_BUCKET = google_storage_bucket.delivery_evidence.name
 
+    # .specs/archivo-documentos-flota — bucket privado de los archivos de los
+    # documentos de camiones y conductores. Sin esto, subir un archivo
+    # responde 503 storage_unavailable y el documento se guarda sin archivo.
+    FLEET_DOCUMENTS_BUCKET = google_storage_bucket.fleet_documents.name
+
     # P3.d — Cloud Scheduler invoca /admin/jobs/* con OIDC firmado por
     # este SA. El middleware createAuthMiddleware valida claims.email
     # contra esto. Sin esta env var los endpoints /admin/jobs/* responden

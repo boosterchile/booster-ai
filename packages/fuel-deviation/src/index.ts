@@ -1,4 +1,5 @@
 export * from './analyze-fuel.js';
+export * from './detect-source.js';
 export * from './level-consumption.js';
 export * from './load-calibration.js';
 export * from './reconcile.js';

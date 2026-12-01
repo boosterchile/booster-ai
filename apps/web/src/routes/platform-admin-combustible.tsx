@@ -1,6 +1,7 @@
 import {
   type AnalisisCombustible,
   type DesviacionDetencion,
+  type FuenteDetectada,
   listaAnalisisCombustiblePlataformaSchema,
 } from '@booster-ai/shared-schemas';
 import { Button } from '@booster-ai/ui-components';
@@ -60,6 +61,17 @@ const DOS_DECIMALES = new Intl.NumberFormat('es-CL', {
   maximumFractionDigits: 2,
 });
 const ENTERO = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 0 });
+
+/** Lo que envía el equipo, detectado desde los datos (`.specs/fuente-combustible-por-datos`). */
+/** Porcentaje de puntos: sin «,0» cuando es entero. */
+const PORCENTAJE = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 1 });
+
+const TEXTO_FUENTE_DETECTADA: Record<FuenteDetectada, string> = {
+  contador_y_nivel: 'Envía contador y nivel',
+  contador: 'Envía solo el contador',
+  nivel: 'Envía solo el nivel',
+  ninguna: 'No envía combustible',
+};
 
 function fecha(iso: string): string {
   const d = new Date(iso);
@@ -157,7 +169,7 @@ function RevisionCombustible() {
   if (vehiculos.length === 0) {
     return (
       <p className="mt-6 rounded-lg border border-neutral-300 border-dashed p-6 text-center text-neutral-600 text-sm">
-        Ningún camión tiene la fuente de combustible configurada.
+        Ningún camión con equipo tiene un análisis de combustible todavía.
       </p>
     );
   }
@@ -220,7 +232,15 @@ function FilaCamion({
       <td className="px-3 py-2">
         <span className="block font-mono text-neutral-900">{fila.patente}</span>
         <span className="block text-neutral-600 text-xs">{fila.empresa.nombre}</span>
-        <span className="block text-neutral-600 text-xs">{fuente}</span>
+        <span className="block text-neutral-600 text-xs">Configurado: {fuente}</span>
+        {a ? (
+          <span
+            data-testid={`detectada-${fila.patente}`}
+            className={`block text-xs ${a.fuente_detectada.fuente === 'ninguna' ? 'text-neutral-600' : 'font-medium text-neutral-900'}`}
+          >
+            {TEXTO_FUENTE_DETECTADA[a.fuente_detectada.fuente]}
+          </span>
+        ) : null}
       </td>
       {a ? (
         <>
@@ -279,11 +299,48 @@ function FilaCamion({
   );
 }
 
+function LoQueEnvia({ deteccion }: { deteccion: AnalisisCombustible['fuente_detectada'] }) {
+  const { contador, nivel } = deteccion;
+  return (
+    <section data-testid="lo-que-envia">
+      <h3 className="font-semibold text-neutral-900">
+        Lo que envía el equipo en 30 días ({ENTERO.format(deteccion.puntos)} puntos)
+      </h3>
+      <ul className="mt-1 space-y-1 text-neutral-700">
+        <li>
+          <span className="font-medium text-neutral-900">
+            Contador del motor (IO 83): {contador.detectado ? 'sí' : 'no'}
+          </span>
+          {' · '}
+          {PORCENTAJE.format(contador.porcentaje_puntos)} % de los puntos
+          {contador.avance_l != null ? ` · avanzó ${ENTERO.format(contador.avance_l)} L` : ''}
+          {contador.ultima_lectura_en
+            ? ` · última lectura ${fecha(contador.ultima_lectura_en)}`
+            : ' · sin lecturas'}
+        </li>
+        <li>
+          <span className="font-medium text-neutral-900">
+            Nivel en porcentaje (IO 89): {nivel.detectado ? 'sí' : 'no'}
+          </span>
+          {' · '}
+          {PORCENTAJE.format(nivel.porcentaje_puntos)} % de los puntos ·{' '}
+          {plural(nivel.valores_distintos, 'valor distinto', 'valores distintos')}
+          {nivel.ultima_lectura_en
+            ? ` · última lectura ${fecha(nivel.ultima_lectura_en)}`
+            : ' · sin lecturas'}
+        </li>
+      </ul>
+    </section>
+  );
+}
+
 function Detalle({ analisis }: { analisis: AnalisisCombustible }) {
   const det = analisis.balance_detenciones;
   const mes = analisis.balance_mes;
   return (
     <div className="space-y-4 text-sm">
+      <LoQueEnvia deteccion={analisis.fuente_detectada} />
+
       <section>
         <h3 className="font-semibold text-neutral-900">Bajas en una detención</h3>
         {analisis.desviaciones.length === 0 ? (

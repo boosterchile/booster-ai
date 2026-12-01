@@ -9,7 +9,7 @@ import { z } from 'zod';
  */
 
 /** Sube cuando cambia el método: un análisis de otra versión se trata como ausente. */
-export const VERSION_METODO_COMBUSTIBLE = 2;
+export const VERSION_METODO_COMBUSTIBLE = 3;
 
 /** Días de telemetría que mira el análisis. */
 export const DIAS_ANALISIS_COMBUSTIBLE = 30;
@@ -43,6 +43,32 @@ export const desviacionDetencionSchema = z.object({
 });
 export type DesviacionDetencion = z.infer<typeof desviacionDetencionSchema>;
 
+/**
+ * Lo que envía el equipo en la ventana del análisis
+ * (`.specs/fuente-combustible-por-datos`): contador del motor (IO 83) y nivel
+ * en porcentaje (IO 89), con los datos que justifican la detección.
+ */
+export const fuenteDetectadaSchema = z.enum(['contador_y_nivel', 'contador', 'nivel', 'ninguna']);
+export type FuenteDetectada = z.infer<typeof fuenteDetectadaSchema>;
+
+export const deteccionFuenteSchema = z.object({
+  fuente: fuenteDetectadaSchema,
+  puntos: z.number().int().min(0),
+  contador: z.object({
+    detectado: z.boolean(),
+    porcentaje_puntos: z.number().min(0).max(100),
+    ultima_lectura_en: z.string().nullable(),
+    avance_l: z.number().nullable(),
+  }),
+  nivel: z.object({
+    detectado: z.boolean(),
+    porcentaje_puntos: z.number().min(0).max(100),
+    ultima_lectura_en: z.string().nullable(),
+    valores_distintos: z.number().int().min(0),
+  }),
+});
+export type DeteccionFuente = z.infer<typeof deteccionFuenteSchema>;
+
 export const analisisCombustibleSchema = z.object({
   version_metodo: z.number().int(),
   calculado_en: z.string(),
@@ -51,6 +77,7 @@ export const analisisCombustibleSchema = z.object({
   puntos: z.number().int().min(0),
   /** La fuente CAN del camión cuando se calculó (`83`, `89`, `84` o `sin_sensor`). */
   fuente_combustible_can: z.string(),
+  fuente_detectada: deteccionFuenteSchema,
   calibracion: z.object({
     litros_por_punto: z.number().nullable(),
     /** `camion`: ciclos del contador del motor. `cargas`: cargas registradas contra la subida del nivel. */

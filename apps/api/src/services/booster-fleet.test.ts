@@ -12,6 +12,22 @@ function analisisConConfirmada(): AnalisisCombustible {
     hasta: '2026-11-29T12:00:00.000Z',
     puntos: 40_000,
     fuente_combustible_can: '83',
+    fuente_detectada: {
+      fuente: 'contador_y_nivel',
+      puntos: 40_000,
+      contador: {
+        detectado: true,
+        porcentaje_puntos: 100,
+        ultima_lectura_en: '2026-11-29T11:59:00.000Z',
+        avance_l: 3000,
+      },
+      nivel: {
+        detectado: true,
+        porcentaje_puntos: 100,
+        ultima_lectura_en: '2026-11-29T11:59:00.000Z',
+        valores_distintos: 90,
+      },
+    },
     calibracion: {
       litros_por_punto: 5.6,
       origen: 'camion',
