@@ -490,6 +490,16 @@ const platformAdminCombustibleRoute = createRoute({
   ),
 });
 
+// ADR-095 §4 — desistimientos, causas y suspensiones.
+const platformAdminDesistimientosRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/app/platform-admin/desistimientos',
+  component: lazyRouteComponent(
+    () => import('./routes/platform-admin-desistimientos.js'),
+    'PlatformAdminDesistimientosRoute',
+  ),
+});
+
 // T10-24 / ADR-012 Capa 2 — observatorio urbano (vista interna).
 const platformAdminObservatorioRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -807,6 +817,7 @@ const routeTree = rootRoute.addChildren([
   platformAdminFlotaRoute,
   platformAdminSolicitudesRoute,
   platformAdminCombustibleRoute,
+  platformAdminDesistimientosRoute,
   platformAdminStakeholdersRoute,
   platformAdminObservatorioRoute,
   platformAdminImpersonarRoute,

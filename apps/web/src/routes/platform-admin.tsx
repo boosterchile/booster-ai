@@ -43,6 +43,7 @@ const ACCESOS: ReadonlyArray<{
     | '/app/platform-admin/flota'
     | '/app/platform-admin/solicitudes'
     | '/app/platform-admin/combustible'
+    | '/app/platform-admin/desistimientos'
     | '/app/platform-admin/stakeholders'
     | '/app/platform-admin/matching'
     | '/app/platform-admin/observability'
@@ -96,6 +97,12 @@ const ACCESOS: ReadonlyArray<{
     title: 'Revisión de combustible',
     desc: 'El análisis de combustible de cada camión: bajas sin confirmar, capacidad a revisar y cargas que no calzan.',
     testId: 'combustible-link',
+  },
+  {
+    to: '/app/platform-admin/desistimientos',
+    title: 'Desistimientos',
+    desc: 'Los transportistas que desistieron tarde o no se presentaron: acreditar o rechazar su causa y ver las empresas suspendidas.',
+    testId: 'desistimientos-link',
   },
   {
     to: '/app/platform-admin/stakeholders',

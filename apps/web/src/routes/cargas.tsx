@@ -40,6 +40,7 @@ import {
   type ModalidadCarga,
   SeccionComercial,
 } from '../components/comercial/SeccionComercial.js';
+import { NoSePresento } from '../components/desistimiento/NoSePresento.js';
 import { CifraHuella } from '../components/huella/CifraHuella.js';
 import { TablaMedicion } from '../components/huella/TablaMedicion.js';
 import { comunaDesdeDireccion } from '../components/inicio-transportista/modelo.js';
@@ -2175,6 +2176,21 @@ function CargaDetallePage({ me }: { me: MeOnboarded }) {
         (trip.status === 'ofertas_enviadas' || trip.status === 'esperando_eleccion') && (
           <div className="mb-6">
             <ElegirTransportista tripId={trip.id} puedeElegir={flagsDe(me).publicarCarga} />
+          </div>
+        )}
+
+      {/* ADR-095 §4: con la ventana terminada y el viaje aún asignado, el
+          generador puede declarar que el transportista no se presentó. */}
+      {trip &&
+        trip.status === 'asignado' &&
+        flagsDe(me).publicarCarga &&
+        trip.pickup_window_end != null &&
+        new Date(trip.pickup_window_end).getTime() < Date.now() && (
+          <div className="mb-6">
+            <NoSePresento
+              tripId={trip.id}
+              transportista={tripQ.data?.assignment?.empresa_legal_name ?? null}
+            />
           </div>
         )}
 
