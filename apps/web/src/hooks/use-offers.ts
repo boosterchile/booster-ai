@@ -23,6 +23,11 @@ export interface OfferTripRequestPayload {
   forma_asignacion?: string;
   /** Hasta cuándo elige el generador. */
   plazo_eleccion_hasta?: string | null;
+  /**
+   * «Pido ofertas»: lo más que puede pedir el transportista, ya convertido a
+   * lo que recibe. Null = sin tope, o la carga no pide ofertas.
+   */
+  maximo_a_recibir_clp?: number | null;
 }
 
 export type { OfferStatus } from '../lib/estados-carga.js';
@@ -32,7 +37,11 @@ export interface OfferPayload {
   status: OfferStatus;
   /** Score 0-1 (de-normalizado del entero ×1000 que guarda el DB). */
   score: number;
-  proposed_price_clp: number;
+  /**
+   * Lo que recibe el transportista. Null en una invitación de «Pido ofertas»
+   * que todavía no responde: el precio lo pone él al postular.
+   */
+  proposed_price_clp: number | null;
   suggested_vehicle_id: string | null;
   /**
    * Cómo saldrá la huella con el camión sugerido (`.specs/frente2-cierre` D4).
@@ -147,8 +156,13 @@ export function useEcoPreview(offerId: string, opts: { enabled?: boolean } = {})
 
 export function useAcceptOfferMutation() {
   const queryClient = useQueryClient();
-  return useMutation<AcceptResponse, ApiError, { offerId: string }>({
-    mutationFn: ({ offerId }) => api.post<AcceptResponse>(`/offers/${offerId}/accept`, {}),
+  return useMutation<AcceptResponse, ApiError, { offerId: string; precioNetoClp?: number }>({
+    mutationFn: ({ offerId, precioNetoClp }) =>
+      api.post<AcceptResponse>(
+        `/offers/${offerId}/accept`,
+        // «Pido ofertas»: lo que el transportista quiere recibir.
+        precioNetoClp !== undefined ? { precio_neto_clp: precioNetoClp } : {},
+      ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['offers'] });
     },

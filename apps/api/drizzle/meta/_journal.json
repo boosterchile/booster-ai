@@ -708,6 +708,13 @@
       "when": 1782518400440,
       "tag": "0100_varias_asignaciones_por_viaje",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1782604800440,
+      "tag": "0101_oferta_sin_precio",
+      "breakpoints": true
     }
   ]
 }

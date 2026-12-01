@@ -221,6 +221,10 @@ async function sustituirAsignacion(
       status: 'esperando_match',
       formaAsignacion: forma as (typeof trips.$inferInsert)['formaAsignacion'],
       plazoEleccionHasta: plazoHasta,
+      // «Pido ofertas»: el precio era el de quien desistió; la carga vuelve a
+      // pedir ofertas sin precio. Si quedó automática, conserva el precio que
+      // el generador ya había aceptado.
+      ...(forma === 'pido_ofertas' ? { proposedPriceClp: null } : {}),
       updatedAt: ahora,
     })
     .where(and(eq(trips.id, viaje.id), eq(trips.status, 'asignado')))

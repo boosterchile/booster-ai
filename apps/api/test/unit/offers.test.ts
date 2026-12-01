@@ -60,6 +60,15 @@ vi.mock('../../src/services/offer-actions.js', () => {
         this.name = 'TripNotAcceptableError';
       }
     },
+    PrecioDeOfertaError: class extends Error {
+      constructor(
+        public readonly code: string,
+        public readonly maximoNetoClp: number | null = null,
+      ) {
+        super(`Precio no válido: ${code}`);
+        this.name = 'PrecioDeOfertaError';
+      }
+    },
   };
 });
 
@@ -692,5 +701,107 @@ describe('POST /offers/:id/reject', () => {
       body: JSON.stringify({}),
     });
     expect(res.status).toBe(409);
+  });
+});
+
+describe('«Pido ofertas» en /offers (ADR-095 §3)', () => {
+  const aceptar = async (cuerpo: unknown) => {
+    const app = await buildAppWith({ db: makeStubDbForList([]), userContext: buildUserContext() });
+    return await app.request('/offers/off-1/accept', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(cuerpo),
+    });
+  };
+
+  it('el precio que pide el transportista llega al servicio', async () => {
+    const actions = await import('../../src/services/offer-actions.js');
+    vi.mocked(actions.acceptOffer).mockResolvedValueOnce({
+      postulada: true,
+      tripId: 'trip-1',
+      offer: { id: 'off-1', status: 'postulada', respondedAt: new Date() },
+    } as never);
+    const res = await aceptar({ precio_neto_clp: 95_000 });
+    expect(res.status).toBe(200);
+    expect(vi.mocked(actions.acceptOffer).mock.lastCall?.[0]).toMatchObject({
+      offerId: 'off-1',
+      precioNetoClp: 95_000,
+    });
+  });
+
+  it('422 falta_precio cuando la carga pide ofertas y no viene precio', async () => {
+    const actions = await import('../../src/services/offer-actions.js');
+    vi.mocked(actions.acceptOffer).mockRejectedValueOnce(
+      new actions.PrecioDeOfertaError('falta_precio'),
+    );
+    const res = await aceptar({});
+    expect(res.status).toBe(422);
+    expect(await res.json()).toEqual({ error: 'falta_precio', code: 'falta_precio' });
+  });
+
+  it('422 oferta_sobre_el_maximo, con el tope que ve el transportista', async () => {
+    const actions = await import('../../src/services/offer-actions.js');
+    vi.mocked(actions.acceptOffer).mockRejectedValueOnce(
+      new actions.PrecioDeOfertaError('oferta_sobre_el_maximo', 95_000),
+    );
+    const res = await aceptar({ precio_neto_clp: 99_000 });
+    expect(res.status).toBe(422);
+    expect(await res.json()).toEqual({
+      error: 'oferta_sobre_el_maximo',
+      code: 'oferta_sobre_el_maximo',
+      maximo_a_recibir_clp: 95_000,
+    });
+  });
+
+  it.each([0, -5, 1.5, '95000'])('400 con un precio de %s', async (precio) => {
+    expect((await aceptar({ precio_neto_clp: precio })).status).toBe(400);
+  });
+
+  it('la lista trae la invitación sin precio y el tope convertido a lo que recibe', async () => {
+    const app = await buildAppWith({
+      db: makeStubDbForList([
+        {
+          offer: {
+            id: 'off-9',
+            status: 'pendiente',
+            score: 500,
+            proposedPriceClp: null,
+            suggestedVehicleId: null,
+            sentAt: new Date('2026-12-01T12:00:00Z'),
+            expiresAt: new Date('2026-12-02T12:00:00Z'),
+            respondedAt: null,
+            rejectionReason: null,
+          },
+          trip: {
+            id: 'trip-9',
+            trackingCode: 'BOO-PID001',
+            status: 'ofertas_enviadas',
+            formaAsignacion: 'pido_ofertas',
+            plazoEleccionHasta: new Date('2026-12-02T12:00:00Z'),
+            comisionPctAplicada: '5.00',
+            precioMaximoClp: 100_000,
+          },
+          vehiculoId: null,
+          teltonikaImei: null,
+          teltonikaImeiEspejo: null,
+        },
+      ]),
+      userContext: buildUserContext(),
+    });
+    const res = await app.request('/offers/mine');
+    const texto = await res.text();
+    const body = JSON.parse(texto) as {
+      offers: Array<{
+        proposed_price_clp: number | null;
+        trip_request: { forma_asignacion: string; maximo_a_recibir_clp: number | null };
+      }>;
+    };
+    expect(body.offers[0]?.proposed_price_clp).toBeNull();
+    expect(body.offers[0]?.trip_request).toMatchObject({
+      forma_asignacion: 'pido_ofertas',
+      maximo_a_recibir_clp: 95_000,
+    });
+    // El máximo del generador (precio del viaje) no sale hacia el transportista.
+    expect(texto).not.toContain('100000');
   });
 });

@@ -1,4 +1,5 @@
 import type { Logger } from '@booster-ai/logger';
+import { eligeElGenerador } from '@booster-ai/matching-algorithm';
 import {
   aceptaPostulacion,
   esAceptableOferta,
@@ -11,7 +12,12 @@ import { setResultAttributes, withBusinessSpan } from '../observability/business
 import { empresasQueDesistieron } from './desistimiento-transportista.js';
 import type { NotifyTrackingLinkEmailDeps } from './notify-tracking-link-email.js';
 import type { NotifyTrackingLinkDeps } from './notify-tracking-link.js';
-import { type AcceptOfferResult, TripNotAcceptableError, acceptOffer } from './offer-actions.js';
+import {
+  type AcceptOfferResult,
+  TripNotAcceptableError,
+  acceptOffer,
+  exigirPrecioDeOferta,
+} from './offer-actions.js';
 import { precioOfertaTransportista } from './precio-oferta.js';
 
 /** El viaje no admite reclamo (estado, ya asignado, etc.). */
@@ -63,6 +69,8 @@ export interface ReclamarViajeOptions {
   tripId: string;
   empresaId: string;
   userId: string;
+  /** ADR-095 §3 — lo que quiere recibir, en una carga «Pido ofertas». */
+  precioNetoClp?: number | undefined;
   notifyTrackingLink?: NotifyTrackingLinkDeps;
   notifyTrackingLinkEmail?: NotifyTrackingLinkEmailDeps;
 }
@@ -128,6 +136,7 @@ async function reclamarViajeInner(opts: ReclamarViajeOptions): Promise<ReclamarV
       comisionPctAplicada: trips.comisionPctAplicada,
       formaAsignacion: trips.formaAsignacion,
       plazoEleccionHasta: trips.plazoEleccionHasta,
+      precioMaximoClp: trips.precioMaximoClp,
     })
     // rls-allowlist: el viaje no es de la transportista que reclama; su acceso se valida abajo por zona de recogida en la región de origen (BARH-23).
     .from(trips)
@@ -137,9 +146,11 @@ async function reclamarViajeInner(opts: ReclamarViajeOptions): Promise<ReclamarV
   if (!trip) {
     throw new ViajeNoReclamableError(tripId, 'missing');
   }
-  // ADR-095 §2: en «Elijo yo» reclamar es postular sin invitación, y se puede
-  // mientras la carga tenga ofertas enviadas o ya espere la elección.
-  const postula = trip.formaAsignacion === 'elijo_yo';
+  // ADR-095 §2: en «Elijo yo» y «Pido ofertas» reclamar es postular sin
+  // invitación, y se puede mientras la carga tenga ofertas enviadas o ya
+  // espere la elección.
+  const postula = eligeElGenerador(trip.formaAsignacion);
+  const pideOfertas = trip.formaAsignacion === 'pido_ofertas';
   if (
     !esEstadoViaje(trip.status) ||
     !(postula ? aceptaPostulacion(trip.status) : esAceptableOferta(trip.status))
@@ -160,12 +171,22 @@ async function reclamarViajeInner(opts: ReclamarViajeOptions): Promise<ReclamarV
   // ADR-094, frente 3: el precio canónico del reclamo es lo que recibe el
   // transportista (precio del viaje menos la comisión congelada). Sin tasa
   // congelada, el precio publicado.
-  const precioCanonico = precioOfertaTransportista({
-    precioPublicadoClp: trip.proposedPriceClp,
-    comisionPctAplicada: trip.comisionPctAplicada,
-  });
-  if (precioCanonico == null || precioCanonico <= 0) {
-    throw new PrecioReclamoInvalidoError(tripId, precioCanonico);
+  //
+  // ADR-095 §3: en «Pido ofertas» la carga no tiene precio; lo pone quien
+  // postula. Se comprueba antes de crear nada, para que un precio rechazado
+  // no deje una oferta suelta. La oferta nace sin precio y `acceptOffer` lo
+  // guarda al postular.
+  let precioCanonico: number | null = null;
+  if (pideOfertas) {
+    exigirPrecioDeOferta(trip, opts.precioNetoClp);
+  } else {
+    precioCanonico = precioOfertaTransportista({
+      precioPublicadoClp: trip.proposedPriceClp,
+      comisionPctAplicada: trip.comisionPctAplicada,
+    });
+    if (precioCanonico == null || precioCanonico <= 0) {
+      throw new PrecioReclamoInvalidoError(tripId, precioCanonico);
+    }
   }
 
   const zonaRows = await db
@@ -220,7 +241,7 @@ async function reclamarViajeInner(opts: ReclamarViajeOptions): Promise<ReclamarV
     // Precio canónico del viaje — nunca 0 ni precio de ofertas ajenas
     // (Security Review HIGH discussion_r4588729632).
     const proposedPriceClp = precioCanonico;
-    // En «Elijo yo» la postulación vale hasta que vence el plazo para elegir.
+    // Donde elige el generador, la postulación vale hasta que vence el plazo.
     const expiresAt =
       postula && trip.plazoEleccionHasta
         ? trip.plazoEleccionHasta
@@ -254,6 +275,7 @@ async function reclamarViajeInner(opts: ReclamarViajeOptions): Promise<ReclamarV
       offerId,
       empresaId,
       userId,
+      ...(pideOfertas ? { precioNetoClp: opts.precioNetoClp } : {}),
       ...(opts.notifyTrackingLink ? { notifyTrackingLink: opts.notifyTrackingLink } : {}),
       ...(opts.notifyTrackingLinkEmail
         ? { notifyTrackingLinkEmail: opts.notifyTrackingLinkEmail }

@@ -117,3 +117,85 @@ describe('ElegirTransportista', () => {
     expect(screen.queryByRole('button', { name: /Elegir/ })).not.toBeInTheDocument();
   });
 });
+
+describe('ElegirTransportista en «Pido ofertas» (ADR-095 §3)', () => {
+  const ofertas = [
+    postulante({ oferta_id: 'off-a', empresa_nombre: 'Transportes A', precio_viaje_clp: 100_000 }),
+    postulante({
+      oferta_id: 'off-b',
+      empresa_id: 'emp-b',
+      empresa_nombre: 'Transportes B',
+      orden: 2,
+      precio_viaje_clp: 95_000,
+    }),
+  ];
+  const conOfertas = (postulantes: PostulanteDto[]) =>
+    vi.spyOn(api, 'get').mockResolvedValue({
+      estado: 'esperando_eleccion',
+      forma_asignacion: 'pido_ofertas',
+      plazo_eleccion_hasta: '2026-12-02T18:00:00.000Z',
+      postulantes,
+    });
+  const nombres = () =>
+    screen
+      .getAllByTestId('postulante')
+      .map((li) => within(li).getByText(/^Transportes /).textContent);
+
+  it('sin ofertas lo dice', async () => {
+    conOfertas([]);
+    renderPanel();
+    expect(await screen.findByText(/Todavía no llegan ofertas/)).toBeInTheDocument();
+  });
+
+  it('muestra el precio del viaje de cada oferta, en el orden del matching', async () => {
+    conOfertas(ofertas);
+    renderPanel();
+    await screen.findAllByTestId('postulante');
+    expect(nombres()).toEqual(['Transportes A', 'Transportes B']);
+    const precios = screen.getAllByTestId('postulante-precio');
+    expect(precios[0]).toHaveTextContent('$ 100.000 precio del viaje, sin IVA');
+    expect(precios[1]).toHaveTextContent('$ 95.000');
+    expect(screen.getByText(/2 transportistas hicieron su oferta/)).toHaveTextContent(
+      'lo que pagas por el viaje, sin IVA',
+    );
+  });
+
+  it('se puede ordenar por precio y volver al orden del matching', async () => {
+    conOfertas(ofertas);
+    renderPanel();
+    const orden = await screen.findByRole('checkbox', { name: /Ordenar por precio/ });
+    fireEvent.click(orden);
+    expect(nombres()).toEqual(['Transportes B', 'Transportes A']);
+    fireEvent.click(orden);
+    expect(nombres()).toEqual(['Transportes A', 'Transportes B']);
+  });
+
+  it('con una sola oferta no ofrece ordenar', async () => {
+    conOfertas(ofertas.slice(0, 1));
+    renderPanel();
+    await screen.findAllByTestId('postulante');
+    expect(screen.queryByRole('checkbox', { name: /Ordenar por precio/ })).not.toBeInTheDocument();
+  });
+
+  it('la confirmación dice por cuánto queda asignado', async () => {
+    conOfertas(ofertas);
+    const post = vi.spyOn(api, 'post').mockResolvedValueOnce({});
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: 'Elegir a Transportes B' }));
+    expect(
+      screen.getByText(/queda asignado a Transportes B por \$ 95\.000 más IVA/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Sí, elegir' }));
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith('/trip-requests-v2/trip-1/elegir', { oferta_id: 'off-b' }),
+    );
+  });
+
+  it('en «Elijo yo» no hay precio por postulante ni orden por precio', async () => {
+    mockPostulantes([postulante({}), postulante({ oferta_id: 'off-b', orden: 2 })]);
+    renderPanel();
+    await screen.findAllByTestId('postulante');
+    expect(screen.queryByTestId('postulante-precio')).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /Ordenar por precio/ })).not.toBeInTheDocument();
+  });
+});

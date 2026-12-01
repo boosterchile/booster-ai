@@ -27,6 +27,7 @@ import {
   acceptOffer,
   rejectOffer,
 } from '../services/offer-actions.js';
+import { respuestaPorPrecio, topeParaElTransportista } from './precio-de-oferta-http.js';
 
 /**
  * Endpoints para que transportistas vean y respondan ofertas.
@@ -38,6 +39,8 @@ import {
 
 const acceptBodySchema = z.object({
   override_vehicle_id: z.string().uuid().optional(),
+  /** ADR-095 §3 — lo que el transportista quiere recibir, en «Pido ofertas». */
+  precio_neto_clp: z.number().int().positive().optional(),
 });
 
 const rejectBodySchema = z.object({
@@ -131,10 +134,13 @@ export function createOfferRoutes(opts: {
           cargo_weight_kg: r.trip.cargoWeightKg,
           pickup_window_start: r.trip.pickupWindowStart,
           pickup_window_end: r.trip.pickupWindowEnd,
-          // ADR-095: en «Elijo yo» aceptar es postular; el generador elige
-          // antes de este plazo.
+          // ADR-095: en «Elijo yo» y «Pido ofertas» aceptar es postular; el
+          // generador elige antes de este plazo.
           forma_asignacion: r.trip.formaAsignacion,
           plazo_eleccion_hasta: r.trip.plazoEleccionHasta,
+          // «Pido ofertas»: lo más que puede pedir, ya convertido a lo que
+          // recibe (decisión 5). NULL = sin tope, o la carga no pide ofertas.
+          maximo_a_recibir_clp: topeParaElTransportista(r.trip),
         },
         anticipo_huella: anticipoHuella({
           tieneTeltonika: r.vehiculoId ? Boolean(r.teltonikaImei || r.teltonikaImeiEspejo) : null,
@@ -171,6 +177,7 @@ export function createOfferRoutes(opts: {
         offerId,
         empresaId: active.empresa.id,
         userId: userContext.user.id,
+        precioNetoClp: c.req.valid('json').precio_neto_clp,
         ...(opts.notifyTrackingLink ? { notifyTrackingLink: opts.notifyTrackingLink } : {}),
         ...(opts.notifyTrackingLinkEmail
           ? { notifyTrackingLinkEmail: opts.notifyTrackingLinkEmail }
@@ -181,7 +188,7 @@ export function createOfferRoutes(opts: {
           accion: 'postular',
           resultado: 'postulada',
         });
-        // ADR-095 §2: en «Elijo yo» no hay asignación hasta que el generador elige.
+        // ADR-095 §2: donde elige el generador no hay asignación hasta que elige.
         return c.json(
           {
             postulada: true,
@@ -216,6 +223,10 @@ export function createOfferRoutes(opts: {
         201,
       );
     } catch (err) {
+      const porPrecio = respuestaPorPrecio(c, err);
+      if (porPrecio) {
+        return porPrecio;
+      }
       if (err instanceof OfferNotFoundError) {
         return c.json({ error: 'offer_not_found', code: 'offer_not_found' }, 404);
       }

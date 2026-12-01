@@ -76,7 +76,14 @@ export function buildOfferTemplateVariables(input: {
 export interface NotifyOfferResult {
   offerId: string;
   skipped: boolean;
-  reason?: 'already_notified' | 'not_configured' | 'no_whatsapp' | 'no_owner' | 'offer_not_found';
+  reason?:
+    | 'already_notified'
+    | 'not_configured'
+    | 'no_whatsapp'
+    | 'no_owner'
+    | 'offer_not_found'
+    /** «Pido ofertas»: la invitación no trae precio y la plantilla lo exige. */
+    | 'oferta_sin_precio';
   twilioMessageSid?: string;
 }
 

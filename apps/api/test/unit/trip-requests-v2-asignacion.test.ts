@@ -1,3 +1,4 @@
+import { CONFIGURACION_COMERCIAL_INICIAL } from '@booster-ai/shared-schemas';
 import { Hono } from 'hono';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Db } from '../../src/db/client.js';
@@ -54,6 +55,15 @@ const logger = {
 const { config } = await import('../../src/config.js');
 const eleccion = await import('../../src/services/eleccion-transportista.js');
 
+/** Configuración comercial vigente: la inicial del repo. */
+const lectorComercial = {
+  obtener: vi.fn(async () => ({
+    id: '00000000-0000-4000-8000-0000000000c1',
+    version: 1,
+    config: CONFIGURACION_COMERCIAL_INICIAL,
+  })),
+};
+
 function contexto(role = 'dueno', generador = true) {
   const empresa = {
     id: 'emp-gen',
@@ -84,7 +94,10 @@ async function app(opts: { valores?: ReturnType<typeof vi.fn>; role?: string } =
     c.set('userContext', contexto(opts.role) as never);
     await next();
   });
-  hono.route('/trip-requests-v2', createTripRequestsV2Routes({ db, logger }));
+  hono.route(
+    '/trip-requests-v2',
+    createTripRequestsV2Routes({ db, logger, lectorComercial: lectorComercial as never }),
+  );
   return { hono, valores };
 }
 
@@ -113,6 +126,7 @@ const publicar = async (hono: Hono, body: unknown) =>
 beforeEach(() => {
   vi.clearAllMocks();
   config.ASIGNACION_FORMAS_ACTIVAS = [];
+  config.PRICING_V3_ACTIVATED = false;
 });
 
 describe('POST /trip-requests-v2 con forma de asignar', () => {
@@ -410,5 +424,109 @@ describe('POST /trip-requests-v2/:id/elegir', () => {
     const { hono } = await app({ role: 'visualizador' });
     expect((await elegir(hono)).status).toBe(403);
     expect(eleccion.elegirPostulante).not.toHaveBeenCalled();
+  });
+});
+
+describe('«Pido ofertas» en las rutas del generador (frente 6, ADR-095 §3)', () => {
+  const pide = (extra: Record<string, unknown> = {}, precio: number | null = null) => ({
+    ...cuerpo({ forma: 'pido_ofertas', ...extra }),
+    proposed_price_clp: precio,
+  });
+
+  it('con los precios nuevos apagados → 422 precios_nuevos_no_activos y no se guarda nada', async () => {
+    config.ASIGNACION_FORMAS_ACTIVAS = ['pido_ofertas'];
+    const { hono, valores } = await app();
+    const res = await publicar(hono, pide());
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: 'precios_nuevos_no_activos' });
+    expect(valores).not.toHaveBeenCalled();
+  });
+
+  it('con los precios nuevos y la forma apagada → 422 forma_no_activa', async () => {
+    config.PRICING_V3_ACTIVATED = true;
+    const { hono, valores } = await app();
+    const res = await publicar(hono, pide());
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: 'forma_no_activa' });
+    expect(valores).not.toHaveBeenCalled();
+  });
+
+  it('encendida: guarda la forma, el máximo y la tasa congelada, sin precio', async () => {
+    config.ASIGNACION_FORMAS_ACTIVAS = ['pido_ofertas'];
+    config.PRICING_V3_ACTIVATED = true;
+    const { hono, valores } = await app();
+    const res = await publicar(hono, pide({ precio_maximo_clp: 100_000, invitados: 3 }));
+    expect(res.status).toBe(201);
+    expect(valores).toHaveBeenCalledWith(
+      expect.objectContaining({
+        formaAsignacion: 'pido_ofertas',
+        plazoEleccionHasta: expect.any(Date),
+        invitadosMax: 3,
+        precioMaximoClp: 100_000,
+        proposedPriceClp: null,
+        comisionPctAplicada: expect.stringMatching(/^\d+\.\d{2}$/),
+      }),
+    );
+  });
+
+  it('con precio publicado → 422: en esta forma el precio lo ponen las ofertas', async () => {
+    config.ASIGNACION_FORMAS_ACTIVAS = ['pido_ofertas'];
+    config.PRICING_V3_ACTIVATED = true;
+    const { hono, valores } = await app();
+    const res = await publicar(hono, pide({}, 250_000));
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: 'precio_no_va_en_pido_ofertas' });
+    expect(valores).not.toHaveBeenCalled();
+  });
+
+  it('el precio máximo solo va en esta forma, y es un entero mayor que 0 → 400', async () => {
+    config.ASIGNACION_FORMAS_ACTIVAS = ['elijo_yo', 'pido_ofertas'];
+    config.PRICING_V3_ACTIVATED = true;
+    const { hono } = await app();
+    expect(
+      (await publicar(hono, cuerpo({ forma: 'elijo_yo', precio_maximo_clp: 100_000 }))).status,
+    ).toBe(400);
+    expect((await publicar(hono, pide({ precio_maximo_clp: 0 }))).status).toBe(400);
+    expect((await publicar(hono, pide({ precio_maximo_clp: 1000.5 }))).status).toBe(400);
+  });
+
+  it('GET /formas-asignacion la ofrece solo con los precios nuevos encendidos', async () => {
+    config.ASIGNACION_FORMAS_ACTIVAS = ['elijo_yo', 'pido_ofertas'];
+    const inicio = new Date(Date.now() + 72 * 3_600_000).toISOString();
+    const formas = async () => {
+      const { hono } = await app();
+      const res = await hono.request(
+        `/trip-requests-v2/formas-asignacion?inicio=${encodeURIComponent(inicio)}`,
+      );
+      return ((await res.json()) as { formas: string[] }).formas;
+    };
+    expect(await formas()).toEqual(['automatica', 'elijo_yo']);
+    config.PRICING_V3_ACTIVATED = true;
+    expect(await formas()).toEqual(['automatica', 'elijo_yo', 'pido_ofertas']);
+  });
+
+  it('GET /:id/postulantes trae el precio del viaje de cada oferta', async () => {
+    vi.mocked(eleccion.listarPostulantes).mockResolvedValueOnce({
+      ok: true,
+      viaje: { estado: 'esperando_eleccion', forma: 'pido_ofertas', plazoHasta: null },
+      postulantes: [
+        {
+          ofertaId: 'off-a',
+          empresaId: 'emp-a',
+          empresaNombre: 'Transportes A',
+          viajesEnBooster: 0,
+          desistimientosTardios: 0,
+          retornoConCarga: null,
+          camionConTeltonika: null,
+          puntaje: 900,
+          postuladoEn: null,
+          precioViajeClp: 100_000,
+        },
+      ],
+    });
+    const { hono } = await app();
+    const res = await hono.request('/trip-requests-v2/trip-1/postulantes');
+    const body = (await res.json()) as { postulantes: Array<Record<string, unknown>> };
+    expect(body.postulantes[0]).toMatchObject({ oferta_id: 'off-a', precio_viaje_clp: 100_000 });
   });
 });

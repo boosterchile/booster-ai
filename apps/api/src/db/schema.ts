@@ -1634,7 +1634,11 @@ export const offers = pgTable(
     status: offerStatusEnum('estado').notNull().default('pendiente'),
     responseChannel: offerResponseChannelEnum('canal_respuesta'),
     rejectionReason: text('razon_rechazo'),
-    proposedPriceClp: integer('precio_propuesto_clp').notNull(),
+    /**
+     * Lo que recibe el transportista. NULL solo en una invitación de «Pido
+     * ofertas» que el transportista todavía no responde (migración 0101).
+     */
+    proposedPriceClp: integer('precio_propuesto_clp'),
     /**
      * ADR-095 §2 (migración 0098) — la oferta es una postulación vigente
      * (`postulada` o `elegida`). Existe para el índice único: Postgres no deja

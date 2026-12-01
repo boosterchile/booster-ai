@@ -18,6 +18,8 @@ export interface ViajeAbiertoPayload {
   /** ADR-095: en `elijo_yo` reclamar es postular. Ausente en un API anterior. */
   forma_asignacion?: string;
   plazo_eleccion_hasta?: string | null;
+  /** «Pido ofertas»: el tope, ya convertido a lo que recibe el transportista. */
+  maximo_a_recibir_clp?: number | null;
 }
 
 interface ViajesAbiertosResponse {
@@ -59,9 +61,13 @@ export function useViajesAbiertos(opts: { enabled?: boolean } = {}) {
 export function useReclamarViajeMutation() {
   const queryClient = useQueryClient();
   const scope = useEmpresaScope();
-  return useMutation<ReclamarResponse, ApiError, { viajeId: string }>({
-    mutationFn: ({ viajeId }) =>
-      api.post<ReclamarResponse>(`/marketplace/viajes/${viajeId}/reclamar`, {}, scope.init),
+  return useMutation<ReclamarResponse, ApiError, { viajeId: string; precioNetoClp?: number }>({
+    mutationFn: ({ viajeId, precioNetoClp }) =>
+      api.post<ReclamarResponse>(
+        `/marketplace/viajes/${viajeId}/reclamar`,
+        precioNetoClp !== undefined ? { precio_neto_clp: precioNetoClp } : {},
+        scope.init,
+      ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['offers'] });
     },

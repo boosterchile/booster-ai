@@ -1,6 +1,7 @@
 import type { Logger } from '@booster-ai/logger';
 import { and, eq, inArray, notExists, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
+import { z } from 'zod';
 import { denegarAceptarOferta } from '../auth/capacidades.js';
 import type { Db } from '../db/client.js';
 import { offers, trips, zones } from '../db/schema.js';
@@ -22,6 +23,10 @@ import {
   ZonaNoCubreError,
   reclamarViaje,
 } from '../services/reclamar-viaje.js';
+import { respuestaPorPrecio, topeParaElTransportista } from './precio-de-oferta-http.js';
+
+/** ADR-095 §3 — lo que el transportista quiere recibir, en «Pido ofertas». */
+const reclamarBodySchema = z.object({ precio_neto_clp: z.number().int().positive().optional() });
 
 /**
  * BARH-23 — marketplace: listar viajes reclamables y reclamar.
@@ -104,6 +109,8 @@ export function createMarketplaceReclamarRoutes(opts: {
         pickupWindowEnd: trips.pickupWindowEnd,
         formaAsignacion: trips.formaAsignacion,
         plazoEleccionHasta: trips.plazoEleccionHasta,
+        comisionPctAplicada: trips.comisionPctAplicada,
+        precioMaximoClp: trips.precioMaximoClp,
       })
       // rls-allowlist: marketplace por zona (regionCodes filtrados por empresaId)
       .from(trips)
@@ -138,6 +145,8 @@ export function createMarketplaceReclamarRoutes(opts: {
         pickup_window_end: t.pickupWindowEnd,
         forma_asignacion: t.formaAsignacion,
         plazo_eleccion_hasta: t.plazoEleccionHasta,
+        // «Pido ofertas»: el tope, ya convertido a lo que recibe.
+        maximo_a_recibir_clp: topeParaElTransportista(t),
       })),
     });
   });
@@ -160,6 +169,21 @@ export function createMarketplaceReclamarRoutes(opts: {
     }
 
     const viajeId = c.req.param('viajeId');
+    // El cuerpo es opcional: solo «Pido ofertas» trae precio. Un POST sin
+    // cuerpo, como el de siempre, sigue valiendo.
+    const texto = await c.req.text();
+    let crudo: unknown = {};
+    if (texto.trim() !== '') {
+      try {
+        crudo = JSON.parse(texto);
+      } catch {
+        return c.json({ error: 'invalid_body', code: 'invalid_body' }, 400);
+      }
+    }
+    const cuerpo = reclamarBodySchema.safeParse(crudo);
+    if (!cuerpo.success) {
+      return c.json({ error: 'invalid_body', code: 'invalid_body' }, 400);
+    }
     try {
       const result = await reclamarViaje({
         db: opts.db,
@@ -167,13 +191,14 @@ export function createMarketplaceReclamarRoutes(opts: {
         tripId: viajeId,
         empresaId: active.empresa.id,
         userId: userContext.user.id,
+        precioNetoClp: cuerpo.data.precio_neto_clp,
         ...(opts.notifyTrackingLink ? { notifyTrackingLink: opts.notifyTrackingLink } : {}),
         ...(opts.notifyTrackingLinkEmail
           ? { notifyTrackingLinkEmail: opts.notifyTrackingLinkEmail }
           : {}),
       });
       if (result.postulada) {
-        // ADR-095 §2: en «Elijo yo» no hay asignación hasta que el generador elige.
+        // ADR-095 §2: donde elige el generador no hay asignación hasta que elige.
         return c.json(
           {
             origen: result.origen,
@@ -210,6 +235,10 @@ export function createMarketplaceReclamarRoutes(opts: {
         201,
       );
     } catch (err) {
+      const porPrecio = respuestaPorPrecio(c, err);
+      if (porPrecio) {
+        return porPrecio;
+      }
       if (err instanceof ViajeNoReclamableError) {
         if (err.reason === 'asignado' || err.reason === 'status_changed_concurrently') {
           return c.json({ error: 'trip_already_assigned', code: 'trip_already_assigned' }, 409);

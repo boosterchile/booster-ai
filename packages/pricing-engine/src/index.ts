@@ -84,6 +84,13 @@ export {
   type PrecioDesdeNetoOutput,
 } from './precio-desde-neto.js';
 
+/** ADR-095 §3, «Pido ofertas»: la oferta de precio del transportista y su tope. */
+export {
+  maximoNetoTransportista,
+  precioDeOfertaDeTransportista,
+  type PrecioDeOferta,
+} from './oferta-de-precio.js';
+
 /** Suscripciones en UF (ADR-079 §4), neto + IVA. */
 export {
   calcularCobroSuscripcionUf,

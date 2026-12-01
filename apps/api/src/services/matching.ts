@@ -8,6 +8,7 @@ import {
   type SolicitudRanking,
   type VehicleCandidate,
   compararCandidatas,
+  eligeElGenerador,
   puntajeConDesistimientos,
 } from '@booster-ai/matching-algorithm';
 import { esEstadoViaje, puedeTransicionar } from '@booster-ai/trip-state-machine';
@@ -382,9 +383,9 @@ async function runMatchingInner(opts: RunMatchingOptions): Promise<MatchingResul
         return await finalizeNoCandidates(tx, trip.id, 'no_vehicle_with_capacity');
       }
 
-      // ADR-095: en «Elijo yo» el generador decide a cuántos se invita (NULL =
+      // ADR-095: en «Elijo yo» y «Pido ofertas» el generador decide a cuántos se invita (NULL =
       // todos los que cumplen) y la invitación dura lo que el plazo para elegir.
-      const eligeGenerador = forma === 'elijo_yo';
+      const eligeGenerador = eligeElGenerador(forma);
       const maxOfertas = eligeGenerador
         ? (invitadosMaxDeLaCarga ?? INVITADOS_TODOS_TOPE)
         : MATCHING_CONFIG.MAX_OFFERS_PER_REQUEST;
@@ -416,11 +417,15 @@ async function runMatchingInner(opts: RunMatchingOptions): Promise<MatchingResul
       // ADR-094, frente 3: la oferta lleva lo que recibe el transportista
       // (precio del viaje menos la comisión congelada), nunca el precio del
       // viaje. Sin tasa congelada, el precio publicado pasa sin cambio.
+      // ADR-095 §3, «Pido ofertas»: la invitación nace sin precio; lo pone el
+      // transportista al postular.
       const proposedPrice =
-        precioOfertaTransportista({
-          precioPublicadoClp: trip.proposedPriceClp,
-          comisionPctAplicada: trip.comisionPctAplicada,
-        }) ?? 0;
+        forma === 'pido_ofertas'
+          ? null
+          : (precioOfertaTransportista({
+              precioPublicadoClp: trip.proposedPriceClp,
+              comisionPctAplicada: trip.comisionPctAplicada,
+            }) ?? 0);
       // ADR-095 §4: cada desistimiento tardío baja la posición de la empresa
       // en el orden que ve el generador. No cambia a quién se invita.
       const puntos = await puntosDeDesistimiento(

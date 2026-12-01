@@ -47,16 +47,6 @@ describe('resolverAsignacionAlPublicar', () => {
     ).toEqual({ ok: false, code: 'forma_no_activa' });
   });
 
-  it('una forma encendida pero sin flujo construido se rechaza', () => {
-    expect(
-      resolverAsignacionAlPublicar({
-        ...base,
-        formasActivas: ['elijo_yo', 'pido_ofertas', 'directa'],
-        pedido: { forma: 'pido_ofertas' },
-      }),
-    ).toEqual({ ok: false, code: 'forma_no_disponible' });
-  });
-
   it('con el retiro a menos de 2 h 30 no hay tiempo para elegir', () => {
     expect(
       resolverAsignacionAlPublicar({
@@ -236,5 +226,84 @@ describe('formasParaPublicar', () => {
     expect(
       formasParaPublicar({ ahora: AHORA, inicioVentana: en(HORA), formasActivas: ['elijo_yo'] }),
     ).toMatchObject({ formas: ['automatica'], plazo_por_defecto_minutos: null });
+  });
+});
+
+describe('resolverAsignacionAlPublicar con «Pido ofertas»', () => {
+  const conPido = { ...base, formasActivas: ['pido_ofertas'], preciosNuevosActivos: true };
+
+  it('guarda la forma, el plazo, los invitados y el precio máximo', () => {
+    expect(
+      resolverAsignacionAlPublicar({
+        ...conPido,
+        pedido: { forma: 'pido_ofertas', precio_maximo_clp: 100_000, invitados: 8 },
+      }),
+    ).toEqual({
+      ok: true,
+      valores: {
+        formaAsignacion: 'pido_ofertas',
+        plazoEleccionHasta: en(24 * HORA),
+        invitadosMax: 8,
+        precioMaximoClp: 100_000,
+      },
+    });
+  });
+
+  it('sin máximo, la carga queda sin tope', () => {
+    expect(
+      resolverAsignacionAlPublicar({ ...conPido, pedido: { forma: 'pido_ofertas' } }),
+    ).toMatchObject({
+      ok: true,
+      valores: { formaAsignacion: 'pido_ofertas', precioMaximoClp: null },
+    });
+  });
+
+  it('con los precios nuevos apagados se rechaza con un error propio, aunque la forma esté encendida', () => {
+    expect(
+      resolverAsignacionAlPublicar({
+        ...conPido,
+        preciosNuevosActivos: false,
+        pedido: { forma: 'pido_ofertas' },
+      }),
+    ).toEqual({ ok: false, code: 'precios_nuevos_no_activos' });
+    expect(
+      resolverAsignacionAlPublicar({
+        ...base,
+        formasActivas: ['pido_ofertas'],
+        pedido: { forma: 'pido_ofertas' },
+      }),
+    ).toEqual({ ok: false, code: 'precios_nuevos_no_activos' });
+  });
+
+  it('apagada se rechaza; y sin tiempo para elegir, también', () => {
+    expect(
+      resolverAsignacionAlPublicar({
+        ...conPido,
+        formasActivas: ['elijo_yo'],
+        pedido: { forma: 'pido_ofertas' },
+      }),
+    ).toEqual({ ok: false, code: 'forma_no_activa' });
+    expect(
+      resolverAsignacionAlPublicar({
+        ...conPido,
+        inicioVentana: en(2 * HORA),
+        pedido: { forma: 'pido_ofertas' },
+      }),
+    ).toEqual({ ok: false, code: 'sin_tiempo_para_elegir' });
+  });
+});
+
+describe('formasParaPublicar con «Pido ofertas»', () => {
+  const f = (preciosNuevosActivos: boolean) =>
+    formasParaPublicar({
+      ahora: AHORA,
+      inicioVentana: en(72 * HORA),
+      formasActivas: ['elijo_yo', 'pido_ofertas', 'directa'],
+      preciosNuevosActivos,
+    }).formas;
+
+  it('se ofrece solo con los precios nuevos encendidos', () => {
+    expect(f(true)).toEqual(['automatica', 'elijo_yo', 'pido_ofertas', 'directa']);
+    expect(f(false)).toEqual(['automatica', 'elijo_yo', 'directa']);
   });
 });

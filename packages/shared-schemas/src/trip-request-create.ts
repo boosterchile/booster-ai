@@ -248,6 +248,15 @@ export const asignacionInputSchema = z
     transportista_empresa_id: z.string().uuid().optional(),
     /** Solo en `directa`: a qué forma pasa la carga si el invitado no acepta. */
     si_no_acepta: z.enum(['automatica', 'elijo_yo']).optional(),
+    /**
+     * Solo en `pido_ofertas`: lo más que el generador está dispuesto a pagar
+     * por el viaje, sin IVA. Sin valor, las ofertas no tienen tope.
+     */
+    precio_maximo_clp: z
+      .number()
+      .int('El precio máximo va en pesos enteros')
+      .positive('El precio máximo debe ser mayor que 0')
+      .optional(),
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -256,6 +265,13 @@ export const asignacionInputSchema = z
         code: z.ZodIssueCode.custom,
         message: 'El transportista invitado solo va en la forma directa',
         path: ['forma'],
+      });
+    }
+    if (v.forma !== 'pido_ofertas' && v.precio_maximo_clp !== undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'El precio máximo solo va cuando pides ofertas',
+        path: ['precio_maximo_clp'],
       });
     }
   });

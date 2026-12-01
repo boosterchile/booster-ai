@@ -13,7 +13,7 @@ import { useViajesAbiertos } from '../hooks/use-marketplace.js';
 import type { MeResponse } from '../hooks/use-me.js';
 import { useOffersMine } from '../hooks/use-offers.js';
 import { flagsDe } from '../lib/capacidades.js';
-import { esPostulacion } from '../lib/postulacion.js';
+import { esPostulacion, pideOfertas } from '../lib/postulacion.js';
 
 type MeOnboarded = Extract<MeResponse, { needs_onboarding: false }>;
 
@@ -140,12 +140,16 @@ function OfertasPage({ me }: { me: MeOnboarded }) {
                   con exactamente 1 oferta pendiente (con más, «aceptar»
                   sería ambiguo). Los botones Aceptar/Rechazar no usan
                   este gate. */}
-          {veTarjetaVoz && offersQuery.data.offers.length === 1 && offersQuery.data.offers[0] && (
-            <VoiceAcceptOfferControl
-              offerId={offersQuery.data.offers[0].id}
-              trackingCode={offersQuery.data.offers[0].trip_request.tracking_code}
-            />
-          )}
+          {veTarjetaVoz &&
+            offersQuery.data.offers.length === 1 &&
+            offersQuery.data.offers[0] &&
+            // «Pido ofertas» necesita un precio escrito: por voz no se postula.
+            !pideOfertas(offersQuery.data.offers[0].trip_request) && (
+              <VoiceAcceptOfferControl
+                offerId={offersQuery.data.offers[0].id}
+                trackingCode={offersQuery.data.offers[0].trip_request.tracking_code}
+              />
+            )}
           {offersQuery.data.offers.map((o) => (
             <OfferCard key={o.id} offer={o} puedeDecidir={flags.aceptarOferta} />
           ))}
