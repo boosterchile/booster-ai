@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractCan } from '../../src/routes/vehiculos.js';
+import { extractCan, extractEstadoMotor } from '../../src/routes/vehiculos.js';
 
 /**
  * Fixtures reales de PLFL57 (imei 860693084796730) — recon telemetría.
@@ -90,5 +90,25 @@ describe('extractCan — CAN LVCAN v1 (81 speed, 85 RPM, 89 fuel %) para /vehicu
       'fuel_pct',
       'rpm',
     ]);
+  });
+});
+
+describe('extractEstadoMotor — borde del jsonb', () => {
+  const ahora = new Date('2026-12-01T14:20:00Z');
+  const timestampDevice = new Date('2026-12-01T14:19:15Z');
+
+  it('io_data que no es objeto → sin dato', () => {
+    expect(extractEstadoMotor({ ioData: null, speedKmh: 0, timestampDevice, ahora })).toEqual({
+      estado: 'sin_dato',
+      fuente: null,
+      razon: null,
+    });
+  });
+
+  it('io_data de VFZH68 a las 11:19 (Santiago) → contacto puesto', () => {
+    const ioData = { '85': 0, '239': 1, '240': 0, '66': 24_891 };
+    expect(extractEstadoMotor({ ioData, speedKmh: 0, timestampDevice, ahora }).estado).toBe(
+      'contacto_puesto',
+    );
   });
 });
