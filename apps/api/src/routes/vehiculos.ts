@@ -3,6 +3,7 @@ import {
   AVL_ID_CAN,
   AVL_ID_DALLAS,
   type BodyType,
+  type EstadoMotorResuelto,
   type FuelType,
   type MinimalIoEntry,
   type UnitCategory,
@@ -16,6 +17,7 @@ import {
   interpretCanLvcan,
   interpretDallasTemperature,
   pedirABoosterBodySchema,
+  resolverEstadoMotor,
   teltonikaImeiSchema,
   unitCategorySchema,
   unitTypeSchema,
@@ -307,6 +309,35 @@ export function resolverTemperaturaCarga(opts: {
 }
 
 /**
+ * Estado del motor para la vista en vivo (`.specs/indicador-motor-en-vivo`):
+ * RPM, velocidad GPS, llave (239) y voltaje (66) del último punto, con la
+ * vigencia de la spec. Zod en el borde del jsonb; las claves no numéricas no
+ * cuentan. `ahora` entra por parámetro para que la regla sea testeable.
+ */
+export function extractEstadoMotor(opts: {
+  ioData: unknown;
+  speedKmh: number | null;
+  timestampDevice: Date;
+  ahora: Date;
+}): EstadoMotorResuelto {
+  const parsed = ioDataRecordSchema.safeParse(opts.ioData);
+  const io: Record<string, number> = {};
+  if (parsed.success) {
+    for (const [clave, valor] of Object.entries(parsed.data)) {
+      if (typeof valor === 'number' && Number.isFinite(valor)) {
+        io[clave] = valor;
+      }
+    }
+  }
+  return resolverEstadoMotor({
+    io,
+    velocidadKmh: opts.speedKmh,
+    timestampDevice: opts.timestampDevice,
+    ahora: opts.ahora,
+  });
+}
+
+/**
  * W4 — interpreta los 3 parámetros CAN LVCAN de la vista en vivo desde
  * `io_data`: **81** vehicle speed (km/h), **85** engine RPM, **89** fuel
  * level (%). Mismo molde que `extractTemperatura`: Zod safeParse boundary
@@ -391,6 +422,7 @@ class PendingDeviceReconciliationConflictError extends Error {
 // .specs/_followups/vehiculos-router-otel-spans.md para el resto del router.
 const dispositivoAsociacionesCounter = getBusinessCounter('dispositivo_asociaciones_total');
 const trazaConsultasCounter = getBusinessCounter('vehiculo_traza_consultas_total');
+const estadoMotorCounter = getBusinessCounter('vehiculo_estado_motor_total');
 const solicitudBoosterCreadaCounter = getBusinessCounter('solicitud_booster_creada_total');
 const vehiculoIdSchema = z.string().uuid();
 const cargaCombustibleRegistradaCounter = getBusinessCounter('carga_combustible_registrada_total');
@@ -1771,6 +1803,8 @@ export function createVehiculosRoutes(opts: {
           can_speed_kmh: null,
           rpm: null,
           fuel_pct: null,
+          // El teléfono no sabe del motor.
+          motor: { estado: 'sin_dato', fuente: null, razon: null },
           // Clima ambiente (Google Weather API, cacheado por celda). Es
           // location-based → aplica también al fallback browser_gps.
           temperatura_ambiente_c: temperaturaAmbienteBrowser,
@@ -1841,6 +1875,16 @@ export function createVehiculosRoutes(opts: {
     const temperaturaAmbiente =
       Number.isFinite(tlLat) && Number.isFinite(tlLng) ? await lookupClima(tlLat, tlLng) : null;
 
+    // Estado del motor del último punto con GPS válido (el mismo que da la
+    // posición y la hora de «Actualizado»).
+    const motor = extractEstadoMotor({
+      ioData: last.io_data,
+      speedKmh: last.speed_kmh,
+      timestampDevice: last.timestamp_device,
+      ahora: new Date(),
+    });
+    estadoMotorCounter.add(1, { estado: motor.estado });
+
     return c.json({
       vehicle_id: id,
       plate: vehicle.plate,
@@ -1870,6 +1914,7 @@ export function createVehiculosRoutes(opts: {
         // W4 — CAN LVCAN en vivo (81 speed, 85 RPM, 89 fuel %). null si el
         // ping no trae CAN (motor apagado / sin adaptador).
         ...extractCan(last.io_data),
+        motor,
         // Clima ambiente (Google Weather API, cacheado por celda geográfica,
         // TTL 30 min; NO se persiste — ToS Maps Platform). null si no hay
         // proyecto configurado, GPS sin fix, o la API falla (degrada).

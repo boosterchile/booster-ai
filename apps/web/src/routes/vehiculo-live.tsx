@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from '@tanstack/react-router';
-import { Activity, Cloud, Fuel, Gauge, Thermometer } from 'lucide-react';
+import { Activity, Cloud, Fuel, Gauge, Power, Thermometer } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
 import { LiveTrackingScreen } from '../components/map/LiveTrackingScreen.js';
@@ -60,7 +60,70 @@ interface UbicacionResponse {
      * MANUAL del DTO en apps/api/src/routes/vehiculos.ts.
      */
     temperatura_ambiente_c: number | null;
+    /**
+     * Estado del motor del último punto (`.specs/indicador-motor-en-vivo`).
+     * Espejo MANUAL de `EstadoMotorResuelto` (shared-schemas). Opcional para
+     * no romper si responde un api anterior durante un deploy.
+     */
+    motor?: MotorDto;
   };
+}
+
+interface MotorDto {
+  estado: 'en_marcha' | 'contacto_puesto' | 'apagado' | 'sin_dato';
+  fuente: 'rpm' | 'movimiento' | 'voltaje' | 'ignicion' | null;
+  razon: 'sin_reporte_reciente' | null;
+}
+
+const TEXTO_ESTADO_MOTOR: Record<MotorDto['estado'], string> = {
+  en_marcha: 'En marcha',
+  contacto_puesto: 'Contacto puesto',
+  apagado: 'Apagado',
+  sin_dato: 'Sin dato',
+};
+
+const COLOR_ESTADO_MOTOR: Record<MotorDto['estado'], string> = {
+  en_marcha: 'text-success-700',
+  contacto_puesto: 'text-amber-700',
+  apagado: 'text-neutral-700',
+  sin_dato: 'text-neutral-700',
+};
+
+const TEXTO_FUENTE_MOTOR: Record<NonNullable<MotorDto['fuente']>, string> = {
+  rpm: 'según las RPM',
+  movimiento: 'según la velocidad',
+  voltaje: 'según el voltaje',
+  ignicion: 'según la llave',
+};
+
+/**
+ * Stat «Motor»: en marcha (verde, con punto), contacto puesto (ámbar),
+ * apagado o sin dato (gris). Debajo, de dónde sale el estado (D4 de la spec).
+ */
+function MotorStat({ motor }: { motor: MotorDto | undefined }) {
+  const estado = motor?.estado ?? 'sin_dato';
+  const texto =
+    estado === 'sin_dato' && motor?.razon === 'sin_reporte_reciente'
+      ? 'Sin dato reciente'
+      : TEXTO_ESTADO_MOTOR[estado];
+  const fuente = motor?.fuente ? TEXTO_FUENTE_MOTOR[motor.fuente] : null;
+  return (
+    <div className="flex flex-1 flex-col" data-testid="motor-stat" data-estado={estado}>
+      <div className="flex items-center gap-1 text-neutral-500 text-xs uppercase tracking-wide">
+        <Power className="h-4 w-4" aria-hidden />
+        Motor
+      </div>
+      <div
+        className={`mt-0.5 flex items-center gap-1.5 font-semibold text-lg ${COLOR_ESTADO_MOTOR[estado]}`}
+      >
+        {estado === 'en_marcha' ? (
+          <span className="inline-block h-2.5 w-2.5 rounded-full bg-success-500" aria-hidden />
+        ) : null}
+        {texto}
+      </div>
+      {fuente ? <div className="text-neutral-500 text-xs">{fuente}</div> : null}
+    </div>
+  );
 }
 
 /**
@@ -183,6 +246,7 @@ function VehiculoLivePage() {
         ubicacionQ.data ? (
           <div className="flex flex-col gap-1.5">
             <div className="flex flex-wrap items-center justify-between gap-3">
+              <MotorStat motor={ubicacionQ.data.ubicacion.motor} />
               <TemperaturaStat
                 temperaturaC={ubicacionQ.data.ubicacion.temperatura_c}
                 temperaturaRegistradaEn={ubicacionQ.data.ubicacion.temperatura_registrada_en}
