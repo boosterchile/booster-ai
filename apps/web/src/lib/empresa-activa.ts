@@ -26,6 +26,7 @@ export type DominioEmpresa =
   | 'certificates'
   | 'cargas'
   | 'assignments'
+  | 'desistimientos'
   | 'rutas'
   | 'offers'
   | 'liquidaciones'
