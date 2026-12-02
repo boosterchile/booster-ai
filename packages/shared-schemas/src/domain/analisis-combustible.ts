@@ -234,6 +234,25 @@ export const TEXTO_COMBUSTIBLE_SIN_DATOS = 'Todavía sin datos del equipo';
 /** Lo único que se le pide al cliente de un camión que mide el nivel sin cargas suficientes. */
 export const TEXTO_REGISTRAR_CARGAS = `Registra ${CARGAS_PARA_CALIBRAR} cargas para ver los litros`;
 
+/**
+ * La capacidad con la que los trayectos pasan el nivel en % a litros
+ * (`.specs/combustible-claro`, entrega 3): la que implica la calibración por
+ * cargas registradas o por el contador del motor. Nunca la declarada: sin
+ * calibración no hay litros del nivel (D1 de `fuente-combustible-por-datos`).
+ */
+export function capacidadParaLitrosDe(
+  analisis: Pick<AnalisisCombustible, 'calibracion'> | null,
+): number | null {
+  if (!analisis) {
+    return null;
+  }
+  const { origen, capacidad_implicita_l: capacidad } = analisis.calibracion;
+  if (origen !== 'cargas' && origen !== 'camion') {
+    return null;
+  }
+  return capacidad != null && capacidad > 0 ? capacidad : null;
+}
+
 /** El estado de combustible de un vehículo, como lo entrega `GET /vehiculos/:id`. */
 export const combustibleVehiculoSchema = z.object({
   lectura: lecturaClienteSchema,

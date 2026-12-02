@@ -13,7 +13,6 @@ import {
   LITROS_MINIMOS_NIVEL_AVISO_ROBO,
   NIVEL_PCT_MINIMO_AVISO_ROBO,
   NOTA_COBERTURA_PARCIAL,
-  NOTA_FALTA_CAPACIDAD,
   NOTA_IO83_INUSABLE,
   NOTA_IO84_INUSABLE,
   NOTA_IO89_INUSABLE,
@@ -1342,7 +1341,7 @@ describe('provisioning de fuente CAN y capacidad de estanque', () => {
     });
   });
 
-  it('fuente 84 sin capacidad no calcula litros y pide la capacidad', () => {
+  it('fuente 84 sin capacidad calibrada no calcula litros ni pide la capacidad', () => {
     const trayectos = segmentarTrayectosTeltonika([
       conFuente({ tMs: T0, io: { '239': 1, '240': 1, '84': 1000 } }, '84', null),
       conFuente(
@@ -1359,7 +1358,7 @@ describe('provisioning de fuente CAN y capacidad de estanque', () => {
       kmPorLitro: null,
       nivelPctInicial: 50,
       nivelPctFinal: 40,
-      notaCombustible: NOTA_FALTA_CAPACIDAD,
+      notaCombustible: null,
       posibleRoboCombustible: false,
     });
   });
@@ -1408,7 +1407,7 @@ describe('provisioning de fuente CAN y capacidad de estanque', () => {
     ).toBe('nivel_litros');
   });
 
-  it('fuente 89 sin capacidad no calcula litros y pide la capacidad', () => {
+  it('fuente 89 sin capacidad calibrada no calcula litros ni pide la capacidad', () => {
     const trayectos = segmentarTrayectosTeltonika([
       conFuente({ tMs: T0, io: { '239': 1, '240': 1, '89': 80, '84': 400 } }, '89', null),
       conFuente(
@@ -1424,7 +1423,7 @@ describe('provisioning de fuente CAN y capacidad de estanque', () => {
       kmPorLitro: null,
       nivelPctInicial: 80,
       nivelPctFinal: 60,
-      notaCombustible: NOTA_FALTA_CAPACIDAD,
+      notaCombustible: null,
       posibleRoboCombustible: false,
     });
   });
@@ -1516,7 +1515,7 @@ describe('provisioning de fuente CAN y capacidad de estanque', () => {
     expect(marca(null, 1000, 400)[0]).toMatchObject({
       posibleRoboCombustible: false,
       litrosConsumidos: null,
-      notaCombustible: NOTA_FALTA_CAPACIDAD,
+      notaCombustible: null,
     });
   });
 });
@@ -1602,7 +1601,7 @@ describe('sensor de nivel provisionado (89 u 84): el consumo no se calcula por t
     },
   );
 
-  it('con fuente 89 y sin capacidad la nota sigue pidiendo la capacidad', () => {
+  it('con fuente 89 y sin capacidad calibrada el trayecto no pide la capacidad', () => {
     const [trayecto] = segmentarTrayectosTeltonika([
       punto({ tMs: T0, fuenteCombustibleCan: '89', io: { '239': 1, '240': 1, '89': 60 } }),
       punto({
@@ -1612,7 +1611,7 @@ describe('sensor de nivel provisionado (89 u 84): el consumo no se calcula por t
         io: { '239': 1, '240': 1, '89': 52 },
       }),
     ]);
-    expect(trayecto?.notaCombustible).toBe(NOTA_FALTA_CAPACIDAD);
+    expect(trayecto?.notaCombustible).toBeNull();
   });
 
   it('el contador 83 no cambia: sigue dando litros y km/L por trayecto', () => {

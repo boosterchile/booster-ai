@@ -1,5 +1,5 @@
 import type { Logger } from '@booster-ai/logger';
-import { fuenteProvisionadaDe } from '@booster-ai/shared-schemas';
+import { capacidadParaLitrosDe, fuenteProvisionadaDe } from '@booster-ai/shared-schemas';
 import { and, desc, eq, gte, inArray, isNotNull, lt, lte, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { analisisCombustible, empresas, telemetryPoints, vehicles } from '../db/schema.js';
@@ -265,7 +265,10 @@ export async function leerTrayectosDeLaFlota(opts: {
         vehiculoId: fila.vehicleId,
         empresaId: vehiculo.empresaId,
         patente: vehiculo.plate,
-        capacidadEstanqueL: aNumero(vehiculo.capacidadEstanqueL ?? null),
+        capacidadEstanqueL: capacidadDesdeAnalisis(
+          vehiculo.analisis,
+          aNumero(vehiculo.capacidadEstanqueL ?? null),
+        ),
         fuenteCombustibleCan: fuenteDesdeAnalisis(vehiculo.analisis),
         // Hora del AVL, no `timestamp_recibido_en`: un buffer sin señal celular
         // llega tarde y la ventana de robo (5 min) tiene que usar este reloj.
@@ -522,6 +525,18 @@ function fuenteDesdeAnalisis(resultado: unknown): FuenteCombustibleCan | undefin
     return undefined;
   }
   return fuenteProvisionadaDe(leerResultado(resultado)?.fuente_detectada ?? null);
+}
+
+/**
+ * La capacidad con la que el nivel en % se pasa a litros: la que implica la
+ * calibración del análisis, nunca la declarada (`.specs/combustible-claro`,
+ * entrega 3). `undefined` (un mock sin el análisis) conserva la declarada.
+ */
+function capacidadDesdeAnalisis(resultado: unknown, declarada: number | null): number | null {
+  if (resultado === undefined) {
+    return declarada;
+  }
+  return capacidadParaLitrosDe(leerResultado(resultado));
 }
 
 function aNumero(valor: string | number | null): number | null {

@@ -37,10 +37,11 @@ import {
  * (`fuenteCombustibleCan` undefined): nivel en litros (84, ×0.1); si no hay,
  * litros consumidos por el Δ del contador 83 (×0.1); si no, nivel en % (89).
  * Con provisioning, solo entra el IO configurado. `sin_sensor` o null no
- * inventan litros. El 84 y el 89 provisionados se leen como porcentaje y
- * los litros son porcentaje/100 × `capacidad_estanque_l`. Esa capacidad
- * declarada es la fuente de verdad: si se declara 200, son 200 L. Sin
- * capacidad no hay litros. El 83 no es un nivel.
+ * inventan litros. El 84 y el 89 se leen como porcentaje y los litros son
+ * porcentaje/100 × la capacidad que implica la calibración del análisis (por
+ * cargas registradas o por el contador), nunca la declarada
+ * (`.specs/combustible-claro`, entrega 3). Sin calibración no hay litros. El
+ * 83 no es un nivel.
  * Los litros y el km/L
  * se calculan sobre el tramo entre la primera y la última lectura, solo si
  * ese tramo cubre ≥ 90 % de la distancia del trayecto y suma ≥ 5 L y ≥ 10 km.
@@ -179,7 +180,6 @@ export const NOTA_SIN_LECTURA =
   'No hay una lectura válida de litros en este trayecto. No calculamos km/L.';
 export const NOTA_COBERTURA_PARCIAL =
   'El camión no informó combustible durante todo el trayecto. No calculamos km/L.';
-export const NOTA_FALTA_CAPACIDAD = 'Falta la capacidad del estanque.';
 /**
  * Con un sensor de nivel (89 u 84) el consumo no se calcula por trayecto:
  * sumado así sale inflado (+12 % a +42 % contra el contador del mismo camión),
@@ -187,11 +187,13 @@ export const NOTA_FALTA_CAPACIDAD = 'Falta la capacidad del estanque.';
  * en el análisis de combustible (`.specs/desviacion-combustible-confiable`, 3c).
  */
 export const NOTA_NIVEL_ENTRE_CARGAS =
-  'Con sensor de nivel, el consumo se mide entre cargas, no por trayecto.';
+  'Con el nivel del estanque, el consumo se mide entre cargas, no por trayecto.';
 export const NOTA_IO84_INUSABLE =
-  'El IO 84 no trae un porcentaje de estanque usable. No calculamos litros.';
-export const NOTA_IO83_INUSABLE = 'El IO 83 no trae un consumo usable. No calculamos litros.';
-export const NOTA_IO89_INUSABLE = 'El IO 89 no trae un porcentaje usable. No calculamos litros.';
+  'El nivel del estanque no trae un valor usable en este trayecto. No calculamos litros.';
+export const NOTA_IO83_INUSABLE =
+  'El consumo del motor no trae un valor usable en este trayecto. No calculamos litros.';
+export const NOTA_IO89_INUSABLE =
+  'El nivel del estanque no trae un valor usable en este trayecto. No calculamos litros.';
 
 /**
  * JLKT54: el firmware escribe AVL 84 como `raw = 20 × porcentaje` (asume
@@ -1140,7 +1142,9 @@ function combustibleDesdeNivelPct(
       fuenteCombustible: 'nivel_porcentaje',
       nivelPctInicial: redondear(primerPct.valor, 1),
       nivelPctFinal: redondear(ultimoPct.valor, 1),
-      notaCombustible: NOTA_FALTA_CAPACIDAD,
+      // Sin calibración no hay litros del nivel; el estado del camión pide las
+      // cargas (`.specs/combustible-claro`), el trayecto no repite el pedido.
+      notaCombustible: null,
     };
   }
   const litrosIni = (primerPct.valor / 100) * capacidadEstanqueL;
