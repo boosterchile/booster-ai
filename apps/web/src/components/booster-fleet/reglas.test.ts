@@ -107,7 +107,6 @@ describe('fraseEstado', () => {
       'sin_movimiento',
       'sin_calibrar',
       'sin_sensor',
-      'falta_capacidad',
       'dato_no_confiable',
       'consumo_alto',
     ];
@@ -188,10 +187,6 @@ describe('accionDe', () => {
     expect(descripcionDe(vehiculo('A', { senal: 'sin_sensor' }))).toBe(
       'El equipo no envía combustible',
     );
-    expect(accionDe(vehiculo('A', { senal: 'falta_capacidad' }))).toEqual({
-      etiqueta: 'Cargar capacidad',
-      destino: ficha,
-    });
     expect(accionDe(vehiculo('A', { senal: 'dato_no_confiable' }))).toEqual({
       etiqueta: 'Ver trayectos',
       destino: trayectos,

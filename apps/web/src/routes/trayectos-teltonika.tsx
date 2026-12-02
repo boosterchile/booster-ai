@@ -36,8 +36,6 @@ interface Trayecto {
   event_lat: number | null;
   event_lon: number | null;
   sensor_combustible: 'ausente' | 'presente' | 'degradado';
-  cta_sensor: boolean;
-  cta_capacidad_estanque?: boolean;
 }
 
 type FuenteCombustible = 'nivel_litros' | 'consumo_can' | 'nivel_porcentaje';
@@ -55,7 +53,6 @@ interface Listado {
   vehiculos_teltonika: number;
   truncado: boolean;
   cta: 'vincular_teltonika' | null;
-  cta_sensor: boolean;
   page: number;
   page_size: number;
   total: number;
@@ -277,12 +274,6 @@ function ListadoTrayectos({
 
   return (
     <div className="mt-8">
-      {data.cta_sensor ? (
-        <p className="mb-4 max-w-2xl rounded-lg border border-amber-200 bg-amber-50 p-4 text-amber-950 text-sm">
-          Tus Teltonika no reportan sensor de combustible. Conecta el sensor para ver litros, km/L y
-          L/100 km —con eso armas el costo de operación por tu cuenta— y el aviso de desviación.
-        </p>
-      ) : null}
       {data.truncado ? (
         <p className="mb-4 text-neutral-600 text-sm">
           Estamos mostrando los puntos más recientes de la ventana. Acota las fechas si te falta un
@@ -402,29 +393,29 @@ function LeyendaFuentes({ vehiculos }: { vehiculos: VehiculoCombustible[] }) {
       aria-label="Qué informa cada camión"
       className="mb-4 max-w-2xl space-y-1 text-neutral-600 text-sm"
     >
-      {nivel.length > 0 ? (
-        <p>
-          {listaPatentes(nivel)} {verbo(nivel, 'informa', 'informan')} el nivel del estanque en
-          litros: ves litros, km/L y el aviso de desviación.
-        </p>
-      ) : null}
       {consumo.length > 0 ? (
         <p>
-          {listaPatentes(consumo)} {verbo(consumo, 'informa', 'informan')} los litros consumidos:
-          ves litros y km/L. El aviso de desviación necesita el nivel en litros.
+          {listaPatentes(consumo)}: {verbo(consumo, 'mide', 'miden')} el consumo del motor. Ves
+          litros y km/L.
+        </p>
+      ) : null}
+      {nivel.length > 0 ? (
+        <p>
+          {listaPatentes(nivel)}: {verbo(nivel, 'mide', 'miden')} el nivel del estanque. Ves litros
+          y km/L.
         </p>
       ) : null}
       {porcentaje.length > 0 ? (
         <p>
-          {listaPatentes(porcentaje)} {verbo(porcentaje, 'informa', 'informan')} el nivel en %, no
-          en litros: sin la capacidad del estanque no calculamos litros ni km/L.
+          {listaPatentes(porcentaje)}: {verbo(porcentaje, 'mide', 'miden')} el nivel del estanque.
+          Ves el nivel en %, sin litros.
         </p>
       ) : null}
     </section>
   );
 }
 
-/** Un mensaje por causa: sin sensor en la flota, o sin lectura en estos trayectos. */
+/** Un mensaje por causa: el equipo no envía combustible, o no llegó lectura en estos trayectos. */
 function AvisoSinDato({
   vehiculos,
   trayectos,
@@ -449,8 +440,8 @@ function AvisoSinDato({
     >
       {sinSensor.length > 0 ? (
         <p>
-          {listaPatentes(sinSensor)} no {verbo(sinSensor, 'tiene', 'tienen')} sensor de combustible
-          conectado. Aquí ves sus trayectos y kilómetros.
+          {listaPatentes(sinSensor)}: el equipo no envía combustible. Aquí ves sus trayectos y
+          kilómetros.
         </p>
       ) : null}
       {sinLectura.length > 0 ? (
@@ -743,16 +734,6 @@ function ConsumoCelda({ trayecto }: { trayecto: Trayecto }) {
         —
         {trayecto.nota_combustible ? (
           <span className="mt-1 block text-neutral-600 text-xs">{trayecto.nota_combustible}</span>
-        ) : null}
-        {trayecto.cta_capacidad_estanque ? (
-          <Link
-            to="/app/vehiculos/$id"
-            params={{ id: trayecto.vehiculo_id }}
-            hash="configuracion"
-            className="mt-1 block text-primary-700 text-xs underline"
-          >
-            Completar en la configuración
-          </Link>
         ) : null}
       </span>
     );

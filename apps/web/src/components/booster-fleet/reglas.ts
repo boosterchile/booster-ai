@@ -28,7 +28,6 @@ export const TONO_DE_SENAL: Record<SenalCombustible, Tono> = {
   sin_movimiento: 'sin_lectura',
   sin_calibrar: 'sin_lectura',
   sin_sensor: 'sin_lectura',
-  falta_capacidad: 'sin_lectura',
   dato_no_confiable: 'sin_lectura',
   consumo_alto: 'atencion',
   en_orden: 'en_orden',
@@ -40,7 +39,6 @@ export const ETIQUETA_SENAL: Record<SenalCombustible, string> = {
   sin_movimiento: 'Sin movimiento',
   sin_calibrar: 'Faltan cargas',
   sin_sensor: 'No envía combustible',
-  falta_capacidad: 'Falta capacidad',
   dato_no_confiable: 'Dato no confiable',
   consumo_alto: 'Consumo alto',
   en_orden: 'En orden',
@@ -48,11 +46,10 @@ export const ETIQUETA_SENAL: Record<SenalCombustible, string> = {
 
 const DESCRIPCION_SENAL: Record<SenalCombustible, string> = {
   posible_robo: 'Desviación de combustible por analizar',
-  sin_telemetria: 'No tiene equipo Teltonika',
+  sin_telemetria: 'No tiene equipo instalado',
   sin_movimiento: 'Ningún trayecto en 7 días',
   sin_calibrar: 'Registra 3 cargas para ver los litros',
   sin_sensor: 'El equipo no envía combustible',
-  falta_capacidad: 'Falta la capacidad del estanque',
   dato_no_confiable: 'La lectura no da un L/100 km confiable',
   consumo_alto: 'Sobre la mediana de la flota · puede ser la vía',
   en_orden: 'Dentro del rango de la flota',
@@ -65,7 +62,6 @@ const SENAL_EN_FRASE: Record<SenalCombustible, string> = {
   sin_movimiento: 'no se movió en 7 días',
   sin_calibrar: 'necesita cargas registradas para medir los litros',
   sin_sensor: 'su equipo no envía combustible',
-  falta_capacidad: 'falta la capacidad del estanque',
   dato_no_confiable: 'su dato de combustible no es confiable',
   consumo_alto: 'consume más que el resto de la flota',
   en_orden: 'está en orden',
@@ -192,8 +188,6 @@ export function accionDe(vehiculo: VehiculoFlota): AccionFlota | null {
     case 'sin_calibrar':
       // Las cargas se registran en la ficha del camión (D1 de `fuente-combustible-por-datos`).
       return { etiqueta: 'Registrar cargas', destino: ficha };
-    case 'falta_capacidad':
-      return { etiqueta: 'Cargar capacidad', destino: ficha };
     case 'dato_no_confiable':
       return { etiqueta: 'Ver trayectos', destino: trayectos };
     case 'consumo_alto':

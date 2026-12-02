@@ -114,16 +114,22 @@ export type ResultadoResolver =
 export async function solicitudesAbiertasDeEmpresa(
   db: Db,
   empresaId: string,
-): Promise<Array<{ vehiculoId: string; tipo: TipoSolicitudBooster }>> {
+): Promise<Array<{ vehiculoId: string; tipo: TipoSolicitudBooster; creadaEn: Date }>> {
   const filas = await db
-    .select({ vehiculoId: solicitudesBooster.vehiculoId, tipo: solicitudesBooster.tipo })
+    .select({
+      vehiculoId: solicitudesBooster.vehiculoId,
+      tipo: solicitudesBooster.tipo,
+      creadaEn: solicitudesBooster.creadaEn,
+    })
     .from(solicitudesBooster)
     .where(
       and(eq(solicitudesBooster.empresaId, empresaId), eq(solicitudesBooster.estado, 'abierta')),
     );
   return filas.flatMap((f) => {
     const tipo = tipoSolicitudBoosterSchema.safeParse(f.tipo);
-    return f.vehiculoId && tipo.success ? [{ vehiculoId: f.vehiculoId, tipo: tipo.data }] : [];
+    return f.vehiculoId && tipo.success
+      ? [{ vehiculoId: f.vehiculoId, tipo: tipo.data, creadaEn: f.creadaEn }]
+      : [];
   });
 }
 
