@@ -1,6 +1,7 @@
 import { Navigate } from '@tanstack/react-router';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
 import { puedeVerBoosterFleet } from '../components/booster-fleet/use-panel.js';
+import { PrimerViaje } from '../components/primer-viaje/PrimerViaje.js';
 import { InvitacionRetornos, useRetornosDelMes } from '../components/retornos/RetornosDelMes.js';
 import { productoDe } from '../lib/producto.js';
 import { PantallaFlota } from './flota.js';
@@ -20,7 +21,14 @@ export function BoosterFleetRoute() {
           return null;
         }
         if (productoDe(ctx.me) === 'fleet' && puedeVerBoosterFleet(ctx.me)) {
-          return <PantallaFlota me={ctx.me} base="/app/booster-fleet" pie={<InvitacionSpot />} />;
+          return (
+            <PantallaFlota
+              me={ctx.me}
+              base="/app/booster-fleet"
+              cabecera={<PrimerViaje habilitado />}
+              pie={<InvitacionSpot />}
+            />
+          );
         }
         return <Navigate to="/app/flota" replace />;
       }}

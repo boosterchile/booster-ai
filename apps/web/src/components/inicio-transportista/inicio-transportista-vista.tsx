@@ -3,8 +3,6 @@ import { Link } from '@tanstack/react-router';
 import {
   Banknote,
   Bus,
-  Check,
-  ChevronRight,
   ClipboardList,
   Fuel,
   type LucideIcon,
@@ -25,7 +23,6 @@ import type {
   EstadoCobraHoy as EstadoCobraHoyVista,
   FuenteReintento,
   InicioVista,
-  PasoAlta,
 } from './modelo.js';
 import { type AvisoNegocio, INICIO_PLATA_ACTIVA, type NegocioHoy } from './negocio.js';
 
@@ -63,11 +60,6 @@ export function InicioTransportistaVista({
     <div data-testid="inicio-transportista" className="min-w-0">
       <Saludo vista={vista} />
       {vista.ofertasCarga ? <EstadoCobraHoy estado={vista.cobraHoy} /> : null}
-      {vista.modo === 'empresa-nueva' && vista.pasos ? (
-        <div className="mt-6">
-          <Alta pasos={vista.pasos} ofertasCarga={vista.ofertasCarga} />
-        </div>
-      ) : null}
       <div className="mt-6 md:grid md:grid-cols-[minmax(0,1fr)_380px] md:items-start md:gap-5">
         <div className="min-w-0 space-y-4">
           <h2 className="font-semibold text-neutral-500 text-xs uppercase tracking-wider">
@@ -280,106 +272,6 @@ function Saludo({ vista }: { vista: InicioVista }) {
       </p>
     </header>
   );
-}
-
-function Alta({ pasos, ofertasCarga }: { pasos: PasoAlta[]; ofertasCarga: boolean }) {
-  const hechos = pasos.filter((paso) => paso.hecho).length;
-  const avance = (hechos / pasos.length) * 100;
-  return (
-    <div data-testid="inicio-empresa-nueva">
-      <Card className="border-primary-100 bg-primary-50">
-        <div className="p-4 sm:p-5">
-          <h2 className="font-semibold text-lg text-neutral-900">
-            {ofertasCarga
-              ? 'Dejemos tu empresa lista para recibir cargas'
-              : 'Dejemos tu flota lista en Booster'}
-          </h2>
-          <p className="mt-1 text-neutral-700 text-sm">
-            {ofertasCarga
-              ? 'Cuatro pasos y empiezan a llegarte ofertas.'
-              : 'Cuatro pasos y tu flota queda bajo control.'}
-          </p>
-          <div className="mt-4 flex items-center gap-3">
-            <div
-              className="h-2 flex-1 overflow-hidden rounded-full bg-neutral-200"
-              aria-hidden="true"
-            >
-              <div className="h-full bg-primary-600" style={{ width: `${avance}%` }} />
-            </div>
-            <p className="shrink-0 text-neutral-600 text-sm">
-              {hechos} de {pasos.length}
-            </p>
-          </div>
-        </div>
-      </Card>
-      <Card className="mt-3">
-        <ul className="divide-y divide-neutral-200">
-          {pasos.map((paso) => (
-            <li key={paso.id}>
-              <Paso paso={paso} />
-            </li>
-          ))}
-        </ul>
-      </Card>
-    </div>
-  );
-}
-
-function Paso({ paso }: { paso: PasoAlta }) {
-  const cuerpo = (
-    <>
-      {paso.hecho ? (
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-success-600 text-white">
-          <Check className="h-4 w-4" aria-hidden="true" />
-        </span>
-      ) : (
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-neutral-100 font-semibold text-neutral-600 text-sm">
-          {paso.numero}
-        </span>
-      )}
-      <span className="min-w-0 flex-1">
-        <span
-          className={cn(
-            'block font-medium',
-            paso.hecho ? 'text-neutral-500 line-through' : 'text-neutral-900',
-          )}
-        >
-          {paso.titulo}
-        </span>
-        <span className="mt-0.5 block text-neutral-600 text-sm">{paso.detalle}</span>
-      </span>
-      <PasoCta paso={paso} />
-    </>
-  );
-  if (!paso.hecho && paso.to) {
-    return (
-      <Link to={paso.to} className="flex min-h-20 items-center gap-3 px-4 py-3 hover:bg-neutral-50">
-        {cuerpo}
-      </Link>
-    );
-  }
-  return <div className="flex min-h-20 items-center gap-3 px-4 py-3">{cuerpo}</div>;
-}
-
-function PasoCta({ paso }: { paso: PasoAlta }) {
-  if (paso.hecho || paso.cta == null) {
-    return null;
-  }
-  if (paso.cta === 'agregar') {
-    return (
-      <span className="inline-flex shrink-0 items-center rounded-md bg-primary-600 px-3 py-1.5 font-medium text-sm text-white">
-        Agregar
-      </span>
-    );
-  }
-  if (paso.cta === 'invitar') {
-    return (
-      <span className="inline-flex shrink-0 items-center rounded-md border border-neutral-300 bg-neutral-0 px-3 py-1.5 font-medium text-neutral-800 text-sm">
-        Invitar
-      </span>
-    );
-  }
-  return <ChevronRight className="h-5 w-5 shrink-0 text-neutral-400" aria-hidden="true" />;
 }
 
 function Accesos({ accesos }: { accesos: AccesoVista[] }) {

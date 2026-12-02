@@ -168,6 +168,10 @@ export const ROUTE_CLASSIFICATION: Record<string, RouteClassificationEntry> = {
   // (app.use('/me/zonas', userContextMiddlewareForMe)); autorización =
   // membresía activa + empresa transportista + rol dueno|admin.
   createMeZonasRoutes: { category: 'ENFORCED', rationale: '' },
+  // «Tu primer viaje» — /me/primer-viaje: userContext precede el mount
+  // (app.use('/me/primer-viaje', userContextMiddlewareForMe)); solo lee los
+  // pasos de la empresa de la membresía activa (nunca del cliente).
+  createMePrimerViajeRoutes: { category: 'ENFORCED', rationale: '' },
 
   createMeConsentsRoutes: {
     category: 'GATED-CLOSED',

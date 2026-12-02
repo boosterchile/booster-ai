@@ -30,7 +30,8 @@ export type DominioEmpresa =
   | 'rutas'
   | 'offers'
   | 'liquidaciones'
-  | 'cobra-hoy';
+  | 'cobra-hoy'
+  | 'primer-viaje';
 
 /** Marcador para sesiones sin empresa activa (onboarding, stakeholder). */
 export const SIN_EMPRESA = 'sin-empresa';

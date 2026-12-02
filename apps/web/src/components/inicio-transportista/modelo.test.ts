@@ -8,7 +8,6 @@ import {
   horaEnZona,
   inicialesEmpresa,
   nombreDePila,
-  pasosAlta,
   saludoPorHora,
   textoProximoRetiro,
   textoVencimientoOferta,
@@ -185,16 +184,6 @@ describe('flota', () => {
   });
 });
 
-describe('alta', () => {
-  it('marca hecho solo cuando ya existe al menos un ítem', () => {
-    const pasos = pasosAlta({ vehiculos: 1, conductores: 0, documentos: 2 });
-    expect(pasos.find((paso) => paso.id === 'empresa')?.hecho).toBe(true);
-    expect(pasos.find((paso) => paso.id === 'vehiculo')?.hecho).toBe(true);
-    expect(pasos.find((paso) => paso.id === 'conductores')?.hecho).toBe(false);
-    expect(pasos.find((paso) => paso.id === 'documentos')?.hecho).toBe(true);
-  });
-});
-
 describe('buildInicioVista', () => {
   it('oculta las filas en cero y no menciona Por cobrar', () => {
     const vista = buildInicioVista(datosVacios(), ctx);
@@ -249,7 +238,6 @@ describe('buildInicioVista', () => {
     expect(vista.fecha).toBeNull();
     expect(vista.enRuta).toBeNull();
     expect(vista.conectados).toBeNull();
-    expect(vista.pasos?.filter((paso) => paso.hecho)).toHaveLength(1);
     expect(vista.atencion).toEqual({ tipo: 'calmo' });
   });
 
@@ -447,7 +435,6 @@ describe('buildInicioVista', () => {
   it('mientras faltan vehículos no declara empresa nueva', () => {
     const vista = buildInicioVista(datosVacios({ vehiculos: { estado: 'cargando' } }), ctx);
     expect(vista.modo).toBe('resolviendo');
-    expect(vista.pasos).toBeNull();
     expect(vista.enRuta?.estado).toBe('listo');
   });
 });

@@ -75,6 +75,7 @@ import { createMeConsentsRoutes } from './routes/me-consents.js';
 import { createMeEmpresaMiembrosRoutes } from './routes/me-empresa-miembros.js';
 import { createMeEmpresaRoutes } from './routes/me-empresa.js';
 import { createMeLiquidacionesRoutes } from './routes/me-liquidaciones.js';
+import { createMePrimerViajeRoutes } from './routes/me-primer-viaje.js';
 import { createMeWakeWordRoutes } from './routes/me-wake-word.js';
 import { createMeZonasRoutes } from './routes/me-zonas.js';
 import { createMeRoutes } from './routes/me.js';
@@ -538,6 +539,10 @@ export function createServer(opts: CreateServerOptions): Hono {
     app.use('/me/zonas', userContextMiddlewareForMe);
     app.use('/me/zonas/*', userContextMiddlewareForMe);
     meRouter.route('/zonas', createMeZonasRoutes({ db: opts.db, logger }));
+    // «Tu primer viaje» — GET /me/primer-viaje (`.specs/frente4-alta-primer-viaje`
+    // §5). userContext precede el mount; la empresa sale de la membresía activa.
+    app.use('/me/primer-viaje', userContextMiddlewareForMe);
+    meRouter.route('/primer-viaje', createMePrimerViajeRoutes({ db: opts.db, logger }));
 
     app.route('/me', meRouter);
 

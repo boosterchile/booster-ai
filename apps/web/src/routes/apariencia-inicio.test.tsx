@@ -59,7 +59,7 @@ describe('AparienciaInicioRoute', () => {
     busqueda.estado = 'vacio';
     renderRoute();
     expect(await screen.findByText(/Bienvenido, Felipe/)).toBeInTheDocument();
-    expect(screen.getByText('1 de 4')).toBeInTheDocument();
+    expect(screen.queryByText('1 de 4')).not.toBeInTheDocument();
   });
 
   it('estado antes conserva la lista de cards', () => {
