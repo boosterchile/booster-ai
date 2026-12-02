@@ -59,7 +59,7 @@ describe('InicioTransportistaVista', () => {
     expect(screen.getByTestId('dashboard-link-servicios')).toBeInTheDocument();
   });
 
-  it('empresa nueva sin ofertas de carga: la tarjeta de alta no promete ofertas', () => {
+  it('empresa nueva: sin el bloque viejo de alta (lo reemplaza «Tu primer viaje», frente 4)', () => {
     pintar(
       base({
         vehiculos: { estado: 'listo', valor: 0 },
@@ -67,7 +67,8 @@ describe('InicioTransportistaVista', () => {
       }),
       false,
     );
-    expect(screen.getByText('Dejemos tu flota lista en Booster')).toBeInTheDocument();
+    expect(screen.queryByText('Dejemos tu flota lista en Booster')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('inicio-empresa-nueva')).not.toBeInTheDocument();
     expect(screen.queryByText(/empiezan a llegarte ofertas/)).not.toBeInTheDocument();
   });
 

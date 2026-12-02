@@ -376,7 +376,7 @@ describe('AppRoute', () => {
     expect(screen.getAllByText('Cobra hoy').length).toBeGreaterThan(0);
   });
 
-  it('empresa nueva muestra el alta y no los KPIs', async () => {
+  it('empresa nueva no muestra el alta vieja ni los KPIs', async () => {
     apiGetSpy.mockImplementation(async (path: string) => {
       if (path === '/vehiculos') {
         return { vehicles: [] };
@@ -389,17 +389,19 @@ describe('AppRoute', () => {
     providedContext = { kind: 'onboarded', me: makeMe('dueno', true, false) };
     renderWithQueryClient(<AppRoute />);
     expect(await screen.findByRole('heading', { name: /Bienvenido, Felipe/ })).toBeInTheDocument();
-    expect(screen.getByText('Dejemos tu empresa lista para recibir cargas')).toBeInTheDocument();
-    expect(screen.getByText('1 de 4')).toBeInTheDocument();
+    // El bloque viejo de alta ya no está: lo reemplaza «Tu primer viaje» (frente 4).
+    expect(
+      screen.queryByText('Dejemos tu empresa lista para recibir cargas'),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText('1 de 4')).not.toBeInTheDocument();
     expect(screen.queryByText(/10 minutos/)).not.toBeInTheDocument();
     expect(screen.getByText('Sin ofertas nuevas')).toBeInTheDocument();
     expect(screen.getByText('Tu negocio hoy')).toBeInTheDocument();
     expect(screen.queryByText('Tu operación hoy')).not.toBeInTheDocument();
     expect(screen.queryByText(/por cobrar/i)).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Agrega tu primer vehículo/ })).toHaveAttribute(
-      'href',
-      '/app/vehiculos',
-    );
+    expect(
+      screen.queryByRole('link', { name: /Agrega tu primer vehículo/ }),
+    ).not.toBeInTheDocument();
   });
 
   it('los accesos se pintan aunque la API todavía no responda', () => {

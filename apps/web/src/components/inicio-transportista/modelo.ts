@@ -181,16 +181,6 @@ export interface AccesoVista {
   badgeTono: 'warning' | 'danger' | null;
 }
 
-export interface PasoAlta {
-  id: 'empresa' | 'vehiculo' | 'conductores' | 'documentos';
-  numero: number;
-  titulo: string;
-  detalle: string;
-  hecho: boolean;
-  to: HrefInicio | null;
-  cta: 'agregar' | 'invitar' | 'chevron' | null;
-}
-
 export type ModoInicio = 'resolviendo' | 'empresa-nueva' | 'operacion';
 
 export interface InicioVista {
@@ -203,7 +193,6 @@ export interface InicioVista {
   enRuta: KpiEnRuta | null;
   conectados: KpiConectados | null;
   accesos: AccesoVista[];
-  pasos: PasoAlta[] | null;
   cobraHoy: EstadoCobraHoy;
   /** `false` = empresa sin ofertas de carga: el Inicio no muestra ofertas ni Cobra hoy. */
   ofertasCarga: boolean;
@@ -470,51 +459,6 @@ export function contarFlota(vehiculos: VehiculoFlotaInicio[], ahoraMs: number): 
     conteo.conectados += 1;
   }
   return conteo;
-}
-
-export function pasosAlta(conteos: {
-  vehiculos: number;
-  conductores: number;
-  documentos: number;
-}): PasoAlta[] {
-  return [
-    {
-      id: 'empresa',
-      numero: 1,
-      titulo: 'Crear tu empresa',
-      detalle: 'Listo',
-      hecho: true,
-      to: null,
-      cta: null,
-    },
-    {
-      id: 'vehiculo',
-      numero: 2,
-      titulo: 'Agrega tu primer vehículo',
-      detalle: 'Patente, tipo y capacidad',
-      hecho: conteos.vehiculos > 0,
-      to: '/app/vehiculos',
-      cta: 'agregar',
-    },
-    {
-      id: 'conductores',
-      numero: 3,
-      titulo: 'Suma a tus conductores',
-      detalle: 'Entran con RUT y PIN',
-      hecho: conteos.conductores > 0,
-      to: '/app/conductores',
-      cta: 'invitar',
-    },
-    {
-      id: 'documentos',
-      numero: 4,
-      titulo: 'Sube los documentos',
-      detalle: 'Revisión técnica, SOAP, licencias',
-      hecho: conteos.documentos > 0,
-      to: '/app/cumplimiento',
-      cta: 'chevron',
-    },
-  ];
 }
 
 function modoDe(datos: DatosInicio): ModoInicio {
@@ -912,7 +856,6 @@ export function buildInicioVista(datos: DatosInicio, ctx: ContextoInicio): Inici
     enRuta,
     conectados,
     accesos: buildAccesos(datos, ctx),
-    pasos: empresaNueva ? pasosAlta({ vehiculos: 0, conductores: 0, documentos: 0 }) : null,
     cobraHoy: datos.cobraHoy,
     ofertasCarga: ctx.ofertasCarga !== false,
   };
