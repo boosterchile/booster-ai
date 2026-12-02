@@ -16,7 +16,8 @@ import { ApiError, api } from '../lib/api-client.js';
 import { zValidatorIssuePaths } from '../lib/form-validation.js';
 
 interface SolicitarAccesoFormValues {
-  tipoSolicitante: '' | TipoSolicitante;
+  /** Vacío hasta que la persona elige; el resolver exige un `TipoSolicitante`. */
+  tipoSolicitante: string;
   nombreCompleto: string;
   empresa: string;
   email: string;
@@ -129,7 +130,7 @@ export function SolicitarAccesoRoute() {
     setErrorMessage(null);
     try {
       await api.post('/api/v1/signup-request', {
-        tipoSolicitante: values.tipoSolicitante,
+        tipoSolicitante: tipoSolicitanteSchema.parse(values.tipoSolicitante),
         nombreCompleto: values.nombreCompleto.trim(),
         empresa: values.empresa.trim(),
         email: values.email.trim(),
