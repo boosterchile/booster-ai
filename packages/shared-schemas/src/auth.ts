@@ -159,3 +159,19 @@ export const activarCuentaSchema = z.object({
   clave_numerica: claveNumericaSchema,
 });
 export type ActivarCuentaInput = z.infer<typeof activarCuentaSchema>;
+
+/**
+ * Pedir un código de activación nuevo desde `/activar` (frente 4 §4). Solo el
+ * RUT: la respuesta es la misma exista o no la cuenta y tenga o no una
+ * activación pendiente, así que el cuerpo no lleva nada más que revisar.
+ */
+export const pedirCodigoActivacionSchema = z.object({
+  rut: rutSchema,
+});
+export type PedirCodigoActivacionInput = z.infer<typeof pedirCodigoActivacionSchema>;
+
+/** La respuesta única de `POST /auth/activar/codigo-nuevo` (202). */
+export const pedirCodigoActivacionResponseSchema = z.object({
+  ok: z.literal(true),
+});
+export type PedirCodigoActivacionResponse = z.infer<typeof pedirCodigoActivacionResponseSchema>;

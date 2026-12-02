@@ -45,8 +45,8 @@ function makeAuthStub() {
 
 function makeNotifierStub() {
   return {
-    notifyAdminsOfNewRequest: vi.fn(async () => undefined),
-    notifyUserOfApproval: vi.fn(async () => undefined),
+    notifyAdminsOfNewRequest: vi.fn(async () => ({ enviados: 0 })),
+    notifyUserOfApproval: vi.fn(async () => ({ enviado: true })),
     notifyUserOfRejection: vi.fn(async () => undefined),
   };
 }

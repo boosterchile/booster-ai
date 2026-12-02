@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import type { Logger } from '@booster-ai/logger';
 
 /**
@@ -29,7 +32,10 @@ export interface EmailMessage {
 
 export type EmailSendResult =
   | { enviado: true; id: string }
-  | { enviado: false; motivo: 'sin_proveedor' | 'error_proveedor' | 'error_red' };
+  | {
+      enviado: false;
+      motivo: 'sin_proveedor' | 'error_proveedor' | 'error_red' | 'error_buzon';
+    };
 
 export interface EmailSender {
   send(msg: EmailMessage): Promise<EmailSendResult>;
@@ -124,6 +130,70 @@ export class ResendEmailSender implements EmailSender {
 }
 
 /**
+ * Buzón en disco para las pruebas E2E (`.specs/frente4-alta-primer-viaje` §5
+ * de la entrega). Cada correo queda en `<dir>/<instante>-<uuid>.json` con
+ * destinatario, asunto, texto y HTML, para que la prueba lea el enlace que
+ * recibió la persona sin pasar por el panel.
+ *
+ * Vetado en producción por `checkEmailOutboxInvariants` (config.ts): el cuerpo
+ * lleva enlaces y códigos de un solo uso, y en disco no tiene control de
+ * acceso.
+ */
+export class FileEmailSender implements EmailSender {
+  private readonly dir: string;
+  private readonly logger: Logger;
+
+  constructor(opts: { dir: string; logger: Logger }) {
+    this.dir = opts.dir;
+    this.logger = opts.logger;
+  }
+
+  async send(msg: EmailMessage): Promise<EmailSendResult> {
+    const id = randomUUID();
+    const archivo = path.join(this.dir, `${Date.now()}-${id}.json`);
+    try {
+      await mkdir(this.dir, { recursive: true });
+      await writeFile(
+        archivo,
+        JSON.stringify({
+          to: msg.to,
+          subject: msg.subject,
+          text: msg.text,
+          html: msg.html ?? null,
+        }),
+        'utf8',
+      );
+    } catch (err) {
+      this.logger.error(
+        {
+          to: msg.to,
+          subject: msg.subject,
+          error: err instanceof Error ? err.name : 'desconocido',
+        },
+        'correo NO guardado en el buzón en disco',
+      );
+      return { enviado: false, motivo: 'error_buzon' };
+    }
+    this.logger.info(
+      { to: msg.to, subject: msg.subject, id },
+      'correo guardado en el buzón en disco',
+    );
+    return { enviado: true, id };
+  }
+}
+
+/** El buzón en disco no se usa en producción. */
+export function checkEmailOutboxInvariants(input: {
+  nodeEnv: string;
+  outboxDir?: string | undefined;
+}): string[] {
+  if (input.nodeEnv === 'production' && input.outboxDir) {
+    return ['EMAIL_OUTBOX_DIR no está permitido en producción (los correos salen por Resend)'];
+  }
+  return [];
+}
+
+/**
  * Elige la implementación según haya o no credencial. Ausente ⇒ logger, y se
  * avisa fuerte al arrancar: es la diferencia entre "los correos no salen" y
  * "los correos no salen y nadie lo sabe".
@@ -132,7 +202,16 @@ export function crearEmailSender(opts: {
   apiKey: string | undefined;
   from: string;
   logger: Logger;
+  /** `EMAIL_OUTBOX_DIR`: presente ⇒ buzón en disco (solo fuera de producción). */
+  outboxDir?: string | undefined;
 }): EmailSender {
+  if (opts.outboxDir) {
+    opts.logger.warn(
+      { outboxDir: opts.outboxDir },
+      'EMAIL_OUTBOX_DIR presente — los correos se guardan en disco y NO se envían',
+    );
+    return new FileEmailSender({ dir: opts.outboxDir, logger: opts.logger });
+  }
   if (!opts.apiKey) {
     opts.logger.warn(
       {},

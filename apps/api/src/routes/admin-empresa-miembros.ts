@@ -216,7 +216,8 @@ export function createAdminEmpresaMiembrosRoutes(opts: {
   // La credencial de quien entra se emite después, con el código de
   // activación. La empresa nace `activa`: el admin de Booster que la crea es
   // la verificación (acceso-usuarios-empresa-panel SC5). El alta por enlace
-  // (`/onboarding-admin`) sigue naciendo en `pendiente_verificacion`.
+  // (`/onboarding-admin`) también nace activa desde el frente 4 §6: ahí la
+  // verificación es la aprobación de la solicitud.
   app.post('/', zValidator('json', crearEmpresaAdminSchema), async (c) => {
     const admin = requirePlatformAdmin(c);
     if (!admin.ok) {

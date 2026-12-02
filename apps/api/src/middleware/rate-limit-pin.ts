@@ -63,6 +63,14 @@ export interface RateLimitPinOptions {
    */
   keyPrefix?: string;
   ipKeyPrefix?: string;
+  /**
+   * Limpiar el contador per-RUT cuando la respuesta es 2xx. Default `true`:
+   * en un login el 2xx es un éxito real. Un endpoint que responde 2xx siempre
+   * (p. ej. `POST /auth/activar/codigo-nuevo`, que no revela si el RUT tiene
+   * una activación pendiente) pasa `false`; si no, el límite per-RUT nunca
+   * se alcanzaría.
+   */
+  resetOnSuccess?: boolean;
 }
 
 export function createRateLimitPinMiddleware(opts: RateLimitPinOptions): MiddlewareHandler {
@@ -71,6 +79,7 @@ export function createRateLimitPinMiddleware(opts: RateLimitPinOptions): Middlew
   const window = opts.windowSeconds ?? DEFAULT_WINDOW_SECONDS;
   const keyPrefix = opts.keyPrefix ?? KEY_PREFIX;
   const ipKeyPrefix = opts.ipKeyPrefix ?? IP_KEY_PREFIX;
+  const resetOnSuccess = opts.resetOnSuccess ?? true;
 
   return async function rateLimitPin(c, next) {
     let body: unknown;
@@ -156,7 +165,7 @@ export function createRateLimitPinMiddleware(opts: RateLimitPinOptions): Middlew
     // protección anti-brute-force). El per-IP NO se resetea: un éxito puntual no
     // debe perdonar el abuso cross-RUT desde la misma IP. Best-effort: si el DEL
     // falla, el TTL de la ventana limpia igual; no rompemos la respuesta exitosa.
-    if (c.res.status >= 200 && c.res.status < 300) {
+    if (resetOnSuccess && c.res.status >= 200 && c.res.status < 300) {
       try {
         await opts.redis.del(rutKey);
       } catch (err) {

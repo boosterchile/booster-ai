@@ -47,6 +47,10 @@ import { createAdminSignupRequestsRoutes } from './routes/admin-signup-requests.
 import { createAdminSolicitudesBoosterRoutes } from './routes/admin-solicitudes-booster.js';
 import { createAdminStakeholderOrgsRoutes } from './routes/admin-stakeholder-orgs.js';
 import { createAssignmentsRoutes } from './routes/assignments.js';
+import {
+  LIMITES_CODIGO_NUEVO,
+  createAuthActivarCodigoNuevoRoutes,
+} from './routes/auth-activar-codigo-nuevo.js';
 import { createAuthActivarRoutes } from './routes/auth-activar.js';
 import { createDriverAuthRoutes } from './routes/auth-driver.js';
 import { createAuthImpersonateRoutes } from './routes/auth-impersonate.js';
@@ -120,7 +124,7 @@ import {
   modoMatching,
 } from './services/matching-ranking.js';
 import { crearEmailSender } from './services/notifications/email-sender.js';
-import { LoggingSignupRequestNotifier } from './services/notifications/signup-request-email.js';
+import { EmailSignupRequestNotifier } from './services/notifications/signup-request-email.js';
 import type { NotifyOfferDeps } from './services/notify-offer.js';
 import type { NotifyTrackingLinkDeps } from './services/notify-tracking-link.js';
 import { buildObservabilityServices } from './services/observability/factory.js';
@@ -173,6 +177,15 @@ export function createServer(opts: CreateServerOptions): Hono {
     apiKey: config.RESEND_API_KEY,
     from: config.EMAIL_FROM,
     logger,
+    outboxDir: config.EMAIL_OUTBOX_DIR,
+  });
+  // `.specs/frente4-alta-primer-viaje` §2 y §3: aviso de solicitud nueva a
+  // los administradores y enlace de alta al aprobado.
+  const signupRequestNotifier = new EmailSignupRequestNotifier({
+    sender: emailSender,
+    logger,
+    webAppUrl: config.WEB_APP_URL,
+    ttlHoras: config.ONBOARDING_TOKEN_TTL_HOURS,
   });
 
   const app = new Hono();
@@ -340,7 +353,10 @@ export function createServer(opts: CreateServerOptions): Hono {
     logger,
   });
   app.use('/api/v1/signup-request', rateLimitSignup);
-  app.route('/api/v1/signup-request', createSignupRequestRoutes({ db: opts.db, logger }));
+  app.route(
+    '/api/v1/signup-request',
+    createSignupRequestRoutes({ db: opts.db, logger, notifier: signupRequestNotifier }),
+  );
 
   // Phase 5 PR-L1 — Public tracking del shipper / consignee. NO auth:
   // la defensa es la opacidad del token UUID v4 (122 bits, no enumerable).
@@ -1018,7 +1034,7 @@ export function createServer(opts: CreateServerOptions): Hono {
         db: opts.db,
         logger,
         auth: opts.firebaseAuth,
-        notifier: new LoggingSignupRequestNotifier(logger),
+        notifier: signupRequestNotifier,
       }),
     );
 
@@ -1396,6 +1412,32 @@ export function createServer(opts: CreateServerOptions): Hono {
         logger,
         firebaseAuth: opts.firebaseAuth,
         rateLimitPerRut: rateLimitActivarPorRut,
+      }),
+    );
+
+    // Frente 4 §4 — POST /auth/activar/codigo-nuevo. Pre-auth: lo pide quien
+    // no recibió su código o lo dejó vencer. Responde siempre 202; los cubos
+    // por RUT y por IP son propios, fail-closed, y el del RUT no se limpia con
+    // ese 202 (`LIMITES_CODIGO_NUEVO`).
+    app.route(
+      '/auth',
+      createAuthActivarCodigoNuevoRoutes({
+        db: opts.db,
+        logger,
+        rateLimit: createRateLimitPinMiddleware({
+          redis: redisForRateLimit,
+          logger,
+          ...LIMITES_CODIGO_NUEVO,
+          keyPrefix: 'rl:activar-codigo-nuevo-rut:',
+          ipKeyPrefix: 'rl:activar-codigo-nuevo-rut:ip:',
+        }),
+        emailSender,
+        webAppUrl: config.WEB_APP_URL,
+        platformAdminEmails: config.BOOSTER_PLATFORM_ADMIN_EMAILS,
+        ...(opts.notify?.twilioClient ? { whatsappClient: opts.notify.twilioClient } : {}),
+        ...(config.CONTENT_SID_ACTIVACION_CONDUCTOR
+          ? { activacionContentSid: config.CONTENT_SID_ACTIVACION_CONDUCTOR }
+          : {}),
       }),
     );
 

@@ -135,8 +135,9 @@ export type OnboardingAuthorization = 'self_service' | 'admin_provisioned';
  *   - No existe empresa con `input.empresa.rut` (sino EmpresaRutDuplicateError 409).
  *   - El plan slug existe en `planes` y está activo (sino PlanNotFoundError 400).
  *
- * En éxito: user.estado='activo', empresa.estado='pendiente_verificacion',
- * membership.estado='activa' rol='dueno'.
+ * En éxito: user.estado='activo', membership.estado='activa' rol='dueno' y
+ * empresa.estado='activa' con `admin_provisioned` (frente 4 §6) o
+ * 'pendiente_verificacion' con el autoservicio viejo.
  */
 export async function onboardEmpresa(opts: {
   db: Db;
@@ -340,7 +341,12 @@ export async function onboardEmpresa(opts: {
         isGeneradorCarga: input.empresa.is_generador_carga,
         isTransportista: input.empresa.is_transportista,
         planId: plan.id,
-        status: 'pendiente_verificacion',
+        // `.specs/frente4-alta-primer-viaje` §6 (decisión del PO del
+        // 2026-12-02): con el enlace de una solicitud aprobada, la aprobación
+        // es la verificación y la empresa nace activa, como en
+        // `POST /admin/empresas`. El autoservicio viejo (apagado por SEC-001)
+        // sigue naciendo pendiente.
+        status: authorizedBy === 'admin_provisioned' ? 'activa' : 'pendiente_verificacion',
         timezone: 'America/Santiago',
         // `.specs/frente2-cierre` D1 (PO, 2026-11-26): la medición de huella nace
         // encendida; se apaga en Empresa. Las empresas existentes no cambian.

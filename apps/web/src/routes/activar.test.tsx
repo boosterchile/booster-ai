@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api } from '../lib/api-client.js';
+import { ApiError, api } from '../lib/api-client.js';
 
 /**
  * equipo-de-la-empresa Fase A — pantalla de activación.
@@ -105,7 +105,7 @@ describe('Activar cuenta', () => {
     expect(alerta.textContent ?? '').not.toMatch(/no existe|ya (fue|está) activad|vencid/i);
   });
 
-  it('el rechazo pide el código nuevo a quien dio de alta a la persona', async () => {
+  it('el rechazo invita a pedir un código nuevo desde la misma pantalla', async () => {
     vi.spyOn(api, 'post').mockRejectedValue(
       Object.assign(new Error('unauthorized'), { code: 'invalid_credentials', status: 401 }),
     );
@@ -115,8 +115,11 @@ describe('Activar cuenta', () => {
     fireEvent.click(screen.getByRole('button', { name: /Activar mi cuenta/i }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      /si venció, pide uno nuevo a quien te dio de alta/i,
+      /si venció o no te llegó, pide uno nuevo/i,
     );
+    expect(
+      screen.getByRole('button', { name: 'No me llegó el código: pedir uno nuevo' }),
+    ).toBeInTheDocument();
   });
 
   it('si la activación funciona pero no llega la sesión, guía al login', async () => {
@@ -221,5 +224,106 @@ describe('Activar cuenta — camino del conductor (SC1)', () => {
       'href',
       '/login/conductor?rut=5864136-7',
     );
+  });
+});
+
+/**
+ * Frente 4 §4 — la pantalla sigue la maqueta `PublicoActivar` y permite pedir
+ * un código nuevo. El mensaje es el mismo exista o no una activación
+ * pendiente: la pantalla no sabe más que el API, que tampoco lo dice.
+ */
+describe('Activar cuenta — pasos y código nuevo (frente 4 §4)', () => {
+  afterEach(() => {
+    window.history.replaceState({}, '', '/');
+  });
+
+  const MENSAJE = 'Si tu RUT tiene una activación pendiente, te enviamos un código nuevo.';
+
+  function abrirPedido() {
+    fireEvent.click(screen.getByRole('button', { name: 'No me llegó el código: pedir uno nuevo' }));
+  }
+
+  it('muestra los tres pasos de la maqueta y el enlace a quien ya tiene cuenta', () => {
+    render(<ActivarRoute />);
+    const lista = screen.getByRole('list', { name: 'Cómo activas tu cuenta' });
+    expect(
+      within(lista)
+        .getAllByRole('listitem')
+        .map((p) => p.textContent),
+    ).toEqual([
+      '1Te llegó un códigoPor correo o por WhatsApp, desde Booster.',
+      '2Eliges tu claveSeis dígitos. Solo tú la conoces.',
+      '3EntrasY te mostramos por dónde partir.',
+    ]);
+    expect(screen.getByRole('heading', { name: 'Activa tu cuenta' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ya tengo cuenta' })).toHaveAttribute('href', '/login');
+  });
+
+  it('pide un código nuevo con el RUT y muestra el mensaje único', async () => {
+    const post = vi.spyOn(api, 'post').mockResolvedValue({ ok: true } as never);
+    window.history.replaceState({}, '', '/activar?rut=8601693-1');
+
+    render(<ActivarRoute />);
+    abrirPedido();
+    expect(screen.getByRole('heading', { name: 'Pide un código nuevo' })).toBeInTheDocument();
+    // Arrastra el RUT que ya estaba en el formulario.
+    expect(screen.getByLabelText(/^RUT/i)).toHaveValue('8601693-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Pedir un código nuevo' }));
+
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith('/auth/activar/codigo-nuevo', { rut: '8601693-1' }),
+    );
+    expect(await screen.findByRole('status')).toHaveTextContent(MENSAJE);
+  });
+
+  it('normaliza el RUT tecleado y no envía un RUT inválido', async () => {
+    const post = vi.spyOn(api, 'post').mockResolvedValue({ ok: true } as never);
+
+    render(<ActivarRoute />);
+    abrirPedido();
+    fireEvent.change(screen.getByLabelText(/^RUT/i), { target: { value: '123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Pedir un código nuevo' }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText(/^RUT/i), { target: { value: '8.601.693-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Pedir un código nuevo' }));
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith('/auth/activar/codigo-nuevo', { rut: '8601693-1' }),
+    );
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(MENSAJE));
+  });
+
+  it('el límite de pedidos se explica sin decir nada de la cuenta', async () => {
+    vi.spyOn(api, 'post').mockRejectedValue(new ApiError(429, 'too_many_attempts', null));
+
+    render(<ActivarRoute />);
+    abrirPedido();
+    fireEvent.change(screen.getByLabelText(/^RUT/i), { target: { value: '8601693-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Pedir un código nuevo' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/espera una hora/i);
+    expect(screen.getByRole('status')).toHaveTextContent('');
+  });
+
+  it('un fallo del servicio pide intentar de nuevo', async () => {
+    vi.spyOn(api, 'post').mockRejectedValue(new ApiError(503, 'service_unavailable', null));
+
+    render(<ActivarRoute />);
+    abrirPedido();
+    fireEvent.change(screen.getByLabelText(/^RUT/i), { target: { value: '8601693-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Pedir un código nuevo' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/intenta de nuevo en unos minutos/i);
+  });
+
+  it('vuelve al formulario de activación con el RUT tecleado', () => {
+    render(<ActivarRoute />);
+    abrirPedido();
+    fireEvent.change(screen.getByLabelText(/^RUT/i), { target: { value: '8601693-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ya tengo el código: activar mi cuenta' }));
+
+    expect(screen.getByRole('heading', { name: 'Activa tu cuenta' })).toBeInTheDocument();
+    expect(screen.getByLabelText(/^RUT/i)).toHaveValue('8601693-1');
   });
 });

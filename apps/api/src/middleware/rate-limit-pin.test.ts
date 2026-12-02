@@ -385,6 +385,22 @@ describe('createRateLimitPinMiddleware — reset-on-success per-RUT', () => {
     expect(delCalled).toEqual([`${KEY_PREFIX}12345678-5`]);
   });
 
+  it('resetOnSuccess: false → un 2xx no limpia el counter per-RUT', async () => {
+    const { redis, delCalled } = makeRedisWithDel(1, 1);
+    const mw = createRateLimitPinMiddleware({
+      redis: redis as never,
+      logger: noopLogger,
+      resetOnSuccess: false,
+    });
+    const res = await makeAppWithStatus(mw, 200).request('/x', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ rut: '12345678-5' }),
+    });
+    expect(res.status).toBe(200);
+    expect(delCalled).toEqual([]);
+  });
+
   it('auth fallido (401) → NO resetea el counter per-RUT', async () => {
     const { redis, delCalled } = makeRedisWithDel(1, 1);
     const mw = createRateLimitPinMiddleware({ redis: redis as never, logger: noopLogger });
