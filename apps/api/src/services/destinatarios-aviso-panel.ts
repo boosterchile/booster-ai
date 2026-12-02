@@ -1,3 +1,4 @@
+import { esEmailDeRelleno } from '@booster-ai/shared-schemas';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { users } from '../db/schema.js';
@@ -8,8 +9,9 @@ import { users } from '../db/schema.js';
  *
  * Misma regla que `tieneAccesoPlataforma`: la cuenta marcada como personal
  * (`es_admin_plataforma`) y en estado `activo`, más la lista de respaldo
- * `BOOSTER_PLATFORM_ADMIN_EMAILS`. Una cuenta marcada cuyo correo es el
- * sintético de Firebase (`…@boosterchile.invalid`) no tiene buzón y se omite.
+ * `BOOSTER_PLATFORM_ADMIN_EMAILS`. Un correo de relleno (`esEmailDeRelleno`:
+ * el sintético de Firebase `…@boosterchile.invalid` o `pending-rut-…`) no
+ * tiene buzón y se omite.
  *
  * Sin repetir y en minúsculas: una persona marcada que además está en la lista
  * recibe un solo correo.
@@ -35,7 +37,7 @@ export async function destinatariosAvisoPanel(opts: {
 
 function agregar(correos: Set<string>, email: string): void {
   const normalizado = email.trim().toLowerCase();
-  if (normalizado.length === 0 || !normalizado.includes('@') || normalizado.endsWith('.invalid')) {
+  if (normalizado.length === 0 || !normalizado.includes('@') || esEmailDeRelleno(normalizado)) {
     return;
   }
   correos.add(normalizado);
