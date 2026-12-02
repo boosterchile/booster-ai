@@ -1,5 +1,5 @@
 import type { Logger } from '@booster-ai/logger';
-import { fuenteProvisionadaDe } from '@booster-ai/shared-schemas';
+import { capacidadParaLitrosDe, fuenteProvisionadaDe } from '@booster-ai/shared-schemas';
 import { and, desc, eq, gte, inArray, isNotNull, lt, lte, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { analisisCombustible, empresas, telemetryPoints, vehicles } from '../db/schema.js';
@@ -113,9 +113,6 @@ export interface ListadoTrayectosTeltonika {
   vehiculosTeltonika: number;
   truncado: boolean;
   cta: 'vincular_teltonika' | null;
-  ctaSensor: boolean;
-  /** Algún trayecto de la ventana tiene % del 84 y le falta la capacidad. */
-  ctaCapacidadEstanque: boolean;
   combustible: FiltroCombustible;
   page: number;
   pageSize: number;
@@ -151,8 +148,6 @@ export interface LecturaTrayectosFlota {
   /** Lo completa la caché de combustible: si la lectura tiene menos de 10 minutos. */
   alDia?: boolean | undefined;
   cta: 'vincular_teltonika' | null;
-  ctaSensor: boolean;
-  ctaCapacidadEstanque: boolean;
   vehiculos: ResumenCombustibleVehiculo[];
   /** Todos los segmentos de la ventana, con y sin combustible. Sin paginar. */
   trayectos: TrayectoTeltonika[];
@@ -217,8 +212,6 @@ export async function leerTrayectosDeLaFlota(opts: {
       puntosLeidos: 0,
       puntosEnVentana: null,
       cta: conTeltonika === 0 ? 'vincular_teltonika' : null,
-      ctaSensor: false,
-      ctaCapacidadEstanque: false,
       vehiculos: [],
       trayectos: [],
       resumenVehiculo: resumen,
@@ -272,7 +265,10 @@ export async function leerTrayectosDeLaFlota(opts: {
         vehiculoId: fila.vehicleId,
         empresaId: vehiculo.empresaId,
         patente: vehiculo.plate,
-        capacidadEstanqueL: aNumero(vehiculo.capacidadEstanqueL ?? null),
+        capacidadEstanqueL: capacidadDesdeAnalisis(
+          vehiculo.analisis,
+          aNumero(vehiculo.capacidadEstanqueL ?? null),
+        ),
         fuenteCombustibleCan: fuenteDesdeAnalisis(vehiculo.analisis),
         // Hora del AVL, no `timestamp_recibido_en`: un buffer sin señal celular
         // llega tarde y la ventana de robo (5 min) tiene que usar este reloj.
@@ -421,8 +417,6 @@ export async function leerTrayectosDeLaFlota(opts: {
     puntosLeidos,
     puntosEnVentana,
     cta: null,
-    ctaSensor: todos.length > 0 && todos.every((t) => t.ctaSensor),
-    ctaCapacidadEstanque: todos.some((t) => t.ctaCapacidadEstanque),
     vehiculos: combustibleVehiculos.sort((a, b) => a.patente.localeCompare(b.patente, 'es')),
     trayectos: todos,
     resumenVehiculo: opts.vehiculoId ? resumirHubVehiculo(todos) : null,
@@ -465,8 +459,6 @@ export async function listarTrayectosTeltonika(opts: {
     vehiculosTeltonika: lectura.vehiculosTeltonika,
     truncado: lectura.truncado,
     cta: lectura.cta,
-    ctaSensor: lectura.ctaSensor,
-    ctaCapacidadEstanque: lectura.ctaCapacidadEstanque,
     combustible,
     page: opts.page,
     pageSize: opts.pageSize,
@@ -533,6 +525,18 @@ function fuenteDesdeAnalisis(resultado: unknown): FuenteCombustibleCan | undefin
     return undefined;
   }
   return fuenteProvisionadaDe(leerResultado(resultado)?.fuente_detectada ?? null);
+}
+
+/**
+ * La capacidad con la que el nivel en % se pasa a litros: la que implica la
+ * calibración del análisis, nunca la declarada (`.specs/combustible-claro`,
+ * entrega 3). `undefined` (un mock sin el análisis) conserva la declarada.
+ */
+function capacidadDesdeAnalisis(resultado: unknown, declarada: number | null): number | null {
+  if (resultado === undefined) {
+    return declarada;
+  }
+  return capacidadParaLitrosDe(leerResultado(resultado));
 }
 
 function aNumero(valor: string | number | null): number | null {

@@ -47,6 +47,7 @@ import { zValidator } from '../lib/validation.js';
 import { getBusinessCounter } from '../observability/business-metrics.js';
 import { setResultAttributes, withBusinessSpan } from '../observability/business-span.js';
 import {
+  combustibleDeVehiculo,
   fuenteDetectadaDe,
   fuenteDetectadaSql,
   leerFuenteDetectada,
@@ -1036,7 +1037,11 @@ export function createVehiculosRoutes(opts: {
       return c.json({ error: 'vehicle_not_found' }, 404);
     }
     return c.json({
-      vehicle: serializeVehicle(row, await fuenteDetectadaDe(opts.db, row.id)),
+      vehicle: {
+        ...serializeVehicle(row, await fuenteDetectadaDe(opts.db, row.id)),
+        // El estado de combustible con su texto y su acción (`.specs/combustible-claro`).
+        combustible: await combustibleDeVehiculo(opts.db, row.id),
+      },
     });
   });
 

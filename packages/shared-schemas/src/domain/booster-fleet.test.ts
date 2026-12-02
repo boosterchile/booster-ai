@@ -60,7 +60,6 @@ function trayecto(
     notaCombustible: null,
     posibleRoboCombustible: false,
     posibleRoboHormiga: false,
-    ctaCapacidadEstanque: false,
     fuenteCombustible: 'consumo_can',
     ...extra,
   };
@@ -176,14 +175,13 @@ describe('combustible', () => {
     ]);
   });
 
-  it('falta de capacidad y dato no confiable no inventan L/100 km', () => {
+  it('solo nivel en % y dato no confiable no inventan L/100 km', () => {
     const panel = componerPanelBoosterFleet(
       entrada({
         vehiculos: [vehiculo(A, 'CAP001'), vehiculo(B, 'DAT002')],
         trayectos: [
           trayecto(A, {
             fuenteCombustible: 'nivel_porcentaje',
-            ctaCapacidadEstanque: true,
             litrosConsumidos: null,
             kmCubiertos: null,
             kmPorLitro: null,
@@ -198,10 +196,11 @@ describe('combustible', () => {
       }),
     );
     const porPatente = new Map(panel.combustible.vehiculos.map((v) => [v.patente, v]));
+    // Sin litros, un camión que solo trae el nivel en % pide cargas, no la capacidad.
     expect(porPatente.get('CAP001')).toMatchObject({
-      senal: 'falta_capacidad',
+      senal: 'sin_calibrar',
       litros_por_100_km: null,
-      alertas: ['falta_capacidad'],
+      alertas: [],
     });
     expect(porPatente.get('DAT002')).toMatchObject({
       senal: 'dato_no_confiable',
@@ -775,7 +774,6 @@ describe('camión solo con nivel y sin calibrar (D1, fuente-combustible-por-dato
             litrosConsumidos: null,
             kmCubiertos: null,
             kmPorLitro: null,
-            ctaCapacidadEstanque: true,
             fuenteCombustible: 'nivel_porcentaje',
           }),
         ],

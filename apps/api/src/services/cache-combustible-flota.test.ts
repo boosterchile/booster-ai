@@ -37,8 +37,6 @@ function lectura(empresaId: string, marca: string): LecturaTrayectosFlota {
     puntosLeidos: 10,
     puntosEnVentana: 10,
     cta: null,
-    ctaSensor: false,
-    ctaCapacidadEstanque: false,
     vehiculos: [],
     trayectos: [],
     resumenVehiculo: null,

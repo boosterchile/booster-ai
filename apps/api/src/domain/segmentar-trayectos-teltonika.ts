@@ -37,10 +37,11 @@ import {
  * (`fuenteCombustibleCan` undefined): nivel en litros (84, ×0.1); si no hay,
  * litros consumidos por el Δ del contador 83 (×0.1); si no, nivel en % (89).
  * Con provisioning, solo entra el IO configurado. `sin_sensor` o null no
- * inventan litros. El 84 y el 89 provisionados se leen como porcentaje y
- * los litros son porcentaje/100 × `capacidad_estanque_l`. Esa capacidad
- * declarada es la fuente de verdad: si se declara 200, son 200 L. Sin
- * capacidad no hay litros. El 83 no es un nivel.
+ * inventan litros. El 84 y el 89 se leen como porcentaje y los litros son
+ * porcentaje/100 × la capacidad que implica la calibración del análisis (por
+ * cargas registradas o por el contador), nunca la declarada
+ * (`.specs/combustible-claro`, entrega 3). Sin calibración no hay litros. El
+ * 83 no es un nivel.
  * Los litros y el km/L
  * se calculan sobre el tramo entre la primera y la última lectura, solo si
  * ese tramo cubre ≥ 90 % de la distancia del trayecto y suma ≥ 5 L y ≥ 10 km.
@@ -54,7 +55,7 @@ import {
  * (`calcularCoberturaPura`, umbral 80 % de ADR-028). Bajo ese umbral el km/L
  * no se muestra: la nota es «dato no confiable · cobertura baja» y los litros
  * medidos sí. Ese segmento no entra al Σkm/ΣL. `sin_sensor` no inventa litros
- * y la nota es «dato no confiable · sin sensor de combustible»; tampoco entra.
+ * ni lleva nota: el estado del camión dice que no envía combustible.
  * El aviso de robo solo existe con el 84: un robo no pasa por el contador 83.
  * Golpe único: puntos por timestamp de dispositivo; ΔL ≤ −U en 5 min
  * con v ≤ 5 km/h; ignición on u off, las dos valen. No se marca en marcha.
@@ -95,19 +96,20 @@ export const NOTA_KM_POR_LITRO_NO_CONFIABLE = 'dato no confiable';
 /** Misma barra que `THRESHOLD_SECUNDARIO_MODELED_PCT` (ADR-028). 80 entra; 79 no. */
 export const COBERTURA_TELEMETRIA_MINIMA_PCT = THRESHOLD_SECUNDARIO_MODELED_PCT;
 export const RAZON_COBERTURA_BAJA = 'cobertura baja';
-export const RAZON_SIN_SENSOR_COMBUSTIBLE = 'sin sensor de combustible';
+/** Camión que no envía combustible: no entra al Σ y no lleva nota; su estado ya lo dice. */
+export const RAZON_SIN_COMBUSTIBLE = 'sin_combustible';
 /** Trayecto cuyo km/L redondeado supera 6,25. No entra al Σ. La nota visible no lleva este código. */
 export const RAZON_SOBRE_TOPE = 'sobre_tope';
 
 const ORDEN_RAZONES_KM_POR_LITRO = [
   RAZON_COBERTURA_BAJA,
-  RAZON_SIN_SENSOR_COMBUSTIBLE,
+  RAZON_SIN_COMBUSTIBLE,
   RAZON_SOBRE_TOPE,
 ] as const;
 export type RazonKmPorLitroNoConfiable = (typeof ORDEN_RAZONES_KM_POR_LITRO)[number];
 
-/** Razones que se leen en la nota. `sobre_tope` solo saca el trayecto del Σ. */
-const RAZONES_VISIBLES_KM_POR_LITRO = [RAZON_COBERTURA_BAJA, RAZON_SIN_SENSOR_COMBUSTIBLE] as const;
+/** Razones que se leen en la nota. `sin_combustible` y `sobre_tope` solo sacan el trayecto del Σ. */
+const RAZONES_VISIBLES_KM_POR_LITRO = [RAZON_COBERTURA_BAJA] as const;
 
 /** «dato no confiable», y la razón si la hay. El orden de las razones es fijo. */
 export function notaKmPorLitroNoConfiable(
@@ -125,8 +127,10 @@ export function coberturaTelemetriaBaja(coberturaPct: number | null): boolean {
 }
 
 /**
- * Por qué un segmento no entra al Σkm/ΣL. `sin_sensor` manda. La cobertura
- * baja solo excluye si hay litros medidos: sin litros no había km/L que ocultar.
+ * Por qué un segmento no entra al Σkm/ΣL. Un camión que no envía combustible
+ * no entra, sin razón visible (`.specs/combustible-claro`): el estado del
+ * camión ya lo dice. La cobertura baja solo excluye si hay
+ * litros medidos: sin litros no había km/L que ocultar.
  * `sobre_tope` usa el mismo `rendimiento` que la fila, sobre los valores publicados.
  */
 export function razonExclusionKmPorLitro(trayecto: {
@@ -136,7 +140,7 @@ export function razonExclusionKmPorLitro(trayecto: {
   kmCubiertos: number | null;
 }): RazonKmPorLitroNoConfiable | null {
   if (trayecto.fuenteCombustibleCan === 'sin_sensor') {
-    return RAZON_SIN_SENSOR_COMBUSTIBLE;
+    return RAZON_SIN_COMBUSTIBLE;
   }
   if (
     trayecto.litrosConsumidos != null &&
@@ -176,7 +180,6 @@ export const NOTA_SIN_LECTURA =
   'No hay una lectura válida de litros en este trayecto. No calculamos km/L.';
 export const NOTA_COBERTURA_PARCIAL =
   'El camión no informó combustible durante todo el trayecto. No calculamos km/L.';
-export const NOTA_FALTA_CAPACIDAD = 'Falta la capacidad del estanque.';
 /**
  * Con un sensor de nivel (89 u 84) el consumo no se calcula por trayecto:
  * sumado así sale inflado (+12 % a +42 % contra el contador del mismo camión),
@@ -184,11 +187,13 @@ export const NOTA_FALTA_CAPACIDAD = 'Falta la capacidad del estanque.';
  * en el análisis de combustible (`.specs/desviacion-combustible-confiable`, 3c).
  */
 export const NOTA_NIVEL_ENTRE_CARGAS =
-  'Con sensor de nivel, el consumo se mide entre cargas, no por trayecto.';
+  'Con el nivel del estanque, el consumo se mide entre cargas, no por trayecto.';
 export const NOTA_IO84_INUSABLE =
-  'El IO 84 no trae un porcentaje de estanque usable. No calculamos litros.';
-export const NOTA_IO83_INUSABLE = 'El IO 83 no trae un consumo usable. No calculamos litros.';
-export const NOTA_IO89_INUSABLE = 'El IO 89 no trae un porcentaje usable. No calculamos litros.';
+  'El nivel del estanque no trae un valor usable en este trayecto. No calculamos litros.';
+export const NOTA_IO83_INUSABLE =
+  'El consumo del motor no trae un valor usable en este trayecto. No calculamos litros.';
+export const NOTA_IO89_INUSABLE =
+  'El nivel del estanque no trae un valor usable en este trayecto. No calculamos litros.';
 
 /**
  * JLKT54: el firmware escribe AVL 84 como `raw = 20 × porcentaje` (asume
@@ -317,9 +322,6 @@ export interface TrayectoTeltonika {
   /** Litros que bajaron en esa ventana: la caída del golpe o la suma de la gradual. */
   eventoLitros: number | null;
   sensorCombustible: SensorCombustible;
-  ctaSensor: boolean;
-  /** Hay porcentaje usable del 84 y falta la capacidad para pasarlo a litros. */
-  ctaCapacidadEstanque: boolean;
 }
 
 interface PuntoResuelto extends PuntoSegmentacion {
@@ -615,7 +617,6 @@ function segmentarVehiculo(
         coberturaPct: coberturaTelemetriaPct(slice, distanciaDe(slice)),
         fuenteCombustibleCan: fuenteEnTrayecto(ctx),
         sensorCombustible: sensor,
-        ctaSensor: sensor === 'ausente',
       },
     });
   }
@@ -1025,7 +1026,6 @@ type CombustibleTrayecto = Pick<
   | 'nivelPctInicial'
   | 'nivelPctFinal'
   | 'notaCombustible'
-  | 'ctaCapacidadEstanque'
 >;
 
 function baseCombustible(
@@ -1045,7 +1045,6 @@ function baseCombustible(
     nivelPctInicial,
     nivelPctFinal,
     notaCombustible: null,
-    ctaCapacidadEstanque: false,
   };
 }
 
@@ -1143,8 +1142,9 @@ function combustibleDesdeNivelPct(
       fuenteCombustible: 'nivel_porcentaje',
       nivelPctInicial: redondear(primerPct.valor, 1),
       nivelPctFinal: redondear(ultimoPct.valor, 1),
-      notaCombustible: NOTA_FALTA_CAPACIDAD,
-      ctaCapacidadEstanque: true,
+      // Sin calibración no hay litros del nivel; el estado del camión pide las
+      // cargas (`.specs/combustible-claro`), el trayecto no repite el pedido.
+      notaCombustible: null,
     };
   }
   const litrosIni = (primerPct.valor / 100) * capacidadEstanqueL;
@@ -1177,10 +1177,7 @@ function combustibleDelTrayecto(
   ctx: ContextoCombustible,
 ): CombustibleTrayecto {
   if (ctx.fuente === 'sin_sensor') {
-    return {
-      ...baseCombustible(distanciaDe(puntos), null, null),
-      notaCombustible: notaKmPorLitroNoConfiable([RAZON_SIN_SENSOR_COMBUSTIBLE]),
-    };
+    return baseCombustible(distanciaDe(puntos), null, null);
   }
   if (ctx.fuente === '84' || ctx.fuente === '83' || ctx.fuente === '89') {
     return combustibleSegunFuente(ctx.fuente, puntos, ctx.capacidadEstanqueL);

@@ -150,7 +150,6 @@ describe('listarTrayectosTeltonika', () => {
     expect(lista.trayectos[0]?.patente).toBe('ABCD12');
     expect(lista.trayectos[0]?.empresaId).toBe(EMPRESA);
     expect(lista.cta).toBeNull();
-    expect(lista.ctaSensor).toBe(true);
   });
 
   it('una caída de golpe ya no llega como aviso al cliente (D1: solo lo confirmado por balance)', async () => {
@@ -311,7 +310,6 @@ describe('listarTrayectosTeltonika', () => {
       total: 1,
       totalConCombustible: 1,
       totalSinCombustible: 1,
-      ctaSensor: false,
       vehiculos: [
         { vehiculoId: OTRO, patente: 'KZBB26', combustible: 'sin_sensor' },
         { vehiculoId: VEHICULO, patente: 'RCPC20', combustible: 'consumo_can' },
@@ -502,7 +500,6 @@ describe('listarTrayectosTeltonika', () => {
     expect(lista.trayectos.map((t) => t.patente)).toEqual(['ABCD12']);
     expect(lista.resumenVehiculo?.recientes.map((t) => t.patente)).toEqual(['ABCD12']);
     expect(lista.resumenVehiculo?.kmPorLitro).toBeNull();
-    expect(lista.resumenVehiculo?.ctaSensor).toBe(true);
     expect(lista.resumenVehiculo?.kmRecientes).toBeGreaterThan(0);
     expect(lista.cta).toBeNull();
   });
@@ -585,11 +582,9 @@ describe('listarTrayectosTeltonika', () => {
       litrosConsumidos: null,
       kmPorLitro: null,
       fuenteCombustible: null,
-      ctaSensor: true,
     });
     expect(lista.trayectos[0]?.distanciaKm).toBeGreaterThan(0);
     expect(lista.vehiculos[0]?.combustible).toBe('sin_sensor');
-    expect(lista.ctaSensor).toBe(true);
   });
 
   it('con contador detectado lee el 83, aunque el camión esté configurado en otra fuente', async () => {
@@ -683,7 +678,38 @@ describe('listarTrayectosTeltonika', () => {
     expect(lista.trayectos[0]).toMatchObject({ litrosConsumidos: null, fuenteCombustible: null });
   });
 
-  it('solo nivel detectado y capacidad 200 L: 89 × capacidad, no el 84', async () => {
+  function puntosNivel(t0: number) {
+    return [
+      {
+        vehicleId: VEHICULO,
+        timestampDevice: new Date(t0),
+        latitude: '-33.45',
+        longitude: '-70.66',
+        speedKmh: 40,
+        ioData: { '239': 1, '240': 1, '89': 80, '84': 400 },
+      },
+      {
+        vehicleId: VEHICULO,
+        timestampDevice: new Date(t0 + 60_000),
+        latitude: '-33.55',
+        longitude: '-70.66',
+        speedKmh: 40,
+        ioData: { '239': 1, '240': 1, '89': 60, '84': 300 },
+      },
+    ];
+  }
+  const listar = (db: ReturnType<typeof makeDb>) =>
+    listarTrayectosTeltonika({
+      db: db.db,
+      logger,
+      empresaId: EMPRESA,
+      desde,
+      hasta,
+      page: 1,
+      pageSize: 20,
+    });
+
+  it('solo nivel y sin cargas: la capacidad declarada no da litros (.specs/combustible-claro)', async () => {
     const t0 = Date.parse('2026-09-02T12:00:00.000Z');
     const db = makeDb(
       [
@@ -695,38 +721,51 @@ describe('listarTrayectosTeltonika', () => {
           capacidadEstanqueL: 200,
         },
       ],
-      [
-        {
-          vehicleId: VEHICULO,
-          timestampDevice: new Date(t0),
-          latitude: '-33.45',
-          longitude: '-70.66',
-          speedKmh: 40,
-          ioData: { '239': 1, '240': 1, '89': 80, '84': 400 },
-        },
-        {
-          vehicleId: VEHICULO,
-          timestampDevice: new Date(t0 + 60_000),
-          latitude: '-33.55',
-          longitude: '-70.66',
-          speedKmh: 40,
-          ioData: { '239': 1, '240': 1, '89': 60, '84': 300 },
-        },
-      ],
+      puntosNivel(t0),
     );
-    const lista = await listarTrayectosTeltonika({
-      db: db.db,
-      logger,
-      empresaId: EMPRESA,
-      desde,
-      hasta,
-      page: 1,
-      pageSize: 20,
-    });
+    const lista = await listar(db);
     expect(lista.trayectos[0]).toMatchObject({
       patente: 'JLKT54',
-      litrosIniciales: 160,
-      litrosFinales: 120,
+      litrosIniciales: null,
+      litrosFinales: null,
+      litrosConsumidos: null,
+      nivelPctInicial: 80,
+      nivelPctFinal: 60,
+      fuenteCombustible: 'nivel_porcentaje',
+      notaCombustible: null,
+    });
+    expect(lista.vehiculos[0]?.combustible).toBe('nivel_porcentaje');
+  });
+
+  it('solo nivel calibrado con cargas: litros con la capacidad que implican las cargas, no el 84', async () => {
+    const t0 = Date.parse('2026-09-02T12:00:00.000Z');
+    const base = analisisCon('nivel');
+    const calibrado = {
+      ...base,
+      calibracion: {
+        ...base.calibracion,
+        origen: 'cargas' as const,
+        litros_por_punto: 5,
+        capacidad_implicita_l: 500,
+      },
+    };
+    const db = makeDb(
+      [
+        {
+          id: VEHICULO,
+          plate: 'JLKT54',
+          empresaId: EMPRESA,
+          analisis: calibrado,
+          capacidadEstanqueL: 200,
+        },
+      ],
+      puntosNivel(t0),
+    );
+    const lista = await listar(db);
+    expect(lista.trayectos[0]).toMatchObject({
+      patente: 'JLKT54',
+      litrosIniciales: 400,
+      litrosFinales: 300,
       litrosConsumidos: null,
       nivelPctInicial: 80,
       nivelPctFinal: 60,

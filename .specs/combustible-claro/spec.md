@@ -69,15 +69,15 @@ Los litros del nivel salen solo de la calibración del análisis: las cargas reg
 ## Entregas (un PR cada una)
 
 1. **Detección al día.** La regla nueva en `packages/fuel-deviation`, con TDD y rojo exhibido. El censo pasa a las últimas 500 lecturas en movimiento. Aviso «Dejó de enviar combustible» en el panel. Análisis versión 5.
-2. **Un estado, un texto.** Los textos de la tabla en la ficha, la tarjeta Consumo, Trayectos, Booster Fleet, «La semana» y el panel. Se retiran «Conecta el sensor», «Completa la capacidad del estanque», la señal `falta_capacidad` y la nota «sin sensor de combustible». Se agrega «Pedido el <fecha>».
-3. **Litros del nivel desde la calibración.** Trayectos y los umbrales de desviación, con TDD y rojo exhibido.
+2. **Un estado, un texto.** Los textos de la tabla en la ficha, la tarjeta Consumo, la página Trayectos (avisos y leyenda) y Booster Fleet. Se retiran «Conecta el sensor», «Completa la capacidad del estanque», la señal `falta_capacidad` y la nota «sin sensor de combustible». Se agrega «Pedido el <fecha>». «La semana» ya dice «Sin lectura de nivel en la semana» y no cambia.
+3. **Litros del nivel desde la calibración.** Lo que va dentro de cada trayecto: sus litros, los umbrales de desviación y sus notas (hoy «Falta la capacidad del estanque.» y las que nombran el IO), con TDD y rojo exhibido.
 
 ## Criterios de éxito
 
 1. Con datos de prod, la regla da la tabla de arriba: VFZH68 «Nivel» y KZXB64 «No envía».
 2. Un camión que empieza a enviar el nivel cambia de estado en la primera corrida después de 100 lecturas en movimiento con el nivel. Lo prueba un test con esa secuencia.
 3. Un camión estacionado 10 días conserva su estado. Lo prueba un test.
-4. `git grep` sobre `apps/web/src` y los textos que entrega el api no encuentra «Conecta el sensor», «sensor de combustible», «Teltonika» en textos al cliente, ni «Completa la capacidad del estanque».
+4. `git grep` sobre `apps/web/src` y los textos que entrega el api no encuentra «Conecta el sensor», «sensor de combustible», «Teltonika» en los textos de combustible al cliente, ni «Completa la capacidad del estanque». El nombre del equipo en otras pantallas (asociar el dispositivo, certificados) queda fuera.
 5. Para un mismo camión, la ficha, la tarjeta Consumo, Trayectos y Booster Fleet dicen el mismo estado. Lo prueba un test por pantalla con los cuatro estados.
 6. Un camión con solo nivel y sin cargas no muestra litros en ninguna pantalla.
 7. `pnpm run ci` en verde en cada entrega.

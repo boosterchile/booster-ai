@@ -350,13 +350,12 @@ describe('GET /trayectos-teltonika', () => {
     const body = (await res.json()) as {
       resumen_vehiculo: {
         km_por_litro: number | null;
-        cta_sensor: boolean;
         alertas_total: number;
         recientes: Array<{ patente: string; distancia_km: number }>;
       };
     };
     expect(body.resumen_vehiculo.km_por_litro).toBeNull();
-    expect(body.resumen_vehiculo.cta_sensor).toBe(true);
+    expect(body.resumen_vehiculo).not.toHaveProperty('cta_sensor');
     expect(body.resumen_vehiculo.alertas_total).toBe(0);
     expect(body.resumen_vehiculo.recientes[0]?.patente).toBe('ABCD12');
     expect(body.resumen_vehiculo.recientes[0]?.distancia_km).toBeGreaterThan(0);

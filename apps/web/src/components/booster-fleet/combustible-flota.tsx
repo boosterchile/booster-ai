@@ -74,7 +74,7 @@ function Consumo({ vehiculo, mediana }: { vehiculo: VehiculoFlota; mediana: numb
 }
 
 /** Un camión: patente, señal, litros, consumo contra la mediana y la acción. */
-const NINGUNO: ReadonlySet<string> = new Set();
+const NINGUNO: ReadonlyMap<string, string | null> = new Map();
 
 export function FilaFlota({
   vehiculo,
@@ -84,7 +84,8 @@ export function FilaFlota({
   vehiculo: VehiculoFlota;
   mediana: number | null;
   /** Claves `vehiculo_id:tipo` con una solicitud «Pedir a Booster» abierta. */
-  pedidos?: ReadonlySet<string>;
+  /** Solicitudes abiertas por `vehiculo:tipo`, con cuándo se pidieron. */
+  pedidos?: ReadonlyMap<string, string | null>;
 }) {
   const tono = TONO_DE_SENAL[vehiculo.senal];
   const accion = accionDe(vehiculo);
@@ -119,6 +120,9 @@ export function FilaFlota({
             vehiculoId={accion.pedirBooster.vehiculoId}
             tipo={accion.pedirBooster.tipo}
             yaPedido={pedidos.has(`${accion.pedirBooster.vehiculoId}:${accion.pedirBooster.tipo}`)}
+            pedidoEn={
+              pedidos.get(`${accion.pedirBooster.vehiculoId}:${accion.pedirBooster.tipo}`) ?? null
+            }
             className="items-end"
           />
         ) : accion ? (
@@ -151,7 +155,9 @@ export function CombustibleFlota({
   /** `.specs/frente2-cierre` §3.4: el camión ya pedido se ve pedido al recargar. */
   solicitudesAbiertas?: PanelBoosterFleet['solicitudes_booster_abiertas'];
 }) {
-  const pedidos = new Set(solicitudesAbiertas.map((s) => `${s.vehiculo_id}:${s.tipo}`));
+  const pedidos = new Map(
+    solicitudesAbiertas.map((s) => [`${s.vehiculo_id}:${s.tipo}`, s.creada_en ?? null] as const),
+  );
   const mediana = medianaLectura(combustible.vehiculos);
   const grupos = agruparPorTono(combustible.vehiculos);
 

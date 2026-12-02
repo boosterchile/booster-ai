@@ -6,6 +6,7 @@ import * as schema from '../../src/db/schema.js';
 import {
   FILAS_POR_TANDA_SERIE,
   armarAnalisisCombustible,
+  combustibleDeVehiculo,
   contadorDetectadoSql,
   deteccionDesdeCenso,
   guardarAnalisisCombustible,
@@ -405,6 +406,47 @@ describe('integration: análisis de combustible (0094)', () => {
       expect(filas).toHaveLength(1);
       const porVehiculo = await leerAnalisisDeEmpresa(handle.db, empresa.id);
       expect(porVehiculo.get(vehiculo.id)?.hasta).toBe('2026-11-21T12:00:00.000Z');
+    });
+
+    test('combustibleDeVehiculo: el estado, las cargas y la solicitud abierta (.specs/combustible-claro)', async () => {
+      const { empresa, vehiculo } = await crearFlota();
+      expect(await combustibleDeVehiculo(handle.db, vehiculo.id)).toBeNull();
+
+      await guardarAnalisisCombustible(handle.db, {
+        vehiculoId: vehiculo.id,
+        empresaId: empresa.id,
+        analisis: analisisVacio(
+          '2026-10-21T12:00:00.000Z',
+          '2026-11-20T12:00:00.000Z',
+          '83',
+          SIN_COMBUSTIBLE,
+        ),
+      });
+      expect(await combustibleDeVehiculo(handle.db, vehiculo.id)).toEqual({
+        lectura: 'sin_combustible',
+        cargas_registradas: 0,
+        cargas_necesarias: 3,
+        pedido_en: null,
+      });
+
+      const creadaEn = new Date('2026-12-02T14:30:00.000Z');
+      await handle.db.insert(schema.solicitudesBooster).values({
+        empresaId: empresa.id,
+        vehiculoId: vehiculo.id,
+        tipo: 'configurar_equipo_combustible',
+        creadaEn,
+      });
+      expect((await combustibleDeVehiculo(handle.db, vehiculo.id))?.pedido_en).toBe(
+        creadaEn.toISOString(),
+      );
+
+      // Un camión que mide el consumo no tiene nada pendiente.
+      await guardarAnalisisCombustible(handle.db, {
+        vehiculoId: vehiculo.id,
+        empresaId: empresa.id,
+        analisis: analisisVacio('2026-10-22T12:00:00.000Z', '2026-11-21T12:00:00.000Z'),
+      });
+      expect((await combustibleDeVehiculo(handle.db, vehiculo.id))?.lectura).toBe('contador');
     });
 
     test('contadorDetectadoSql lee la última detección guardada; sin análisis, falso', async () => {
