@@ -153,8 +153,6 @@ function aJson(lista: Awaited<ReturnType<typeof listarTrayectosTeltonika>>) {
     vehiculos_teltonika: lista.vehiculosTeltonika,
     truncado: lista.truncado,
     cta: lista.cta,
-    cta_sensor: lista.ctaSensor,
-    cta_capacidad_estanque: lista.ctaCapacidadEstanque,
     combustible: lista.combustible,
     page: lista.page,
     page_size: lista.pageSize,
@@ -177,8 +175,6 @@ function aJson(lista: Awaited<ReturnType<typeof listarTrayectosTeltonika>>) {
           litros_recientes: lista.resumenVehiculo.litrosRecientes,
           km_por_litro: lista.resumenVehiculo.kmPorLitro,
           motivo_km_por_litro: lista.resumenVehiculo.motivoKmPorLitro,
-          cta_sensor: lista.resumenVehiculo.ctaSensor,
-          cta_capacidad_estanque: lista.resumenVehiculo.ctaCapacidadEstanque,
           alertas_total: lista.resumenVehiculo.alertasTotal,
           alerta_ultima: lista.resumenVehiculo.alertaUltima
             ? serializarTrayecto(lista.resumenVehiculo.alertaUltima)
@@ -216,7 +212,5 @@ function serializarTrayecto(
     evento_hasta: t.eventoHasta,
     evento_litros: t.eventoLitros,
     sensor_combustible: t.sensorCombustible,
-    cta_sensor: t.ctaSensor,
-    cta_capacidad_estanque: t.ctaCapacidadEstanque,
   };
 }

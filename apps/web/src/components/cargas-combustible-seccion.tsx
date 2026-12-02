@@ -9,6 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { ApiError, api } from '../lib/api-client.js';
 import { FormField, inputClass } from './FormField.js';
+import { ANCLA_CARGAS_COMBUSTIBLE } from './estado-combustible.js';
 
 /**
  * Registro de cargas de combustible (`.specs/registro-cargas-combustible`,
@@ -121,6 +122,7 @@ export function CargasCombustibleSeccion({ vehiculoId }: { vehiculoId: string })
 
   return (
     <section
+      id={ANCLA_CARGAS_COMBUSTIBLE}
       aria-labelledby="cargas-combustible-titulo"
       className="rounded-lg border border-neutral-200 bg-white px-4 py-4"
     >

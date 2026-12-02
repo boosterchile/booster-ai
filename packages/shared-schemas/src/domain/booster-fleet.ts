@@ -39,7 +39,6 @@ const SENALES = [
   'sin_movimiento',
   'sin_calibrar',
   'sin_sensor',
-  'falta_capacidad',
   'dato_no_confiable',
   'consumo_alto',
   'en_orden',
@@ -149,6 +148,8 @@ export type BalanceMesCombustible = z.infer<typeof balanceMesCombustibleSchema>;
 export const solicitudBoosterAbiertaPanelSchema = z.object({
   vehiculo_id: z.string(),
   tipo: tipoSolicitudBoosterSchema,
+  /** Para decir «Pedido el <fecha>» (`.specs/combustible-claro`). */
+  creada_en: z.string().nullable().default(null),
 });
 
 export const panelBoosterFleetSchema = z.object({
@@ -189,7 +190,7 @@ export const panelBoosterFleetSchema = z.object({
         litros: z.number().nullable(),
         km: z.number().nullable(),
         litros_por_100_km: z.number().nullable(),
-        alertas: z.array(z.enum(['golpe', 'hormiga', 'falta_capacidad'])),
+        alertas: z.array(z.enum(['golpe', 'hormiga'])),
         desviacion: desviacionCombustibleSchema.optional(),
         /**
          * Camiones con sensor de nivel (89 u 84): el consumo sale del análisis
@@ -295,7 +296,6 @@ export interface TrayectoBoosterFleet {
   notaCombustible: string | null;
   posibleRoboCombustible: boolean;
   posibleRoboHormiga: boolean;
-  ctaCapacidadEstanque: boolean;
   fuenteCombustible: 'nivel_litros' | 'consumo_can' | 'nivel_porcentaje' | null;
 }
 
@@ -406,7 +406,6 @@ const GRAVEDAD_SENAL: Record<SenalCombustible, number> = {
   posible_robo: 0,
   sin_telemetria: 1,
   sin_sensor: 2,
-  falta_capacidad: 3,
   sin_calibrar: 3,
   dato_no_confiable: 4,
   consumo_alto: 5,
@@ -495,6 +494,8 @@ function peorDoc(a: EstadoDocumentoControl, b: EstadoDocumentoControl): EstadoDo
 }
 
 interface AcumuladoCombustible {
+  /** Algún trayecto trae el nivel en % sin litros: lo que falta son cargas (D1). */
+  soloNivelPct: boolean;
   viajes: number;
   litrosMedidos: number;
   hayLitros: boolean;
@@ -502,7 +503,6 @@ interface AcumuladoCombustible {
   kmConfiables: number;
   golpe: boolean;
   hormiga: boolean;
-  faltaCapacidad: boolean;
   hayFuente: boolean;
   notaNoConfiable: boolean;
   desviaciones: DesviacionConfirmadaEntrada[];
@@ -512,6 +512,7 @@ interface AcumuladoCombustible {
 
 function vacioAcumulado(): AcumuladoCombustible {
   return {
+    soloNivelPct: false,
     viajes: 0,
     litrosMedidos: 0,
     hayLitros: false,
@@ -519,7 +520,6 @@ function vacioAcumulado(): AcumuladoCombustible {
     kmConfiables: 0,
     golpe: false,
     hormiga: false,
-    faltaCapacidad: false,
     hayFuente: false,
     notaNoConfiable: false,
     desviaciones: [],
@@ -583,8 +583,9 @@ function acumular(trayecto: TrayectoBoosterFleet, acumulado: AcumuladoCombustibl
     acumulado.kmConfiables += trayecto.kmCubiertos;
     acumulado.litrosConfiables += trayecto.litrosConsumidos;
   }
-  acumulado.faltaCapacidad = acumulado.faltaCapacidad || trayecto.ctaCapacidadEstanque;
   acumulado.hayFuente = acumulado.hayFuente || trayecto.fuenteCombustible != null;
+  acumulado.soloNivelPct =
+    acumulado.soloNivelPct || trayecto.fuenteCombustible === 'nivel_porcentaje';
   const notaMala = trayecto.notaCombustible?.includes('dato no confiable') === true;
   acumulado.notaNoConfiable = acumulado.notaNoConfiable || notaMala;
 }
@@ -629,8 +630,10 @@ function senalDe(
     return 'sin_sensor';
   }
   const hayConfiable = acumulado.kmConfiables > 0 && acumulado.litrosConfiables > 0;
-  if (!hayConfiable && acumulado.faltaCapacidad) {
-    return 'falta_capacidad';
+  // Un camión que solo trae el nivel en % no tiene litros hasta registrar cargas
+  // (`.specs/combustible-claro`): no se le pide la capacidad del estanque.
+  if (!hayConfiable && acumulado.soloNivelPct) {
+    return 'sin_calibrar';
   }
   if (!hayConfiable && acumulado.notaNoConfiable) {
     return 'dato_no_confiable';
@@ -728,7 +731,7 @@ function armarCombustible(entrada: EntradaPanelBoosterFleet): PanelBoosterFleet[
         ratio >
           mediana(pares.map((par) => par.ratio)) *
             CONFIGURACION_BOOSTER_FLEET.umbralConsumoAltoVsMediana;
-      const alertas: Array<'golpe' | 'hormiga' | 'falta_capacidad'> = [];
+      const alertas: Array<'golpe' | 'hormiga'> = [];
       if (acumulado.golpe) {
         alertas.push('golpe');
       }
@@ -736,10 +739,6 @@ function armarCombustible(entrada: EntradaPanelBoosterFleet): PanelBoosterFleet[
         alertas.push('hormiga');
       }
       const sinCalibrar = sinCalibrarPorVehiculo.get(vehiculo.id);
-      // Con D1 la capacidad no da litros a un camión solo con nivel: lo que falta son cargas.
-      if (acumulado.faltaCapacidad && !sinCalibrar) {
-        alertas.push('falta_capacidad');
-      }
       const desviacion = desviacionDe(acumulado.desviaciones);
       const balance = balancePorVehiculo.get(vehiculo.id);
       return {

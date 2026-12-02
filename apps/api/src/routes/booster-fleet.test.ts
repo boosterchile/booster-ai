@@ -130,7 +130,11 @@ describe('GET /booster-fleet', () => {
   it('trae las solicitudes a Booster abiertas para mostrarlas pedidas al recargar', async () => {
     vi.mocked(armarPanelBoosterFleet).mockResolvedValue(panel);
     solicitudesAbiertasDeEmpresa.mockResolvedValueOnce([
-      { vehiculoId: '11111111-1111-4111-8111-111111111111', tipo: 'configurar_fuente_combustible' },
+      {
+        vehiculoId: '11111111-1111-4111-8111-111111111111',
+        tipo: 'configurar_equipo_combustible',
+        creadaEn: new Date('2026-12-02T14:30:00.000Z'),
+      },
     ] as never);
     const res = await appDe().request('/');
     const body = (await res.json()) as {
@@ -139,7 +143,8 @@ describe('GET /booster-fleet', () => {
     expect(body.solicitudes_booster_abiertas).toEqual([
       {
         vehiculo_id: '11111111-1111-4111-8111-111111111111',
-        tipo: 'configurar_fuente_combustible',
+        tipo: 'configurar_equipo_combustible',
+        creada_en: '2026-12-02T14:30:00.000Z',
       },
     ]);
   });

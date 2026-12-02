@@ -113,9 +113,6 @@ export interface ListadoTrayectosTeltonika {
   vehiculosTeltonika: number;
   truncado: boolean;
   cta: 'vincular_teltonika' | null;
-  ctaSensor: boolean;
-  /** Algún trayecto de la ventana tiene % del 84 y le falta la capacidad. */
-  ctaCapacidadEstanque: boolean;
   combustible: FiltroCombustible;
   page: number;
   pageSize: number;
@@ -151,8 +148,6 @@ export interface LecturaTrayectosFlota {
   /** Lo completa la caché de combustible: si la lectura tiene menos de 10 minutos. */
   alDia?: boolean | undefined;
   cta: 'vincular_teltonika' | null;
-  ctaSensor: boolean;
-  ctaCapacidadEstanque: boolean;
   vehiculos: ResumenCombustibleVehiculo[];
   /** Todos los segmentos de la ventana, con y sin combustible. Sin paginar. */
   trayectos: TrayectoTeltonika[];
@@ -217,8 +212,6 @@ export async function leerTrayectosDeLaFlota(opts: {
       puntosLeidos: 0,
       puntosEnVentana: null,
       cta: conTeltonika === 0 ? 'vincular_teltonika' : null,
-      ctaSensor: false,
-      ctaCapacidadEstanque: false,
       vehiculos: [],
       trayectos: [],
       resumenVehiculo: resumen,
@@ -421,8 +414,6 @@ export async function leerTrayectosDeLaFlota(opts: {
     puntosLeidos,
     puntosEnVentana,
     cta: null,
-    ctaSensor: todos.length > 0 && todos.every((t) => t.ctaSensor),
-    ctaCapacidadEstanque: todos.some((t) => t.ctaCapacidadEstanque),
     vehiculos: combustibleVehiculos.sort((a, b) => a.patente.localeCompare(b.patente, 'es')),
     trayectos: todos,
     resumenVehiculo: opts.vehiculoId ? resumirHubVehiculo(todos) : null,
@@ -465,8 +456,6 @@ export async function listarTrayectosTeltonika(opts: {
     vehiculosTeltonika: lectura.vehiculosTeltonika,
     truncado: lectura.truncado,
     cta: lectura.cta,
-    ctaSensor: lectura.ctaSensor,
-    ctaCapacidadEstanque: lectura.ctaCapacidadEstanque,
     combustible,
     page: opts.page,
     pageSize: opts.pageSize,

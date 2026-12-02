@@ -209,6 +209,42 @@ export type LecturaCliente =
   | 'nivel_sin_calibrar'
   | 'sin_combustible';
 
+export const lecturaClienteSchema = z.enum([
+  'contador',
+  'nivel_calibrado',
+  'nivel_sin_calibrar',
+  'sin_combustible',
+]);
+
+/**
+ * El estado de combustible de un camión, con el mismo texto en todas las
+ * pantallas (`.specs/combustible-claro`). Nunca nombra sensores, IO ni la marca
+ * del equipo.
+ */
+export const TEXTO_LECTURA_COMBUSTIBLE: Record<LecturaCliente, string> = {
+  contador: 'Mide el consumo del motor',
+  nivel_calibrado: 'Mide el nivel del estanque',
+  nivel_sin_calibrar: 'Mide el nivel del estanque',
+  sin_combustible: 'El equipo no envía combustible',
+};
+
+/** Sin análisis guardado todavía (un camión recién asociado, o antes de la primera corrida). */
+export const TEXTO_COMBUSTIBLE_SIN_DATOS = 'Todavía sin datos del equipo';
+
+/** Lo único que se le pide al cliente de un camión que mide el nivel sin cargas suficientes. */
+export const TEXTO_REGISTRAR_CARGAS = `Registra ${CARGAS_PARA_CALIBRAR} cargas para ver los litros`;
+
+/** El estado de combustible de un vehículo, como lo entrega `GET /vehiculos/:id`. */
+export const combustibleVehiculoSchema = z.object({
+  lectura: lecturaClienteSchema,
+  /** Cargas registradas en la ventana del análisis. */
+  cargas_registradas: z.number().int().min(0),
+  cargas_necesarias: z.number().int().min(1),
+  /** Cuándo se pidió que configuren el equipo, si la solicitud sigue abierta. */
+  pedido_en: z.string().nullable(),
+});
+export type CombustibleVehiculo = z.infer<typeof combustibleVehiculoSchema>;
+
 export function lecturaParaCliente(a: {
   fuente_detectada: DeteccionFuente;
   origen: AnalisisCombustible['calibracion']['origen'];
