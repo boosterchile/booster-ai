@@ -25,7 +25,8 @@
     "seed:una-verdad-e2e": "tsx scripts/seed-una-verdad-e2e.ts",
     "seed:frente6-e2e": "tsx scripts/seed-frente6-e2e.ts",
     "seed:elijo-yo-e2e": "tsx scripts/seed-elijo-yo-e2e.ts",
-    "seed:viaje-propio-e2e": "tsx scripts/seed-viaje-propio-e2e.ts"
+    "seed:viaje-propio-e2e": "tsx scripts/seed-viaje-propio-e2e.ts",
+    "seed:alta-e2e": "tsx scripts/seed-alta-e2e.ts"
   },
   "dependencies": {
     "@booster-ai/carbon-calculator": "workspace:*",
