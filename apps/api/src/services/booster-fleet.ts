@@ -151,7 +151,6 @@ export async function armarPanelBoosterFleet(opts: {
       notaCombustible: trayecto.notaCombustible,
       posibleRoboCombustible: trayecto.posibleRoboCombustible,
       posibleRoboHormiga: trayecto.posibleRoboHormiga,
-      ctaCapacidadEstanque: trayecto.ctaCapacidadEstanque,
       fuenteCombustible: trayecto.fuenteCombustible,
     })),
     desviacionesConfirmadas: desviacionesConfirmadasDe(analisis),

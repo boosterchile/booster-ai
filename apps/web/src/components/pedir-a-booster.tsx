@@ -9,22 +9,28 @@ import { useMutation } from '@tanstack/react-query';
 import { Check } from 'lucide-react';
 import { api } from '../lib/api-client.js';
 
+const fechaPedido = (iso: string) =>
+  new Date(iso).toLocaleDateString('es-CL', { timeZone: 'America/Santiago' });
+
 /**
- * «Pedir a Booster» (`.specs/frente2-cierre` §3.4, decisión D3 del PO): crea
- * una solicitud que el personal de Booster ve en su panel. El API devuelve la
- * misma si ya había una abierta, así que en los dos casos se muestra
- * «Pedido a Booster».
+ * Pedirle algo a Booster (`.specs/frente2-cierre` §3.4, D3 de
+ * `fuente-combustible-por-datos`): crea una solicitud que el personal de
+ * Booster ve en su panel. El API devuelve la misma si ya había una abierta, así
+ * que en los dos casos se muestra «Pedido el <fecha>» (`.specs/combustible-claro`).
  */
 export function PedirABooster({
   vehiculoId,
   tipo,
   yaPedido = false,
+  pedidoEn = null,
   className,
 }: {
   vehiculoId: string;
   tipo: TipoSolicitudPedible;
   /** Ya hay una solicitud abierta (el panel lo dice al recargar). */
   yaPedido?: boolean;
+  /** Cuándo se pidió, si se sabe. */
+  pedidoEn?: string | null;
   className?: string;
 }) {
   const pedir = useMutation({
@@ -38,11 +44,12 @@ export function PedirABooster({
     },
   });
 
-  if (yaPedido || pedir.isSuccess) {
+  const fecha = pedir.data?.creada_en ?? pedidoEn;
+  if (yaPedido || pedidoEn != null || pedir.isSuccess) {
     return (
       <output className={cn('inline-flex items-center gap-1 text-neutral-700 text-sm', className)}>
         <Check className="h-4 w-4 text-primary-700" aria-hidden />
-        Pedido a Booster
+        {fecha ? `Pedido el ${fechaPedido(fecha)}` : 'Pedido'}
       </output>
     );
   }

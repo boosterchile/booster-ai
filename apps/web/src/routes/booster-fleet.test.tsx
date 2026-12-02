@@ -457,7 +457,7 @@ describe('BoosterFleetRoute', () => {
     ).toBeInTheDocument();
   });
 
-  it('«Pedir que configuren el equipo» en un camión que no envía combustible crea la solicitud y dice «Pedido a Booster»', async () => {
+  it('«Pedir que configuren el equipo» en un camión que no envía combustible crea la solicitud y dice «Pedido el <fecha>»', async () => {
     const datos = panel();
     datos.combustible.vehiculos = [
       vehiculo(OTRO, 'BBBB22', { senal: 'sin_sensor', litros: null, litros_por_100_km: null }),
@@ -478,22 +478,26 @@ describe('BoosterFleetRoute', () => {
     expect(post).toHaveBeenCalledWith(`/vehiculos/${OTRO}/pedir-booster`, {
       tipo: 'configurar_equipo_combustible',
     });
-    expect(await screen.findByText('Pedido a Booster')).toBeInTheDocument();
+    expect(await screen.findByText('Pedido el 26-11-2026')).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Pedir que configuren el equipo' }),
     ).not.toBeInTheDocument();
   });
 
-  it('un camión con la solicitud ya abierta se ve «Pedido a Booster» al recargar', async () => {
+  it('un camión con la solicitud ya abierta se ve «Pedido el <fecha>» al recargar', async () => {
     const datos = panel();
     datos.combustible.vehiculos = [
       vehiculo(OTRO, 'BBBB22', { senal: 'sin_sensor', litros: null, litros_por_100_km: null }),
     ];
     datos.solicitudes_booster_abiertas = [
-      { vehiculo_id: OTRO, tipo: 'configurar_equipo_combustible' },
+      {
+        vehiculo_id: OTRO,
+        tipo: 'configurar_equipo_combustible',
+        creada_en: '2026-11-25T15:00:00.000Z',
+      },
     ];
     entrar(datos);
-    expect(await screen.findByText('Pedido a Booster')).toBeInTheDocument();
+    expect(await screen.findByText('Pedido el 25-11-2026')).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Pedir que configuren el equipo' }),
     ).not.toBeInTheDocument();
