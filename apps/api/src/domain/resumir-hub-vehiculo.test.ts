@@ -35,8 +35,6 @@ function trayecto(overrides: Partial<TrayectoTeltonika> = {}): TrayectoTeltonika
     eventoHasta: null,
     eventoLitros: null,
     sensorCombustible: 'ausente',
-    ctaSensor: true,
-    ctaCapacidadEstanque: false,
     ...overrides,
   };
 }
@@ -49,7 +47,6 @@ describe('resumirHubVehiculo', () => {
     expect(resumen.kmRecientes).toBe(0);
     expect(resumen.litrosRecientes).toBeNull();
     expect(resumen.kmPorLitro).toBeNull();
-    expect(resumen.ctaSensor).toBe(false);
     expect(resumen.alertasTotal).toBe(0);
     expect(resumen.alertaUltima).toBeNull();
   });
@@ -61,13 +58,11 @@ describe('resumirHubVehiculo', () => {
         kmCubiertos: 100,
         litrosConsumidos: 25,
         kmPorLitro: null,
-        ctaSensor: false,
       }),
     ]);
     expect(resumen.kmPorLitro).toBe(4);
     expect(resumen.kmRecientes).toBe(100);
     expect(resumen.litrosRecientes).toBe(25);
-    expect(resumen.ctaSensor).toBe(false);
   });
 
   it('ordena por fin y no copia un km/L si el trayecto no trae litros', () => {
@@ -76,19 +71,16 @@ describe('resumirHubVehiculo', () => {
         id: 'viejo',
         fin: '2026-09-01T13:00:00.000Z',
         kmPorLitro: 3,
-        ctaSensor: false,
       }),
       trayecto({
         id: 'nuevo',
         fin: '2026-09-03T13:00:00.000Z',
         kmPorLitro: null,
-        ctaSensor: false,
       }),
       trayecto({
         id: 'medio',
         fin: '2026-09-02T13:00:00.000Z',
         kmPorLitro: 4.5,
-        ctaSensor: false,
       }),
     ]);
     expect(resumen.ultimo?.id).toBe('nuevo');
@@ -105,7 +97,6 @@ describe('resumirHubVehiculo', () => {
         kmCubiertos: 100,
         litrosConsumidos: 20,
         kmPorLitro: 5,
-        ctaSensor: false,
       }),
       trayecto({
         id: 'corto',
@@ -114,7 +105,6 @@ describe('resumirHubVehiculo', () => {
         kmCubiertos: 10,
         litrosConsumidos: 10,
         kmPorLitro: 1,
-        ctaSensor: false,
       }),
     ]);
     const promedioDeRatios = (5 + 1) / 2;
@@ -132,7 +122,6 @@ describe('resumirHubVehiculo', () => {
         litrosConsumidos: 24,
         kmPorLitro: null,
         notaCombustible: 'dato no confiable',
-        ctaSensor: false,
       }),
     ]);
     expect(resumen.litrosRecientes).toBe(24);
@@ -149,7 +138,6 @@ describe('resumirHubVehiculo', () => {
         coberturaPct: 79,
         fuenteCombustibleCan: '84',
         notaCombustible: 'dato no confiable · cobertura baja',
-        ctaSensor: false,
       }),
     ]);
     expect(bajo.kmPorLitro).toBeNull();
@@ -164,7 +152,6 @@ describe('resumirHubVehiculo', () => {
         kmPorLitro: 5,
         coberturaPct: 80,
         fuenteCombustibleCan: '84',
-        ctaSensor: false,
       }),
     ]);
     expect(enElPiso.kmPorLitro).toBe(5);
@@ -178,13 +165,12 @@ describe('resumirHubVehiculo', () => {
         litrosConsumidos: 20,
         coberturaPct: 100,
         fuenteCombustibleCan: 'sin_sensor',
-        notaCombustible: 'dato no confiable · sin sensor de combustible',
-        ctaSensor: true,
       }),
     ]);
     expect(resumen.kmPorLitro).toBeNull();
     expect(resumen.litrosRecientes).toBe(20);
-    expect(resumen.motivoKmPorLitro).toBe('dato no confiable · sin sensor de combustible');
+    // El estado del camión dice que no envía combustible; el KPI no lo repite.
+    expect(resumen.motivoKmPorLitro).toBe('dato no confiable');
   });
 
   it('mezcla: solo los segmentos válidos arman el Σkm/ΣL', () => {
@@ -198,7 +184,6 @@ describe('resumirHubVehiculo', () => {
         kmPorLitro: 5,
         coberturaPct: 80,
         fuenteCombustibleCan: '84',
-        ctaSensor: false,
       }),
       trayecto({
         id: 'cobertura',
@@ -209,7 +194,6 @@ describe('resumirHubVehiculo', () => {
         coberturaPct: 79,
         fuenteCombustibleCan: '83',
         notaCombustible: 'dato no confiable · cobertura baja',
-        ctaSensor: false,
       }),
       trayecto({
         id: 'sin-sensor',
@@ -220,7 +204,6 @@ describe('resumirHubVehiculo', () => {
         coberturaPct: 100,
         fuenteCombustibleCan: 'sin_sensor',
         notaCombustible: 'dato no confiable · sin sensor de combustible',
-        ctaSensor: true,
       }),
     ]);
     const siEntraranTodos = Math.round(((100 + 10 + 50) / (20 + 10 + 15)) * 100) / 100;
@@ -232,7 +215,7 @@ describe('resumirHubVehiculo', () => {
     expect(resumen.ultimo?.id).toBe('valido');
   });
 
-  it('una ventana solo con exclusiones junta las dos razones', () => {
+  it('una ventana solo con exclusiones da la razón visible, sin nombrar sensores', () => {
     const resumen = resumirHubVehiculo([
       trayecto({
         id: 'cobertura',
@@ -240,7 +223,6 @@ describe('resumirHubVehiculo', () => {
         litrosConsumidos: 10,
         coberturaPct: 79,
         fuenteCombustibleCan: '84',
-        ctaSensor: false,
       }),
       trayecto({
         id: 'sin-sensor',
@@ -249,14 +231,11 @@ describe('resumirHubVehiculo', () => {
         litrosConsumidos: 8,
         coberturaPct: 100,
         fuenteCombustibleCan: 'sin_sensor',
-        ctaSensor: true,
       }),
     ]);
     expect(resumen.kmPorLitro).toBeNull();
     expect(resumen.litrosRecientes).toBe(18);
-    expect(resumen.motivoKmPorLitro).toBe(
-      'dato no confiable · cobertura baja · sin sensor de combustible',
-    );
+    expect(resumen.motivoKmPorLitro).toBe('dato no confiable · cobertura baja');
   });
 
   it('300 km cubiertos / 100 L más JLKT54 (294,93 km / 24 L) dan 3,00', () => {
@@ -270,7 +249,6 @@ describe('resumirHubVehiculo', () => {
       notaCombustible: 'dato no confiable',
       coberturaPct: 100,
       fuenteCombustibleCan: '84',
-      ctaSensor: false,
     });
     expect(razonExclusionKmPorLitro(jlkt54)).toBe(RAZON_SOBRE_TOPE);
 
@@ -284,7 +262,6 @@ describe('resumirHubVehiculo', () => {
         kmPorLitro: 3,
         coberturaPct: 100,
         fuenteCombustibleCan: '84',
-        ctaSensor: false,
       }),
       jlkt54,
     ]);
@@ -307,7 +284,6 @@ describe('resumirHubVehiculo', () => {
         inicio: new Date(Date.UTC(2026, 8, 20 - i, 11)).toISOString(),
         posibleRoboCombustible: i === 1 || i === 11,
         posibleRoboHormiga: i === 1,
-        ctaSensor: false,
         distanciaKm: 10,
         litrosConsumidos: i === 11 ? 8 : null,
       }),
@@ -320,13 +296,5 @@ describe('resumirHubVehiculo', () => {
     expect(resumen.alertaUltima?.posibleRoboHormiga).toBe(true);
     expect(resumen.litrosRecientes).toBeNull();
     expect(resumen.kmRecientes).toBe(100);
-  });
-
-  it('pide el sensor solo cuando todos los trayectos lo piden', () => {
-    expect(resumirHubVehiculo([trayecto({ ctaSensor: true })]).ctaSensor).toBe(true);
-    expect(
-      resumirHubVehiculo([trayecto({ ctaSensor: true }), trayecto({ id: 'b', ctaSensor: false })])
-        .ctaSensor,
-    ).toBe(false);
   });
 });

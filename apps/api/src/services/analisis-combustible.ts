@@ -15,6 +15,8 @@ import {
 import {
   type AnalisisCombustible,
   type BalanceMesEntrada,
+  CARGAS_PARA_CALIBRAR,
+  type CombustibleVehiculo,
   type ConsumoNivelEntrada,
   DIAS_ANALISIS_COMBUSTIBLE,
   type DesviacionConfirmadaEntrada,
@@ -35,6 +37,7 @@ import {
   analisisCombustible,
   cargasCombustible,
   empresas,
+  solicitudesBooster,
   telemetryPoints,
   vehicles,
 } from '../db/schema.js';
@@ -860,6 +863,50 @@ export function balancesMesDe(analisisPorVehiculo: ReadonlyMap<string, AnalisisC
     }
   }
   return { balances, sinCargas };
+}
+
+/**
+ * El estado de combustible de un vehículo para su ficha (`.specs/combustible-claro`):
+ * qué ve el cliente, cuántas cargas lleva y si ya pidió que configuren el
+ * equipo. Null sin análisis de la versión vigente.
+ */
+export async function combustibleDeVehiculo(
+  db: Pick<Db, 'select'>,
+  vehiculoId: string,
+): Promise<CombustibleVehiculo | null> {
+  const [fila] = await db
+    // rls-allowlist: la ruta ya tomó el vehículo de la empresa activa.
+    .select({ resultado: analisisCombustible.resultado })
+    .from(analisisCombustible)
+    .where(
+      and(
+        eq(analisisCombustible.vehiculoId, vehiculoId),
+        eq(analisisCombustible.versionMetodo, VERSION_METODO_COMBUSTIBLE),
+      ),
+    )
+    .limit(1);
+  const analisis = fila ? leerResultado(fila.resultado) : null;
+  if (!analisis) {
+    return null;
+  }
+  const [pedido] = await db
+    // rls-allowlist: la ruta ya tomó el vehículo de la empresa activa.
+    .select({ creadaEn: solicitudesBooster.creadaEn })
+    .from(solicitudesBooster)
+    .where(
+      and(
+        eq(solicitudesBooster.vehiculoId, vehiculoId),
+        eq(solicitudesBooster.tipo, 'configurar_equipo_combustible'),
+        eq(solicitudesBooster.estado, 'abierta'),
+      ),
+    )
+    .limit(1);
+  return {
+    lectura: lecturaDe(analisis),
+    cargas_registradas: analisis.cargas.length,
+    cargas_necesarias: CARGAS_PARA_CALIBRAR,
+    pedido_en: pedido ? pedido.creadaEn.toISOString() : null,
+  };
 }
 
 function lecturaDe(analisis: AnalisisCombustible) {

@@ -24,7 +24,6 @@ import {
   NOTA_SIN_LECTURA,
   type PuntoSegmentacion,
   RAZON_COBERTURA_BAJA,
-  RAZON_SIN_SENSOR_COMBUSTIBLE,
   RAZON_SOBRE_TOPE,
   UMBRAL_ROBO_BASE_L,
   notaKmPorLitroNoConfiable,
@@ -273,7 +272,6 @@ describe('segmentarTrayectosTeltonika', () => {
       litrosIniciales: 100,
       litrosFinales: 80,
       sensorCombustible: 'presente',
-      ctaSensor: false,
       notaCombustible: null,
     });
     expect(trayectos[0]?.kmPorLitro).toBeCloseTo(dist / 20, 2);
@@ -307,7 +305,6 @@ describe('segmentarTrayectosTeltonika', () => {
       kmPorLitro: null,
       posibleRoboCombustible: false,
       sensorCombustible: 'ausente',
-      ctaSensor: true,
       notaCombustible: null,
     });
     expect(trayectos[0]?.distanciaKm).toBeGreaterThan(0);
@@ -328,7 +325,6 @@ describe('segmentarTrayectosTeltonika', () => {
       kmPorLitro: null,
       posibleRoboCombustible: false,
       sensorCombustible: 'degradado',
-      ctaSensor: false,
       notaCombustible: NOTA_SIN_LECTURA,
     });
   });
@@ -919,7 +915,6 @@ describe('fuentes de combustible CAN (slice 2026-09-22)', () => {
       sensorCombustible: 'degradado',
       posibleRoboCombustible: false,
       posibleRoboHormiga: false,
-      ctaSensor: false,
     });
     expect(trayectos[0]?.kmPorLitro).toBeCloseTo(distancia / 5, 2);
   });
@@ -1295,9 +1290,7 @@ describe('provisioning de fuente CAN y capacidad de estanque', () => {
       kmPorLitro: null,
       posibleRoboCombustible: false,
       sensorCombustible: 'ausente',
-      ctaSensor: true,
-      ctaCapacidadEstanque: false,
-      notaCombustible: notaKmPorLitroNoConfiable([RAZON_SIN_SENSOR_COMBUSTIBLE]),
+      notaCombustible: null,
     });
     expect(
       resumirCombustibleVehiculos([
@@ -1323,7 +1316,6 @@ describe('provisioning de fuente CAN y capacidad de estanque', () => {
     expect(trayectos[0]).toMatchObject({
       litrosConsumidos: null,
       fuenteCombustible: null,
-      ctaSensor: true,
     });
   });
 
@@ -1345,8 +1337,6 @@ describe('provisioning de fuente CAN y capacidad de estanque', () => {
       nivelPctInicial: 50,
       nivelPctFinal: 40,
       sensorCombustible: 'presente',
-      ctaSensor: false,
-      ctaCapacidadEstanque: false,
       notaCombustible: NOTA_NIVEL_ENTRE_CARGAS,
       posibleRoboCombustible: false,
     });
@@ -1370,8 +1360,6 @@ describe('provisioning de fuente CAN y capacidad de estanque', () => {
       nivelPctInicial: 50,
       nivelPctFinal: 40,
       notaCombustible: NOTA_FALTA_CAPACIDAD,
-      ctaCapacidadEstanque: true,
-      ctaSensor: false,
       posibleRoboCombustible: false,
     });
   });
@@ -1389,7 +1377,6 @@ describe('provisioning de fuente CAN y capacidad de estanque', () => {
       fuenteCombustible: null,
       litrosConsumidos: null,
       notaCombustible: NOTA_IO84_INUSABLE,
-      ctaCapacidadEstanque: false,
       posibleRoboCombustible: false,
     });
   });
@@ -1411,7 +1398,6 @@ describe('provisioning de fuente CAN y capacidad de estanque', () => {
       litrosFinales: 120,
       litrosConsumidos: null,
       sensorCombustible: 'presente',
-      ctaCapacidadEstanque: false,
       notaCombustible: NOTA_NIVEL_ENTRE_CARGAS,
       posibleRoboCombustible: false,
     });
@@ -1439,7 +1425,6 @@ describe('provisioning de fuente CAN y capacidad de estanque', () => {
       nivelPctInicial: 80,
       nivelPctFinal: 60,
       notaCombustible: NOTA_FALTA_CAPACIDAD,
-      ctaCapacidadEstanque: true,
       posibleRoboCombustible: false,
     });
   });
@@ -1628,7 +1613,6 @@ describe('sensor de nivel provisionado (89 u 84): el consumo no se calcula por t
       }),
     ]);
     expect(trayecto?.notaCombustible).toBe(NOTA_FALTA_CAPACIDAD);
-    expect(trayecto?.ctaCapacidadEstanque).toBe(true);
   });
 
   it('el contador 83 no cambia: sigue dando litros y km/L por trayecto', () => {
@@ -1844,8 +1828,7 @@ describe('guardrail de km/L', () => {
       litrosConsumidos: null,
       kmPorLitro: null,
       fuenteCombustibleCan: 'sin_sensor',
-      notaCombustible: notaKmPorLitroNoConfiable([RAZON_SIN_SENSOR_COMBUSTIBLE]),
-      ctaSensor: true,
+      notaCombustible: null,
     });
     expect(trayectos[0]?.distanciaKm).toBeGreaterThan(0);
   });

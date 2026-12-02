@@ -138,7 +138,6 @@ const listadoConRobo = {
   vehiculos_teltonika: 1,
   truncado: false,
   cta: null,
-  cta_sensor: false,
   page: 1,
   page_size: 20,
   total: 21,
@@ -160,7 +159,6 @@ const listadoConRobo = {
       event_lat: null,
       event_lon: null,
       sensor_combustible: 'presente',
-      cta_sensor: false,
     },
   ],
 };
@@ -197,7 +195,6 @@ describe('TrayectosTeltonikaRoute', () => {
       vehiculos_teltonika: 0,
       truncado: false,
       cta: 'vincular_teltonika',
-      cta_sensor: false,
       page: 1,
       page_size: 20,
       total: 0,
@@ -252,11 +249,10 @@ describe('TrayectosTeltonikaRoute', () => {
     expect(screen.queryByText(/^[\d.,]+ L\/100 km$/)).not.toBeInTheDocument();
   });
 
-  it('sin sensor muestra la CTA y no inventa km/L', async () => {
+  it('un camión que no envía combustible no pide un sensor ni inventa km/L', async () => {
     vi.spyOn(api, 'get').mockResolvedValue({
       ...listadoConRobo,
       total: 1,
-      cta_sensor: true,
       trayectos: [
         {
           ...listadoConRobo.trayectos[0],
@@ -266,15 +262,13 @@ describe('TrayectosTeltonikaRoute', () => {
           nota_combustible: null,
           posible_robo_combustible: false,
           sensor_combustible: 'ausente',
-          cta_sensor: true,
         },
       ],
     });
     renderPage();
-    expect(await screen.findByText(/Conecta el sensor para ver litros/)).toBeInTheDocument();
-    expect(screen.getAllByText(/costo de operación/).length).toBeGreaterThan(0);
+    expect(await screen.findByText('ABCD12')).toBeInTheDocument();
+    expect(screen.queryByText(/sensor/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/\d[\d.,]* L\/100 km/)).not.toBeInTheDocument();
-    expect(screen.getByText('ABCD12')).toBeInTheDocument();
     expect(screen.queryByText('desviación de combustible')).not.toBeInTheDocument();
     expect(screen.getAllByText('—').length).toBeGreaterThan(0);
   });
@@ -548,7 +542,6 @@ const listadoSinDato = {
       nota_combustible: null,
       posible_robo_combustible: false,
       sensor_combustible: 'ausente',
-      cta_sensor: true,
     },
     {
       ...trayectoBase,
@@ -585,18 +578,16 @@ describe('TrayectosTeltonikaRoute — fuentes CAN y vista limpia', () => {
     expect(screen.queryByText(/Conecta el sensor de combustible/)).not.toBeInTheDocument();
   });
 
-  it('explica una vez por causa qué informa cada camión, sin los que no tienen sensor', async () => {
+  it('explica una vez por estado qué mide cada camión, sin los que no envían combustible', async () => {
     vi.spyOn(api, 'get').mockResolvedValue(listadoConDato);
     renderPage();
     const leyenda = await screen.findByRole('region', { name: 'Qué informa cada camión' });
+    expect(leyenda).toHaveTextContent('JLKT54: mide el nivel del estanque. Ves litros y km/L.');
     expect(leyenda).toHaveTextContent(
-      'JLKT54 informa el nivel del estanque en litros: ves litros, km/L y el aviso de desviación.',
+      'KFKW23, PLFL57 y RCPC20: miden el consumo del motor. Ves litros y km/L.',
     );
     expect(leyenda).toHaveTextContent(
-      'KFKW23, PLFL57 y RCPC20 informan los litros consumidos: ves litros y km/L. El aviso de desviación necesita el nivel en litros.',
-    );
-    expect(leyenda).toHaveTextContent(
-      'JWTH77 informa el nivel en %, no en litros: sin la capacidad del estanque no calculamos litros ni km/L.',
+      'JWTH77: mide el nivel del estanque. Ves el nivel en %, sin litros.',
     );
     expect(leyenda).not.toHaveTextContent('KZBB26');
     expect(leyenda).not.toHaveTextContent('VFZH-68');
@@ -623,7 +614,7 @@ describe('TrayectosTeltonikaRoute — fuentes CAN y vista limpia', () => {
     });
     expect(
       await screen.findByText(
-        'KZBB26 y VFZH-68 no tienen sensor de combustible conectado. Aquí ves sus trayectos y kilómetros.',
+        'KZBB26 y VFZH-68: el equipo no envía combustible. Aquí ves sus trayectos y kilómetros.',
       ),
     ).toBeInTheDocument();
     expect(
@@ -758,7 +749,6 @@ describe('TrayectosTeltonikaRoute — km/L no confiable', () => {
           nota_combustible: 'dato no confiable · sin sensor de combustible',
           posible_robo_combustible: false,
           sensor_combustible: 'ausente',
-          cta_sensor: true,
         },
       ],
     });

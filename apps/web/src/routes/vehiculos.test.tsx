@@ -565,6 +565,12 @@ function makeVehicleRow(
     status: 'activo' | 'mantenimiento' | 'retirado';
     capacidad_estanque_l: number | null;
     fuente_detectada: 'contador_y_nivel' | 'contador' | 'nivel' | 'ninguna' | null;
+    combustible: {
+      lectura: 'contador' | 'nivel_calibrado' | 'nivel_sin_calibrar' | 'sin_combustible';
+      cargas_registradas: number;
+      cargas_necesarias: number;
+      pedido_en: string | null;
+    } | null;
     body_type: string | null;
     es_de_tercero: boolean;
   }> = {},
@@ -588,6 +594,19 @@ function makeVehicleRow(
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
     ...overrides,
+  };
+}
+
+/** El estado de combustible de la ficha (`.specs/combustible-claro`). */
+function combustible(
+  lectura: 'contador' | 'nivel_calibrado' | 'nivel_sin_calibrar' | 'sin_combustible',
+  extra: { cargas_registradas?: number; pedido_en?: string | null } = {},
+) {
+  return {
+    lectura,
+    cargas_registradas: extra.cargas_registradas ?? 0,
+    cargas_necesarias: 3,
+    pedido_en: extra.pedido_en ?? null,
   };
 }
 
@@ -1092,7 +1111,6 @@ describe('VehiculoDetallePage — hub', () => {
             km_recientes: 42.5,
             litros_recientes: 10,
             km_por_litro: 4.25,
-            cta_sensor: false,
             alertas_total: 1,
             alerta_ultima: trayecto,
           },
@@ -1165,7 +1183,7 @@ describe('VehiculoDetallePage — hub', () => {
     );
   });
 
-  it('sin sensor muestra km y el CTA, sin inventar km/L', async () => {
+  it('si el equipo no envía combustible, la tarjeta lo dice y ofrece pedir que lo configuren', async () => {
     const trayecto = {
       id: 't-2',
       vehiculo_id: 'veh-1',
@@ -1182,7 +1200,17 @@ describe('VehiculoDetallePage — hub', () => {
     };
     vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
       if (path === '/vehiculos/veh-1') {
-        return { vehicle: makeVehicleRow({ teltonika_imei: IMEI_VALIDO }) };
+        return {
+          vehicle: makeVehicleRow({
+            teltonika_imei: IMEI_VALIDO,
+            combustible: {
+              lectura: 'sin_combustible',
+              cargas_registradas: 0,
+              cargas_necesarias: 3,
+              pedido_en: null,
+            },
+          }),
+        };
       }
       if (path.startsWith('/trayectos-teltonika')) {
         return {
@@ -1192,7 +1220,6 @@ describe('VehiculoDetallePage — hub', () => {
             km_recientes: 18,
             litros_recientes: null,
             km_por_litro: null,
-            cta_sensor: true,
             alertas_total: 0,
             alerta_ultima: null,
           },
@@ -1206,12 +1233,13 @@ describe('VehiculoDetallePage — hub', () => {
     providedContext = { kind: 'onboarded', me: makeMe() };
     wrap(<VehiculosDetalleRoute />);
     expect((await screen.findAllByText('18,0 km')).length).toBeGreaterThan(0);
-    expect(screen.getByText('—')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /conecta el sensor/i })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /conecta el sensor/i }));
-    const config = screen.getByTestId('configuracion-vehiculo');
-    expect(config).toHaveAttribute('open');
-    expect(screen.getByPlaceholderText('15 dígitos')).toHaveFocus();
+    const consumo = screen.getByTestId('hub-tarjeta-consumo');
+    expect(within(consumo).getByText('El equipo no envía combustible')).toBeInTheDocument();
+    expect(
+      within(consumo).getByRole('button', { name: 'Pedir que configuren el equipo' }),
+    ).toBeInTheDocument();
+    expect(within(consumo).queryByText(/sensor/i)).toBeNull();
+    expect(within(consumo).queryByText('—')).toBeNull();
     expect(screen.queryByText(/km\/L/)).toBeNull();
     expect(screen.getByTestId('hub-estado')).toHaveTextContent(/sin lectura/i);
   });
@@ -1243,7 +1271,6 @@ describe('VehiculoDetallePage — hub', () => {
             km_recientes: 294.93,
             litros_recientes: 24,
             km_por_litro: null,
-            cta_sensor: false,
             alertas_total: 0,
             alerta_ultima: null,
           },
@@ -1289,7 +1316,6 @@ describe('VehiculoDetallePage — hub', () => {
             litros_recientes: 12,
             km_por_litro: null,
             motivo_km_por_litro: 'dato no confiable · cobertura baja',
-            cta_sensor: false,
             alertas_total: 0,
             alerta_ultima: null,
           },
@@ -1440,7 +1466,6 @@ describe('VehiculoDetallePage — hub', () => {
         km_recientes: 0,
         litros_recientes: null,
         km_por_litro: null,
-        cta_sensor: false,
         alertas_total: 0,
         alerta_ultima: null,
       },
@@ -1465,7 +1490,6 @@ describe('VehiculoDetallePage — hub', () => {
             km_recientes: 0,
             litros_recientes: null,
             km_por_litro: null,
-            cta_sensor: false,
             alertas_total: 0,
             alerta_ultima: null,
           },
@@ -1509,7 +1533,6 @@ describe('VehiculoDetallePage — hub', () => {
             km_recientes: 0,
             litros_recientes: null,
             km_por_litro: null,
-            cta_sensor: false,
             alertas_total: 0,
             alerta_ultima: null,
           },
@@ -1557,7 +1580,6 @@ describe('VehiculoDetallePage — hub', () => {
             km_recientes: 0,
             litros_recientes: null,
             km_por_litro: null,
-            cta_sensor: false,
             alertas_total: 0,
             alerta_ultima: null,
           },
@@ -1645,7 +1667,6 @@ describe('VehiculoDetallePage — hub', () => {
             km_recientes: 0,
             litros_recientes: null,
             km_por_litro: null,
-            cta_sensor: false,
             alertas_total: 0,
             alerta_ultima: null,
           },
@@ -1691,11 +1712,15 @@ describe('VehiculoDetallePage — hub', () => {
     }
   });
 
-  it('dueño ve lo que envía el equipo en solo lectura y el PATCH no manda fuente (D2)', async () => {
+  it('dueño ve el estado de combustible, lo único que se le pide, y el PATCH no manda fuente', async () => {
     vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
       if (path === '/vehiculos/veh-1') {
         return {
-          vehicle: makeVehicleRow({ capacidad_estanque_l: 200, fuente_detectada: 'nivel' }),
+          vehicle: makeVehicleRow({
+            capacidad_estanque_l: 200,
+            fuente_detectada: 'nivel',
+            combustible: combustible('nivel_sin_calibrar', { cargas_registradas: 1 }),
+          }),
         };
       }
       return {} as never;
@@ -1709,8 +1734,13 @@ describe('VehiculoDetallePage — hub', () => {
     expect(capacidad).toHaveValue(200);
     expect(screen.queryByRole('combobox', { name: /fuente/i })).toBeNull();
     const fuente = within(screen.getByTestId('fuente-detectada'));
-    expect(fuente.getByText('Nivel del estanque')).toBeInTheDocument();
-    expect(fuente.getByText(/no se configura/)).toBeInTheDocument();
+    expect(fuente.getByText('Mide el nivel del estanque')).toBeInTheDocument();
+    expect(
+      fuente.getByRole('link', { name: 'Registra 3 cargas para ver los litros' }),
+    ).toHaveAttribute('href', '#cargas-combustible');
+    expect(fuente.getByText('(1 de 3)')).toBeInTheDocument();
+    // La capacidad es opcional y dice para qué sirve; no da litros.
+    expect(screen.getByText(/cargas registradas cuadren con el estanque/)).toBeInTheDocument();
     // El equipo sí envía combustible: no hay nada que pedir.
     expect(screen.queryByRole('button', { name: 'Pedir que configuren el equipo' })).toBeNull();
     fireEvent.change(capacidad, { target: { value: '180' } });
@@ -1724,7 +1754,12 @@ describe('VehiculoDetallePage — hub', () => {
   it('si el equipo no envía combustible, el dueño pide que lo configuren (D3)', async () => {
     vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
       if (path === '/vehiculos/veh-1') {
-        return { vehicle: makeVehicleRow({ fuente_detectada: 'ninguna' }) };
+        return {
+          vehicle: makeVehicleRow({
+            fuente_detectada: 'ninguna',
+            combustible: combustible('sin_combustible'),
+          }),
+        };
       }
       return {} as never;
     });
@@ -1739,20 +1774,37 @@ describe('VehiculoDetallePage — hub', () => {
     });
     providedContext = { kind: 'onboarded', me: makeMe() };
     wrap(<VehiculosDetalleRoute />);
-    expect(await screen.findByText('No envía combustible')).toBeInTheDocument();
+    expect(await screen.findByText('El equipo no envía combustible')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Pedir que configuren el equipo' }));
     await waitFor(() =>
       expect(post).toHaveBeenCalledWith('/vehiculos/veh-1/pedir-booster', {
         tipo: 'configurar_equipo_combustible',
       }),
     );
-    expect(await screen.findByText('Pedido a Booster')).toBeInTheDocument();
+    expect(await screen.findByText('Pedido el 26-11-2026')).toBeInTheDocument();
+  });
+
+  it('con la solicitud abierta dice cuándo se pidió, sin volver a ofrecer el botón', async () => {
+    vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === '/vehiculos/veh-1') {
+        return {
+          vehicle: makeVehicleRow({
+            combustible: combustible('sin_combustible', { pedido_en: '2026-12-02T14:30:00.000Z' }),
+          }),
+        };
+      }
+      return {} as never;
+    });
+    providedContext = { kind: 'onboarded', me: makeMe() };
+    wrap(<VehiculosDetalleRoute />);
+    expect(await screen.findByText('Pedido el 02-12-2026')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pedir que configuren el equipo' })).toBeNull();
   });
 
   it('sin análisis todavía lo dice, sin botón para pedir', async () => {
     vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
       if (path === '/vehiculos/veh-1') {
-        return { vehicle: makeVehicleRow({ fuente_detectada: null }) };
+        return { vehicle: makeVehicleRow({ fuente_detectada: null, combustible: null }) };
       }
       return {} as never;
     });
@@ -1766,13 +1818,18 @@ describe('VehiculoDetallePage — hub', () => {
     impersonando = true;
     vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
       if (path === '/vehiculos/veh-1') {
-        return { vehicle: makeVehicleRow({ fuente_detectada: 'contador_y_nivel' }) };
+        return {
+          vehicle: makeVehicleRow({
+            fuente_detectada: 'contador_y_nivel',
+            combustible: combustible('contador'),
+          }),
+        };
       }
       return {} as never;
     });
     providedContext = { kind: 'onboarded', me: makeMe() };
     wrap(<VehiculosDetalleRoute />);
-    expect(await screen.findByText('Consumo del motor y nivel del estanque')).toBeInTheDocument();
+    expect(await screen.findByText('Mide el consumo del motor')).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: /fuente/i })).toBeNull();
   });
 
@@ -1780,7 +1837,11 @@ describe('VehiculoDetallePage — hub', () => {
     vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
       if (path === '/vehiculos/veh-1') {
         return {
-          vehicle: makeVehicleRow({ capacidad_estanque_l: 200, fuente_detectada: 'ninguna' }),
+          vehicle: makeVehicleRow({
+            capacidad_estanque_l: 200,
+            fuente_detectada: 'ninguna',
+            combustible: combustible('sin_combustible'),
+          }),
         };
       }
       return {} as never;
@@ -1799,7 +1860,7 @@ describe('VehiculoDetallePage — hub', () => {
     expect(capacidad).toBeDisabled();
     expect(capacidad).toHaveValue(200);
     expect(screen.queryByRole('combobox', { name: /fuente/i })).toBeNull();
-    expect(screen.getByText('No envía combustible')).toBeInTheDocument();
+    expect(screen.getByText('El equipo no envía combustible')).toBeInTheDocument();
     // El despachador es gestor: también puede pedir que configuren el equipo.
     expect(screen.getByRole('button', { name: 'Pedir que configuren el equipo' })).toBeEnabled();
     expect(screen.getByText(/solo el dueño o un administrador puede cambiar/i)).toBeInTheDocument();
