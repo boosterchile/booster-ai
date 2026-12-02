@@ -6,6 +6,7 @@ import { puedeVerBoosterFleet } from '../components/booster-fleet/use-panel.js';
 import { InicioTransportista } from '../components/inicio-transportista/inicio-transportista.js';
 import { InicioGenerador } from '../components/inicio/inicio-generador.js';
 import { InicioMixta } from '../components/inicio/inicio-mixta.js';
+import { PrimerViaje } from '../components/primer-viaje/PrimerViaje.js';
 import type { MeResponse } from '../hooks/use-me.js';
 import { flagsDe } from '../lib/capacidades.js';
 import { productoDe } from '../lib/producto.js';
@@ -64,6 +65,8 @@ function AppDashboard({ me }: { me: MeOnboarded }) {
 
   return (
     <Layout me={me} title="Inicio">
+      {/* `.specs/frente4-alta-primer-viaje` §5: arriba del Inicio hasta el primer certificado. */}
+      <PrimerViaje habilitado={isAdmin && (esTransportista || esGenerador)} />
       {!esTransportista && !generadorPuro && (
         <h1 className="font-bold text-2xl text-neutral-900 tracking-tight sm:text-3xl">
           Bienvenido a Booster

@@ -71,8 +71,9 @@ type MeOnboarded = Extract<MeResponse, { needs_onboarding: false }>;
  *      lleva a /app/conductor/configuracion. Solo se entra ahí si
  *      necesitas cambiar permisos del navegador o el audio coaching.
  *
- * Si no hay servicios asignados aún, mostramos un empty state amable:
- * "Cuando tu empresa te asigne un viaje, aparecerá aquí."
+ * Si no hay servicios asignados aún, el estado vacío de la maqueta
+ * `ConductorSinViajes`: "No tienes viajes asignados. Cuando tu empresa te
+ * pase uno, aparece aquí y Booster te avisa."
  *
  * Diseño mobile-first: el conductor está en su celular, no en
  * escritorio. Cards grandes, tipografía clara, sin barras laterales.
@@ -410,12 +411,11 @@ function AssignmentsSection() {
       <section>
         <div className="rounded-lg border border-neutral-200 bg-white p-8 text-center">
           <Inbox className="mx-auto h-12 w-12 text-neutral-300" aria-hidden />
-          <h2 className="mt-3 font-semibold text-base text-neutral-900">
-            No tienes servicios asignados
-          </h2>
+          {/* Maqueta `ConductorSinViajes` (`.specs/frente4-alta-primer-viaje` §5). */}
+          <h2 className="mt-3 font-semibold text-base text-neutral-900">Camino despejado.</h2>
           <p className="mt-2 text-neutral-600 text-sm">
-            Cuando tu empresa de transporte te asigne un viaje, lo verás aquí. Mientras tanto,
-            puedes revisar tu configuración tocando el ícono de engranaje arriba.
+            No tienes viajes asignados. Cuando tu empresa te pase uno, aparece aquí y Booster te
+            avisa.
           </p>
         </div>
         {/* El conductor recibe servicios con la pantalla abierta: sin esto

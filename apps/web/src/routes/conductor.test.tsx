@@ -343,9 +343,11 @@ describe('ConductorDashboardRoute', () => {
     providedContext = { kind: 'onboarded', me: makeMe() };
     apiGetSpy.mockResolvedValue({ assignments: [] });
     render(<ConductorDashboardRoute />);
-    expect(await screen.findByText(/No tienes servicios asignados/i)).toBeInTheDocument();
+    expect(await screen.findByText('Camino despejado.')).toBeInTheDocument();
     expect(
-      screen.getByText(/Cuando tu empresa de transporte te asigne un viaje/i),
+      screen.getByText(
+        'No tienes viajes asignados. Cuando tu empresa te pase uno, aparece aquí y Booster te avisa.',
+      ),
     ).toBeInTheDocument();
   });
 
@@ -717,7 +719,7 @@ describe('ConductorDashboardRoute', () => {
     providedContext = { kind: 'onboarded', me: makeMe() };
     apiGetSpy.mockResolvedValue({ assignments: [] });
     const { container } = render(<ConductorDashboardRoute />);
-    await screen.findByText(/No tienes servicios asignados/i);
+    await screen.findByText(/No tienes viajes asignados/i);
     const text = container.textContent ?? '';
     expect(text).not.toMatch(/\btenés\b/i);
     expect(text).not.toMatch(/\belegí\b/i);
@@ -1215,7 +1217,7 @@ describe('ConductorDashboardRoute — chat in-app del viaje', () => {
     providedContext = { kind: 'onboarded', me: makeMe() };
     apiGetSpy.mockResolvedValue({ assignments: [] });
     render(<ConductorDashboardRoute />);
-    await screen.findByText(/No tienes servicios asignados/i);
+    await screen.findByText(/No tienes viajes asignados/i);
     expect(screen.queryByTestId('abrir-chat-viaje')).not.toBeInTheDocument();
   });
 });
@@ -1228,7 +1230,7 @@ describe('ConductorDashboardRoute — mantenerse al día', () => {
     providedContext = { kind: 'onboarded', me: makeMe() };
     apiGetSpy.mockResolvedValue({ assignments: [] });
     render(<ConductorDashboardRoute />);
-    await screen.findByText(/No tienes servicios asignados/i);
+    await screen.findByText(/No tienes viajes asignados/i);
 
     // Un servicio despachado con la pantalla abierta no aparecía nunca: el
     // fetch era único en mount y el conductor tenía que saber recargar.
@@ -1265,7 +1267,7 @@ describe('ConductorDashboardRoute — mantenerse al día', () => {
     providedContext = { kind: 'onboarded', me: makeMe() };
     apiGetSpy.mockResolvedValue({ assignments: [] });
     render(<ConductorDashboardRoute />);
-    await screen.findByText(/No tienes servicios asignados/i);
+    await screen.findByText(/No tienes viajes asignados/i);
     let resolver: ((v: unknown) => void) | undefined;
     apiGetSpy.mockReturnValueOnce(
       new Promise((r) => {

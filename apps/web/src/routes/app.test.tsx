@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -91,7 +91,24 @@ function respuestaVacia(path: string): unknown {
   if (path.startsWith('/certificates')) {
     return { certificates: [] };
   }
+  if (path === '/me/primer-viaje') {
+    return primerViaje(true);
+  }
   return {};
+}
+
+/** «Tu primer viaje» de una transportista: con o sin su primer certificado. */
+function primerViaje(completo: boolean) {
+  return {
+    tipo: 'transportista',
+    pasos: [
+      { clave: 'camion', hecho: true },
+      { clave: 'conductor', hecho: true },
+      { clave: 'viaje', hecho: completo },
+      { clave: 'certificado', hecho: completo },
+    ],
+    completo,
+  };
 }
 
 function makeMe(
@@ -606,5 +623,46 @@ describe('AppRoute — persona de Booster con empresa (SC9)', () => {
     providedContext = { kind: 'onboarded', me: adminConEmpresa() };
     renderWithQueryClient(<AppRoute />);
     expect(screen.getByTestId('navigate')).toHaveAttribute('data-to', '/app/platform-admin');
+  });
+});
+
+describe('AppRoute · «Tu primer viaje» (.specs/frente4-alta-primer-viaje §5)', () => {
+  it('con pasos pendientes, el bloque va arriba del Inicio con el estado de cada paso', async () => {
+    apiGetSpy.mockImplementation(async (path: string) =>
+      path === '/me/primer-viaje' ? primerViaje(false) : respuestaVacia(path),
+    );
+    providedContext = { kind: 'onboarded', me: makeMe('dueno', true, false) };
+    renderWithQueryClient(<AppRoute />);
+    const bloque = await screen.findByTestId('primer-viaje');
+    expect(within(bloque).getByRole('heading', { name: 'Tu primer viaje' })).toBeInTheDocument();
+    expect(screen.getByTestId('primer-viaje-paso-camion')).toHaveAttribute('data-hecho', 'true');
+    expect(screen.getByTestId('primer-viaje-paso-certificado')).toHaveAttribute(
+      'data-hecho',
+      'false',
+    );
+    // Arriba del Inicio: antes que el saludo.
+    const saludo = screen.getByRole('heading', { level: 1 });
+    expect(bloque.compareDocumentPosition(saludo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('con el primer certificado emitido, el bloque no aparece', async () => {
+    providedContext = { kind: 'onboarded', me: makeMe('dueno', true, false) };
+    renderWithQueryClient(<AppRoute />);
+    expect(await screen.findByTestId('inicio-transportista')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(apiGetSpy).toHaveBeenCalledWith('/me/primer-viaje', expect.anything()),
+    );
+    expect(screen.queryByTestId('primer-viaje')).not.toBeInTheDocument();
+  });
+
+  it('quien no administra la empresa no lo ve ni lo pide', async () => {
+    apiGetSpy.mockImplementation(async (path: string) =>
+      path === '/me/primer-viaje' ? primerViaje(false) : respuestaVacia(path),
+    );
+    providedContext = { kind: 'onboarded', me: makeMe('visualizador', true, false) };
+    renderWithQueryClient(<AppRoute />);
+    expect(await screen.findByTestId('inicio-transportista')).toBeInTheDocument();
+    expect(screen.queryByTestId('primer-viaje')).not.toBeInTheDocument();
+    expect(apiGetSpy).not.toHaveBeenCalledWith('/me/primer-viaje', expect.anything());
   });
 });

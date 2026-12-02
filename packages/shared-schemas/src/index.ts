@@ -95,3 +95,5 @@ export * from './domain/solicitud-booster.js';
 export * from './domain/carga-combustible.js';
 export * from './domain/mensajes-cortos.js';
 export * from './domain/analisis-combustible.js';
+// «Tu primer viaje» en el Inicio (.specs/frente4-alta-primer-viaje §5).
+export * from './domain/primer-viaje.js';
