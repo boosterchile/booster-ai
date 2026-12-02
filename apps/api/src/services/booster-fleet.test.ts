@@ -14,16 +14,18 @@ function analisisConConfirmada(): AnalisisCombustible {
     fuente_combustible_can: '83',
     fuente_detectada: {
       fuente: 'contador_y_nivel',
-      puntos: 40_000,
+      lecturas_recientes: 500,
+      en_movimiento: true,
+      dejo_de_enviar_en: null,
       contador: {
         detectado: true,
-        porcentaje_puntos: 100,
+        porcentaje_recientes: 100,
         ultima_lectura_en: '2026-11-29T11:59:00.000Z',
         avance_l: 3000,
       },
       nivel: {
         detectado: true,
-        porcentaje_puntos: 100,
+        porcentaje_recientes: 100,
         ultima_lectura_en: '2026-11-29T11:59:00.000Z',
         valores_distintos: 90,
       },

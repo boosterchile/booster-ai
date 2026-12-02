@@ -1,21 +1,27 @@
 /**
- * What fuel data a truck's device sends (`.specs/fuente-combustible-por-datos`).
- * Counts over the analysis window, read with one aggregate query per truck.
+ * What fuel data a truck's device sends now (`.specs/combustible-claro`).
+ *
+ * The share is measured over the truck's latest readings while moving, so a
+ * parked truck keeps its state and a newly configured device is detected
+ * within an hour of driving. The month only guards against a counter stuck
+ * at 0 and a stuck level sensor.
  */
 export interface SourceCensus {
-  /** Telemetry points in the window. */
-  points: number;
-  /** Points carrying AVL 83 (engine fuel counter). */
-  counterPoints: number;
-  /** Last point carrying AVL 83. */
+  /** Readings in the recent window: the latest `RECENT_READINGS` while moving. */
+  recentReadings: number;
+  /** False when the truck did not move in the month and the window is its latest readings. */
+  recentWhileMoving: boolean;
+  /** Recent readings carrying AVL 83 (engine fuel counter). */
+  recentCounterReadings: number;
+  /** Recent readings carrying AVL 89 (level in %). */
+  recentLevelReadings: number;
+  /** Last reading carrying AVL 83 in the month. */
   counterLastMs: number | null;
-  /** How much AVL 83 advanced in the window, in litres (max − min). */
+  /** How much AVL 83 advanced in the month, in litres (max − min). */
   counterAdvanceL: number | null;
-  /** Points carrying AVL 89 (level in %). */
-  levelPoints: number;
-  /** Last point carrying AVL 89. */
+  /** Last reading carrying AVL 89 in the month. */
   levelLastMs: number | null;
-  /** Distinct AVL 89 values in the window. */
+  /** Distinct AVL 89 values in the month. */
   levelDistinct: number;
 }
 
@@ -25,42 +31,60 @@ export interface FuelSourceDetection {
   source: DetectedFuelSource;
   counter: boolean;
   level: boolean;
-  /** Share of the window's points carrying AVL 83, 0–1. */
+  /** Share of the recent readings carrying AVL 83, 0–1. */
   counterShare: number;
-  /** Share of the window's points carrying AVL 89, 0–1. */
+  /** Share of the recent readings carrying AVL 89, 0–1. */
   levelShare: number;
 }
 
-/** D5: a source counts when it is in at least this share of the points. */
+/** The recent window: this many readings while moving (2 to 4 hours of driving). */
+export const RECENT_READINGS = 500;
+/** A reading counts as moving above this speed. */
+export const MOVING_SPEED_KMH = 5;
+/** A source counts when it is in at least this share of the recent readings. */
 export const SOURCE_SHARE_MIN = 0.2;
-/** D5: and its last reading is this recent. */
-export const SOURCE_RECENT_MS = 7 * 86_400_000;
-/** D5: a counter that does not advance is not measuring (a counter stuck at 0). */
+/** A counter that does not advance in the month is not measuring (a counter stuck at 0). */
 export const COUNTER_ADVANCE_MIN_L = 10;
-/** D5: a level that takes fewer values is a stuck sensor. */
+/** A level that takes fewer values in the month is a stuck sensor. */
 export const LEVEL_DISTINCT_MIN = 10;
 
 function share(part: number, total: number): number {
   return total > 0 ? part / total : 0;
 }
 
-function recent(lastMs: number | null, nowMs: number): boolean {
-  return lastMs != null && nowMs - lastMs <= SOURCE_RECENT_MS;
+function counterMoved(census: SourceCensus): boolean {
+  return census.counterAdvanceL != null && census.counterAdvanceL >= COUNTER_ADVANCE_MIN_L;
 }
 
-export function detectFuelSource(census: SourceCensus, nowMs: number): FuelSourceDetection {
-  const counterShare = share(census.counterPoints, census.points);
-  const levelShare = share(census.levelPoints, census.points);
-  const counter =
-    counterShare >= SOURCE_SHARE_MIN &&
-    recent(census.counterLastMs, nowMs) &&
-    census.counterAdvanceL != null &&
-    census.counterAdvanceL >= COUNTER_ADVANCE_MIN_L;
-  const level =
-    levelShare >= SOURCE_SHARE_MIN &&
-    recent(census.levelLastMs, nowMs) &&
-    census.levelDistinct >= LEVEL_DISTINCT_MIN;
+function levelMoved(census: SourceCensus): boolean {
+  return census.levelDistinct >= LEVEL_DISTINCT_MIN;
+}
+
+export function detectFuelSource(census: SourceCensus): FuelSourceDetection {
+  const counterShare = share(census.recentCounterReadings, census.recentReadings);
+  const levelShare = share(census.recentLevelReadings, census.recentReadings);
+  const counter = counterShare >= SOURCE_SHARE_MIN && counterMoved(census);
+  const level = levelShare >= SOURCE_SHARE_MIN && levelMoved(census);
   const source: DetectedFuelSource =
     counter && level ? 'counter_and_level' : counter ? 'counter' : level ? 'level' : 'none';
   return { source, counter, level, counterShare, levelShare };
+}
+
+/**
+ * When a truck that measured fuel in the month stopped sending it: the latest
+ * reading of what it no longer sends. Null while it still sends something, or
+ * if it never sent usable fuel data in the month.
+ */
+export function stoppedSendingAtMs(
+  census: SourceCensus,
+  detection: FuelSourceDetection,
+): number | null {
+  if (detection.source !== 'none') {
+    return null;
+  }
+  const lost = [
+    counterMoved(census) ? census.counterLastMs : null,
+    levelMoved(census) ? census.levelLastMs : null,
+  ].filter((ms): ms is number => ms != null);
+  return lost.length > 0 ? Math.max(...lost) : null;
 }

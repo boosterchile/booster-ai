@@ -95,6 +95,7 @@ const FICHA: FichaDeVehiculo = {
     teltonika_imei_espejo: null,
   },
   can: {
+    dejo_de_enviar_en: null,
     fuente_detectada: null,
     ventana_dias: 3,
     puntos: 9832,
@@ -285,19 +286,24 @@ describe('/app/platform-admin/flota', () => {
     expect(within(ficha).queryByTestId('aviso-can')).not.toBeInTheDocument();
   });
 
-  it('la ficha muestra la fuente detectada y avisa si el equipo dejó de enviar el contador', async () => {
+  it('la ficha muestra la fuente detectada y avisa cuándo el equipo dejó de enviar combustible', async () => {
     montar({
       ficha: {
         ...FICHA,
-        can: { ...FICHA.can, fuente_detectada: 'nivel', aviso: 'dejo_de_enviar_contador' },
+        can: {
+          ...FICHA.can,
+          fuente_detectada: 'ninguna',
+          aviso: 'dejo_de_enviar_combustible',
+          dejo_de_enviar_en: '2026-12-01T17:46:54.000Z',
+        },
       } as never,
     });
     await screen.findByRole('table');
     fireEvent.click(screen.getByRole('button', { name: 'Ver la ficha de KFKW23' }));
     const ficha = await screen.findByTestId('ficha-vehiculo');
-    expect(within(ficha).getByTestId('fuente-detectada')).toHaveTextContent('Nivel en % (89)');
+    expect(within(ficha).getByTestId('fuente-detectada')).toHaveTextContent('No envía combustible');
     expect(within(ficha).getByTestId('aviso-can')).toHaveTextContent(
-      'El equipo envió el contador del motor en los últimos 30 días, pero dejó de enviarlo.',
+      'Dejó de enviar combustible el 01-12-26, 2:46 p. m.',
     );
   });
 

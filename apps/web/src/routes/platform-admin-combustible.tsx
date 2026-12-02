@@ -299,7 +299,8 @@ function LoQueEnvia({ deteccion }: { deteccion: AnalisisCombustible['fuente_dete
   return (
     <section data-testid="lo-que-envia">
       <h3 className="font-semibold text-neutral-900">
-        Lo que envía el equipo en 30 días ({ENTERO.format(deteccion.puntos)} puntos)
+        Lo que envía el equipo en sus últimas {ENTERO.format(deteccion.lecturas_recientes)} lecturas
+        {deteccion.en_movimiento ? ' en movimiento' : ' (no se movió en 30 días)'}
       </h3>
       <ul className="mt-1 space-y-1 text-neutral-700">
         <li>
@@ -307,8 +308,10 @@ function LoQueEnvia({ deteccion }: { deteccion: AnalisisCombustible['fuente_dete
             Contador del motor (IO 83): {contador.detectado ? 'sí' : 'no'}
           </span>
           {' · '}
-          {PORCENTAJE.format(contador.porcentaje_puntos)} % de los puntos
-          {contador.avance_l != null ? ` · avanzó ${ENTERO.format(contador.avance_l)} L` : ''}
+          {PORCENTAJE.format(contador.porcentaje_recientes)} % de esas lecturas
+          {contador.avance_l != null
+            ? ` · avanzó ${ENTERO.format(contador.avance_l)} L en 30 días`
+            : ''}
           {contador.ultima_lectura_en
             ? ` · última lectura ${fecha(contador.ultima_lectura_en)}`
             : ' · sin lecturas'}
@@ -318,8 +321,8 @@ function LoQueEnvia({ deteccion }: { deteccion: AnalisisCombustible['fuente_dete
             Nivel en porcentaje (IO 89): {nivel.detectado ? 'sí' : 'no'}
           </span>
           {' · '}
-          {PORCENTAJE.format(nivel.porcentaje_puntos)} % de los puntos ·{' '}
-          {plural(nivel.valores_distintos, 'valor distinto', 'valores distintos')}
+          {PORCENTAJE.format(nivel.porcentaje_recientes)} % de esas lecturas ·{' '}
+          {plural(nivel.valores_distintos, 'valor distinto', 'valores distintos')} en 30 días
           {nivel.ultima_lectura_en
             ? ` · última lectura ${fecha(nivel.ultima_lectura_en)}`
             : ' · sin lecturas'}

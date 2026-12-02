@@ -1,139 +1,161 @@
 import { describe, expect, it } from 'vitest';
-import { type SourceCensus, detectFuelSource } from './detect-source.js';
+import {
+  RECENT_READINGS,
+  type SourceCensus,
+  detectFuelSource,
+  stoppedSendingAtMs,
+} from './detect-source.js';
 
-const DAY = 86_400_000;
-const NOW = Date.UTC(2026, 11, 1, 18, 0, 0);
+const NOW = Date.UTC(2026, 11, 2, 14, 0, 0);
+const HOUR = 3_600_000;
 
 function census(over: Partial<SourceCensus>): SourceCensus {
   return {
-    points: 100_000,
-    counterPoints: 0,
+    recentReadings: RECENT_READINGS,
+    recentWhileMoving: true,
+    recentCounterReadings: 0,
+    recentLevelReadings: 0,
     counterLastMs: null,
     counterAdvanceL: null,
-    levelPoints: 0,
     levelLastMs: null,
     levelDistinct: 0,
     ...over,
   };
 }
 
-/** Censo de 30 días de prod al 2026-12-01 (`.specs/fuente-combustible-por-datos`). */
+/**
+ * Prod al 2026-12-02 (`.specs/combustible-claro`): últimas 500 lecturas en
+ * movimiento, y avance del contador y valores distintos del nivel en 30 días.
+ */
 const PROD: Record<string, SourceCensus> = {
   KFKW23: census({
-    points: 127_389,
-    counterPoints: 127_389,
+    recentCounterReadings: 500,
+    recentLevelReadings: 500,
     counterLastMs: NOW,
-    counterAdvanceL: 4559,
-    levelPoints: 127_389,
+    counterAdvanceL: 4524,
     levelLastMs: NOW,
     levelDistinct: 99,
   }),
   PLFL57: census({
-    points: 140_402,
-    counterPoints: 67_700,
+    recentCounterReadings: 436,
+    recentLevelReadings: 436,
     counterLastMs: NOW,
-    counterAdvanceL: 4369,
-    levelPoints: 67_800,
+    counterAdvanceL: 4481,
     levelLastMs: NOW,
     levelDistinct: 78,
   }),
   JLKT54: census({
-    points: 73_834,
-    levelPoints: 38_800,
-    levelLastMs: NOW - 4 * DAY,
+    recentLevelReadings: 418,
+    levelLastMs: NOW - 9 * 24 * HOUR,
     levelDistinct: 101,
   }),
-  JWTH77: census({
-    points: 174_580,
-    levelPoints: 174_580,
-    levelLastMs: NOW,
-    levelDistinct: 92,
+  JWTH77: census({ recentLevelReadings: 500, levelLastMs: NOW, levelDistinct: 92 }),
+  VFZH68: census({ recentLevelReadings: 500, levelLastMs: NOW, levelDistinct: 35 }),
+  KZXB64: census({
+    counterLastMs: NOW - 20 * HOUR,
+    counterAdvanceL: 3791,
+    levelLastMs: NOW - 20 * HOUR,
+    levelDistinct: 97,
   }),
-  VFZH68: census({ points: 81_355, levelPoints: 258, levelLastMs: NOW, levelDistinct: 3 }),
-  FHJS10: census({ points: 523 }),
-  RCPC20: census({
-    points: 893,
-    counterPoints: 80,
-    counterLastMs: NOW,
-    counterAdvanceL: 0,
-  }),
+  RCPC20: census({ recentReadings: 94, counterAdvanceL: 0 }),
+  FHJS10: census({ recentReadings: 370, recentWhileMoving: false }),
 };
 
 describe('detectFuelSource', () => {
-  it('detecta contador y nivel en un camión que manda los dos en todos sus puntos', () => {
-    const d = detectFuelSource(PROD.KFKW23 as SourceCensus, NOW);
-    expect(d.source).toBe('counter_and_level');
-    expect(d.counter).toBe(true);
-    expect(d.level).toBe(true);
+  it('un camión con contador y nivel en sus últimas lecturas mide ambos', () => {
+    const d = detectFuelSource(PROD.KFKW23 as SourceCensus);
+    expect(d).toMatchObject({ source: 'counter_and_level', counter: true, level: true });
     expect(d.counterShare).toBe(1);
+    expect(d.levelShare).toBe(1);
   });
 
-  it('detecta los dos con la mitad de los puntos (PLFL57, 48 %)', () => {
-    expect(detectFuelSource(PROD.PLFL57 as SourceCensus, NOW).source).toBe('counter_and_level');
+  it('PLFL57 (87 % de sus últimas lecturas) sigue midiendo ambos', () => {
+    expect(detectFuelSource(PROD.PLFL57 as SourceCensus).source).toBe('counter_and_level');
   });
 
-  it('detecta solo nivel en los camiones sin contador', () => {
-    expect(detectFuelSource(PROD.JLKT54 as SourceCensus, NOW).source).toBe('level');
-    expect(detectFuelSource(PROD.JWTH77 as SourceCensus, NOW).source).toBe('level');
+  it('los camiones que solo mandan el nivel miden el nivel', () => {
+    expect(detectFuelSource(PROD.JLKT54 as SourceCensus).source).toBe('level');
+    expect(detectFuelSource(PROD.JWTH77 as SourceCensus).source).toBe('level');
   });
 
-  it('no detecta nivel con el 89 en muy pocos puntos (VFZH68, 0,3 %)', () => {
-    const d = detectFuelSource(PROD.VFZH68 as SourceCensus, NOW);
-    expect(d.source).toBe('none');
-    expect(d.levelShare).toBeCloseTo(258 / 81_355, 6);
+  it('VFZH68 mide el nivel desde el día en que empezó a mandarlo', () => {
+    expect(detectFuelSource(PROD.VFZH68 as SourceCensus).source).toBe('level');
   });
 
-  it('no detecta nada si el equipo no manda combustible (FHJS10)', () => {
-    expect(detectFuelSource(PROD.FHJS10 as SourceCensus, NOW).source).toBe('none');
+  it('KZXB64, que dejó de mandar el CAN, no envía combustible aunque el mes lo traiga', () => {
+    expect(detectFuelSource(PROD.KZXB64 as SourceCensus).source).toBe('none');
   });
 
-  it('no detecta un contador que no avanza (RCPC20, contador en 0)', () => {
-    expect(detectFuelSource(PROD.RCPC20 as SourceCensus, NOW).counter).toBe(false);
+  it('un contador que no avanza no cuenta, y un camión sin nada no envía', () => {
+    expect(detectFuelSource(PROD.RCPC20 as SourceCensus).source).toBe('none');
+    expect(detectFuelSource(PROD.FHJS10 as SourceCensus).source).toBe('none');
   });
 
-  it('exige que el contador avance al menos 10 L', () => {
-    const base = {
-      counterPoints: 100_000,
-      counterLastMs: NOW,
-    };
-    expect(detectFuelSource(census({ ...base, counterAdvanceL: 9.9 }), NOW).counter).toBe(false);
-    expect(detectFuelSource(census({ ...base, counterAdvanceL: 10 }), NOW).counter).toBe(true);
+  it('cuenta con 1 de cada 5 de las últimas lecturas (100 de 500)', () => {
+    const nivel = { levelLastMs: NOW, levelDistinct: 35 };
+    expect(detectFuelSource(census({ ...nivel, recentLevelReadings: 99 })).level).toBe(false);
+    expect(detectFuelSource(census({ ...nivel, recentLevelReadings: 100 })).level).toBe(true);
   });
 
-  it('exige el 20 % de los puntos', () => {
-    const nivel = { levelLastMs: NOW, levelDistinct: 50 };
-    expect(detectFuelSource(census({ ...nivel, levelPoints: 19_999 }), NOW).level).toBe(false);
-    expect(detectFuelSource(census({ ...nivel, levelPoints: 20_000 }), NOW).level).toBe(true);
+  it('el contador tiene que haber avanzado al menos 10 L en el mes', () => {
+    const base = { recentCounterReadings: 500, counterLastMs: NOW };
+    expect(detectFuelSource(census({ ...base, counterAdvanceL: 9.9 })).counter).toBe(false);
+    expect(detectFuelSource(census({ ...base, counterAdvanceL: 10 })).counter).toBe(true);
   });
 
-  it('deja de detectar una fuente sin lecturas en los últimos 7 días', () => {
-    const contador = { counterPoints: 100_000, counterAdvanceL: 500 };
-    expect(
-      detectFuelSource(census({ ...contador, counterLastMs: NOW - 7 * DAY }), NOW).counter,
-    ).toBe(true);
-    expect(
-      detectFuelSource(census({ ...contador, counterLastMs: NOW - 7 * DAY - 1 }), NOW).counter,
-    ).toBe(false);
+  it('un nivel con menos de 10 valores en el mes es un sensor pegado', () => {
+    const nivel = { recentLevelReadings: 500, levelLastMs: NOW };
+    expect(detectFuelSource(census({ ...nivel, levelDistinct: 9 })).level).toBe(false);
+    expect(detectFuelSource(census({ ...nivel, levelDistinct: 10 })).level).toBe(true);
   });
 
-  it('exige que el nivel tome al menos 10 valores distintos (un sensor pegado no es nivel)', () => {
-    const nivel = { levelPoints: 100_000, levelLastMs: NOW };
-    expect(detectFuelSource(census({ ...nivel, levelDistinct: 9 }), NOW).level).toBe(false);
-    expect(detectFuelSource(census({ ...nivel, levelDistinct: 10 }), NOW).level).toBe(true);
+  it('no mira cuánto hace de la última lectura: la ventana ya es lo más reciente', () => {
+    // Un camión estacionado 10 días conserva lo que mandó en su último manejo.
+    const parado = census({
+      recentLevelReadings: 500,
+      levelLastMs: NOW - 10 * 24 * HOUR,
+      levelDistinct: 40,
+    });
+    expect(detectFuelSource(parado).source).toBe('level');
   });
 
-  it('detecta solo contador cuando el nivel no pasa', () => {
-    const d = detectFuelSource(
-      census({ counterPoints: 100_000, counterLastMs: NOW, counterAdvanceL: 300 }),
-      NOW,
-    );
-    expect(d.source).toBe('counter');
+  it('un camión sin lecturas no detecta nada y no divide por cero', () => {
+    const d = detectFuelSource(census({ recentReadings: 0 }));
+    expect(d).toEqual({
+      source: 'none',
+      counter: false,
+      level: false,
+      counterShare: 0,
+      levelShare: 0,
+    });
+  });
+});
+
+describe('stoppedSendingAtMs', () => {
+  it('KZXB64: mandaba combustible en el mes y ya no; dejó de mandarlo con su última lectura', () => {
+    const c = PROD.KZXB64 as SourceCensus;
+    expect(stoppedSendingAtMs(c, detectFuelSource(c))).toBe(NOW - 20 * HOUR);
   });
 
-  it('un camión sin puntos no detecta nada y no divide por cero', () => {
-    const d = detectFuelSource(census({ points: 0 }), NOW);
-    expect(d.source).toBe('none');
-    expect(d.counterShare).toBe(0);
-    expect(d.levelShare).toBe(0);
+  it('toma la lectura más reciente de lo que dejó de mandar', () => {
+    const c = census({
+      counterLastMs: NOW - 30 * HOUR,
+      counterAdvanceL: 200,
+      levelLastMs: NOW - 2 * HOUR,
+      levelDistinct: 50,
+    });
+    expect(stoppedSendingAtMs(c, detectFuelSource(c))).toBe(NOW - 2 * HOUR);
+  });
+
+  it('no avisa si el camión todavía manda algo, ni si nunca mandó', () => {
+    for (const nombre of ['KFKW23', 'JWTH77', 'VFZH68', 'RCPC20', 'FHJS10']) {
+      const c = PROD[nombre] as SourceCensus;
+      expect(stoppedSendingAtMs(c, detectFuelSource(c))).toBeNull();
+    }
+  });
+
+  it('un nivel pegado del mes no cuenta como algo que dejó de mandar', () => {
+    const c = census({ levelLastMs: NOW - HOUR, levelDistinct: 3 });
+    expect(stoppedSendingAtMs(c, detectFuelSource(c))).toBeNull();
   });
 });

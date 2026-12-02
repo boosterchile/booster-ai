@@ -9,7 +9,7 @@ import { z } from 'zod';
  */
 
 /** Sube cuando cambia el método: un análisis de otra versión se trata como ausente. */
-export const VERSION_METODO_COMBUSTIBLE = 4;
+export const VERSION_METODO_COMBUSTIBLE = 5;
 
 /** Días de telemetría que mira el análisis. */
 export const DIAS_ANALISIS_COMBUSTIBLE = 30;
@@ -44,25 +44,35 @@ export const desviacionDetencionSchema = z.object({
 export type DesviacionDetencion = z.infer<typeof desviacionDetencionSchema>;
 
 /**
- * Lo que envía el equipo en la ventana del análisis
- * (`.specs/fuente-combustible-por-datos`): contador del motor (IO 83) y nivel
- * en porcentaje (IO 89), con los datos que justifican la detección.
+ * Lo que envía el equipo ahora (`.specs/combustible-claro`): contador del
+ * motor (IO 83) y nivel en porcentaje (IO 89) en sus últimas lecturas en
+ * movimiento, con los datos que justifican la detección.
  */
 export const fuenteDetectadaSchema = z.enum(['contador_y_nivel', 'contador', 'nivel', 'ninguna']);
 export type FuenteDetectada = z.infer<typeof fuenteDetectadaSchema>;
 
 export const deteccionFuenteSchema = z.object({
   fuente: fuenteDetectadaSchema,
-  puntos: z.number().int().min(0),
+  /** Las lecturas que mira la detección: las últimas en movimiento. */
+  lecturas_recientes: z.number().int().min(0),
+  /** False si el camión no se movió en la ventana y se miraron sus últimas lecturas. */
+  en_movimiento: z.boolean(),
+  /**
+   * Si en la ventana mandaba combustible y ya no: la última lectura de lo que
+   * dejó de mandar. Null si todavía manda algo o si nunca mandó.
+   */
+  dejo_de_enviar_en: z.string().nullable(),
   contador: z.object({
     detectado: z.boolean(),
-    porcentaje_puntos: z.number().min(0).max(100),
+    /** Porcentaje de las lecturas recientes con el contador. */
+    porcentaje_recientes: z.number().min(0).max(100),
     ultima_lectura_en: z.string().nullable(),
     avance_l: z.number().nullable(),
   }),
   nivel: z.object({
     detectado: z.boolean(),
-    porcentaje_puntos: z.number().min(0).max(100),
+    /** Porcentaje de las lecturas recientes con el nivel. */
+    porcentaje_recientes: z.number().min(0).max(100),
     ultima_lectura_en: z.string().nullable(),
     valores_distintos: z.number().int().min(0),
   }),
@@ -187,18 +197,6 @@ export function fuenteProvisionadaDe(d: DeteccionFuente | null): FuenteProvision
   }
   return 'sin_sensor';
 }
-
-/** El contador avanzó en la ventana (al menos el mínimo de la detección) y ya no se detecta. */
-export function dejoDeEnviarContador(d: DeteccionFuente): boolean {
-  return (
-    !d.contador.detectado &&
-    d.contador.ultima_lectura_en != null &&
-    (d.contador.avance_l ?? 0) >= AVANCE_MINIMO_CONTADOR_L
-  );
-}
-
-/** El mínimo de la detección (D5): un contador que avanza menos no está midiendo. */
-const AVANCE_MINIMO_CONTADOR_L = 10;
 
 /**
  * Qué combustible ve el cliente de un camión (D1). Con contador, los litros

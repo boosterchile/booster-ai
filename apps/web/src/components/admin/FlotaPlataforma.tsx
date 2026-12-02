@@ -63,7 +63,8 @@ export interface FichaDeVehiculo {
     con_nivel_84: number;
     con_nivel_89: number;
     ultima_lectura_en: string | null;
-    aviso: 'dejo_de_enviar_contador' | null;
+    aviso: 'dejo_de_enviar_combustible' | null;
+    dejo_de_enviar_en: string | null;
   } | null;
   viajes: {
     entregados: number;
@@ -110,10 +111,16 @@ const TEXTO_ESTADO_VIAJE: Record<string, string> = {
   entregado: 'Entregado',
   cancelado: 'Cancelado',
 };
-const TEXTO_AVISO_CAN = {
-  dejo_de_enviar_contador:
-    'El equipo envió el contador del motor en los últimos 30 días, pero dejó de enviarlo.',
-} as const;
+const fechaHora = (iso: string) =>
+  new Date(iso).toLocaleString('es-CL', {
+    timeZone: 'America/Santiago',
+    dateStyle: 'short',
+    timeStyle: 'short',
+  });
+const textoAvisoCan = (can: { dejo_de_enviar_en: string | null }) =>
+  can.dejo_de_enviar_en
+    ? `Dejó de enviar combustible el ${fechaHora(can.dejo_de_enviar_en)}.`
+    : 'Dejó de enviar combustible.';
 
 const tipoLegible = (tipo: string) => {
   const t = tipo.replace(/_/g, ' ');
@@ -419,7 +426,7 @@ function Ficha({ vehiculoId, resumen }: { vehiculoId: string; resumen: VehiculoD
                 className="mt-2 flex gap-2 rounded-md bg-amber-50 p-3 text-amber-800 text-sm"
               >
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-                <span>{TEXTO_AVISO_CAN[can.aviso]}</span>
+                <span>{textoAvisoCan(can)}</span>
               </p>
             ) : null}
             <dl className="mt-2 grid grid-cols-2 gap-3">

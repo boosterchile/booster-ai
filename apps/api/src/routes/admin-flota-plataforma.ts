@@ -1,6 +1,5 @@
 import { type Presentacion, presentacionNivel } from '@booster-ai/certificate-generator';
 import type { Logger } from '@booster-ai/logger';
-import { dejoDeEnviarContador } from '@booster-ai/shared-schemas';
 import { and, asc, desc, eq, gt, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -206,9 +205,10 @@ export function createAdminFlotaPlataformaRoutes(opts: { db: Db; logger: Logger 
             con_nivel_84: lecturas?.con84 ?? 0,
             con_nivel_89: lecturas?.con89 ?? 0,
             ultima_lectura_en: ultima ? ultima.toISOString() : null,
-            // El contador avanzó en los 30 días del análisis y ya no se detecta
-            // (`.specs/fuente-combustible-por-datos`, entrega 2).
-            aviso: deteccion && dejoDeEnviarContador(deteccion) ? 'dejo_de_enviar_contador' : null,
+            // Mandaba combustible en los 30 días del análisis y ya no
+            // (`.specs/combustible-claro`, entrega 1).
+            aviso: deteccion?.dejo_de_enviar_en ? 'dejo_de_enviar_combustible' : null,
+            dejo_de_enviar_en: deteccion?.dejo_de_enviar_en ?? null,
           };
         }
 
