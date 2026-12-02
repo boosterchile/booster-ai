@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  type AnalisisCombustible,
   CARGAS_PARA_CALIBRAR,
   type DeteccionFuente,
   TEXTO_LECTURA_COMBUSTIBLE,
   TEXTO_REGISTRAR_CARGAS,
+  capacidadParaLitrosDe,
   fuenteProvisionadaDe,
   lecturaParaCliente,
 } from './analisis-combustible.js';
@@ -99,5 +101,42 @@ describe('TEXTO_LECTURA_COMBUSTIBLE (.specs/combustible-claro)', () => {
     for (const texto of [...Object.values(TEXTO_LECTURA_COMBUSTIBLE), TEXTO_REGISTRAR_CARGAS]) {
       expect(texto).not.toMatch(/sensor|teltonika|\bIO\b|fuente CAN/i);
     }
+  });
+});
+
+describe('capacidadParaLitrosDe (.specs/combustible-claro, entrega 3)', () => {
+  function calibracion(
+    origen: AnalisisCombustible['calibracion']['origen'],
+    capacidadImplicita: number | null,
+    capacidadDeclarada: number | null = 600,
+  ): Pick<AnalisisCombustible, 'calibracion'> {
+    return {
+      calibracion: {
+        litros_por_punto: capacidadImplicita != null ? capacidadImplicita / 100 : null,
+        origen,
+        ciclos: 3,
+        capacidad_implicita_l: capacidadImplicita,
+        capacidad_declarada_l: capacidadDeclarada,
+        revisar_capacidad: false,
+        ruido_puntos: 1,
+        sigma_puntos: 0.5,
+      },
+    };
+  }
+
+  it('los litros del nivel salen de la calibración por cargas o por el contador', () => {
+    expect(capacidadParaLitrosDe(calibracion('cargas', 540))).toBe(540);
+    expect(capacidadParaLitrosDe(calibracion('camion', 498))).toBe(498);
+  });
+
+  it('nunca de la capacidad declarada: sin calibración no hay litros del nivel', () => {
+    expect(capacidadParaLitrosDe(calibracion('declarada', 600))).toBeNull();
+    expect(capacidadParaLitrosDe(calibracion('ninguna', null))).toBeNull();
+    expect(capacidadParaLitrosDe(null)).toBeNull();
+  });
+
+  it('una calibración sin capacidad implícita usable no da litros', () => {
+    expect(capacidadParaLitrosDe(calibracion('cargas', null))).toBeNull();
+    expect(capacidadParaLitrosDe(calibracion('cargas', 0))).toBeNull();
   });
 });
