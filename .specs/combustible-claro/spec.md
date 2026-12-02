@@ -2,7 +2,7 @@
 
 **Slug:** `combustible-claro`
 **Pedido:** PO, 2026-12-02. Vio en la ficha de VFZH68 «Conecta el sensor», «No envía combustible» y «Pedir a Booster» a la vez, cuando el equipo ya envía el nivel. Su pedido: «Necesito que el sistema y la plataforma no generen confusión en la información que entregan o que solicitan. Si hay que cambiar para que quede bien, hay que hacerlo». Frente fuera de slot por pedido del PO.
-**Estado:** borrador, pendiente de aceptación del PO.
+**Estado:** aceptada por el PO el 2026-12-02 («Sí, empieza»).
 **Reemplaza:** en `.specs/fuente-combustible-por-datos/spec.md`, la regla de detección (D5: porcentaje sobre 30 días y última lectura en 7 días). Mantiene D1, D2 y D3.
 **No cambia:** el método de `packages/fuel-deviation`, la huella y los certificados.
 
