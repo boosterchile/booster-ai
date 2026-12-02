@@ -20,10 +20,10 @@ Que una empresa nueva pase de pedir acceso a su primer viaje cerrado con certifi
 
 ### 1. Solicitar acceso (`/solicitar-acceso`)
 
-- Arriba, qué obtiene cada uno, con los textos de la maqueta `SolicitarAcceso`: «Si envías carga», «Si transportas», «Si recibes» (este último lleva al seguimiento público, sin cuenta).
+- Arriba, qué obtiene cada uno, con los textos de la maqueta `SolicitarAcceso`: «Si envías carga», «Si transportas», «Si recibes» (este último dice que se sigue el camión con el enlace que llega de quien despacha, sin cuenta).
 - El formulario pide: «¿Qué haces?» (Envío carga · Transporto carga), nombre, empresa, correo y teléfono. Los cinco son obligatorios en la pantalla.
 - Debajo del botón: «Te escribimos a tu correo con tu enlace para entrar.» No se promete un plazo: la maqueta lo deja por definir.
-- Enlaces «Ya tengo cuenta» (`/login`) y «Tengo un código de seguimiento» (seguimiento público).
+- Enlace «Ya tengo cuenta» (`/login`). La maqueta dibuja además «Tengo un código de seguimiento», pero el seguimiento público se abre solo con su enlace (`/tracking/$token`) y no existe una pantalla donde escribir un código: queda fuera de alcance.
 - API: `POST /api/v1/signup-request` acepta, además de `email` y `nombreCompleto`, `tipoSolicitante` (`envia_carga` | `transporta_carga`), `empresa` y `telefono`, los tres opcionales en el contrato para que una pantalla vieja en caché no reciba 422 durante el despliegue. La respuesta sigue siendo idéntica para una solicitud nueva y para un correo ya usado (anti-enumeración).
 - Base: migración de expansión en `solicitudes_registro` con tres columnas anulables (`tipo_solicitante` sobre un enum nuevo `tipo_solicitante_registro`, `empresa_nombre`, `telefono`). No toca filas existentes.
 - El panel de Solicitudes muestra los tres datos nuevos en cada solicitud.
