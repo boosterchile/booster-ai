@@ -354,7 +354,9 @@ describe('integration: pedir un código de activación nuevo', () => {
     expect(whatsapp.enviados.filter((w) => w.to === '+56922222222')).toHaveLength(1);
   });
 
-  test('personal de Booster: código nuevo solo con el alta del panel vigente', async () => {
+  // El código del personal lo emite solo el panel (`.specs/acceso-panel-plataforma`
+  // SC9): la misma respuesta, sin tocar el código del panel ni enviar nada.
+  test('personal de Booster: misma respuesta y su código del panel no se toca', async () => {
     async function personal(venceEn: Date) {
       const rut = rutAleatorio();
       const email = `personal-${randomUUID().slice(0, 6)}@test.invalid`;
@@ -379,7 +381,7 @@ describe('integration: pedir un código de activación nuevo', () => {
 
     const vigente = await personal(new Date(Date.now() + 3 * DIAS));
     const vencida = await personal(new Date(Date.now() - DIAS));
-    const hashVencida = await hashDe(vencida.id);
+    const antes = { vigente: await hashDe(vigente.id), vencida: await hashDe(vencida.id) };
 
     for (const p of [vigente, vencida]) {
       const r = await post('/auth/activar/codigo-nuevo', { rut: p.rut });
@@ -387,15 +389,15 @@ describe('integration: pedir un código de activación nuevo', () => {
       expect(r.json).toEqual({ ok: true });
     }
 
+    expect(buzon.para(vigente.email)).toHaveLength(0);
     expect(buzon.para(vencida.email)).toHaveLength(0);
-    expect(await hashDe(vencida.id)).toBe(hashVencida);
+    expect(await hashDe(vigente.id)).toBe(antes.vigente);
+    expect(await hashDe(vencida.id)).toBe(antes.vencida);
 
-    const correos = buzon.para(vigente.email);
-    expect(correos).toHaveLength(1);
-    expect(correos[0]?.subject).toBe('Activa tu acceso al panel de Booster');
+    // El código del panel sigue sirviendo.
     const activada = await post('/auth/activar', {
       rut: vigente.rut,
-      codigo: codigoDelCorreo(correos[0]),
+      codigo: '444444',
       clave_numerica: '482913',
     });
     expect(activada.status).toBe(200);

@@ -287,41 +287,18 @@ describe('POST /auth/activar/codigo-nuevo', () => {
     expect(updates).toHaveLength(0);
   });
 
-  it('personal de Booster con el alta del panel vigente → código con vencimiento del panel', async () => {
-    const { db, updates } = makeDb({
-      selects: [
-        [
-          cuentaProvisoria({
-            isPlatformAdmin: true,
-            activacionVenceEn: new Date(Date.now() + 2 * DIA),
-          }),
-        ],
-      ],
-    });
-    const { sender, enviados } = buzon();
-    const r = await pedir(app({ db, sender }));
-    expect(r.status).toBe(202);
-    const venceEn = updates.find((u) => 'activationPinHash' in u)?.activacionVenceEn;
-    expect(venceEn).toBeInstanceOf(Date);
-    expect((venceEn as Date).getTime()).toBeGreaterThan(Date.now() + 6 * DIA);
-    expect(enviados[0]?.subject).toBe('Activa tu acceso al panel de Booster');
-  });
-
-  it('personal de Booster con el alta vencida → nada que emitir', async () => {
-    const { db, updates } = makeDb({
-      selects: [
-        [
-          cuentaProvisoria({
-            isPlatformAdmin: true,
-            activacionVenceEn: new Date(Date.now() - DIA),
-          }),
-        ],
-      ],
-    });
-    const { sender } = buzon();
-    const r = await pedir(app({ db, sender }));
-    expect(r).toEqual({ status: 202, json: { ok: true } });
-    expect(updates).toHaveLength(0);
+  it('personal de Booster, con el alta del panel vigente o vencida → nada que emitir (SC9)', async () => {
+    for (const venceEn of [new Date(Date.now() + 2 * DIA), new Date(Date.now() - DIA)]) {
+      const { db, updates } = makeDb({
+        selects: [[cuentaProvisoria({ isPlatformAdmin: true, activacionVenceEn: venceEn })]],
+      });
+      const { sender } = buzon();
+      const r = await pedir(app({ db, sender }));
+      expect(r).toEqual({ status: 202, json: { ok: true } });
+      expect(db.select).toHaveBeenCalledTimes(1);
+      expect(updates).toHaveLength(0);
+      expect(sender.send).not.toHaveBeenCalled();
+    }
   });
 
   it('base caída → 503, registrada en el log', async () => {

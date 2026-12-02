@@ -6,7 +6,7 @@ import {
   pedirCodigoActivacionSchema,
 } from '@booster-ai/shared-schemas';
 import type { WhatsAppContentSender } from '@booster-ai/whatsapp-client';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull, like } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { MiddlewareHandler } from 'hono';
 import { cuentaGestionadaPorBooster } from '../auth/acceso-plataforma.js';
@@ -16,18 +16,15 @@ import { zValidator } from '../lib/validation.js';
 import { getBusinessCounter } from '../observability/business-metrics.js';
 import { setResultAttributes, withBusinessSpan } from '../observability/business-span.js';
 import { generateActivationPin, hashActivationPin } from '../services/activation-pin.js';
-import { emitirCodigoActivacion } from '../services/emitir-codigo-activacion.js';
 import { enviarCorreoActivacionConductor } from '../services/notifications/conductor-activacion-email.js';
 import { enviarWhatsAppActivacionConductor } from '../services/notifications/conductor-activacion-whatsapp.js';
 import {
   type RolActivacionCuenta,
   enviarCorreoActivacionCuenta,
-  enviarCorreoActivacionPersonalBooster,
 } from '../services/notifications/cuenta-activacion-email.js';
 import type { EmailSender } from '../services/notifications/email-sender.js';
 import {
-  CODIGO_ACTIVACION_TTL_MS,
-  codigoPersonalVigente,
+  PENDING_FIREBASE_UID_PREFIX,
   cuentaYaActivada,
   personaPrevia,
 } from '../services/vinculo-persona.js';
@@ -45,11 +42,9 @@ import {
  * caídos).
  *
  * **Activación pendiente** (spec §4): cuenta sin clave y con `firebase_uid`
- * placeholder, ni `suspendido` ni `eliminado`, y además una de estas:
+ * placeholder, ni `suspendido` ni `eliminado`, que no es del personal de
+ * Booster, y además una de estas:
  *
- * - Personal de Booster (`es_admin_plataforma = true`): un alta del panel que
- *   sigue vigente (`codigoPersonalVigente`). Si el código del panel venció,
- *   solo el panel emite otro (`.specs/acceso-panel-plataforma` SC9).
  * - Su primera membresía, `pendiente_invitacion`, creada junto con la persona
  *   (la que `/auth/activar` activa). Vencida o no: es el caso que la pantalla
  *   resuelve. El código nuevo reinicia `invitado_en`, así que vence a los 7
@@ -57,6 +52,14 @@ import {
  * - Un alta de conductor viva en una empresa, creada junto con la persona
  *   (su invitación, la que `/auth/driver-activate` consume), en una cuenta que
  *   no gestiona Booster.
+ *
+ * **El personal de Booster queda fuera.** Su cuenta activa solo con un código
+ * del panel (`codigoPersonalVigente`): `activacion_vence_en` no nulo lo dejan
+ * únicamente los dos emisores del panel, y este endpoint es otro emisor, que
+ * lo deja en NULL (`.specs/acceso-panel-plataforma` SC9,
+ * `test/unit/emisores-codigo-del-panel.test.ts`). Un código emitido acá no le
+ * serviría, y rotarlo le quitaría el del panel: la cuenta recibe la misma
+ * respuesta y nada cambia. Su código nuevo lo emite el panel.
  *
  * **El código sale solo si tiene por dónde llegar.** Viaja por correo (el
  * WhatsApp del conductor no lo lleva, ver `conductor-activacion-whatsapp.ts`).
@@ -87,7 +90,7 @@ const ESTADOS_SIN_ACTIVACION: readonly string[] = ['suspendido', 'eliminado'];
 
 const RESPUESTA: PedirCodigoActivacionResponse = { ok: true };
 
-type Canal = 'cuenta' | 'conductor' | 'personal';
+type Canal = 'cuenta' | 'conductor';
 
 type Destino =
   | {
@@ -108,8 +111,7 @@ type Destino =
       nombre: string;
       rut: string;
       empresa: string;
-    }
-  | { canal: 'personal'; usuarioId: string; email: string; nombre: string; rut: string };
+    };
 
 type Resultado = 'emitido' | 'sin_activacion_pendiente' | 'sin_canal';
 
@@ -134,7 +136,6 @@ async function buscarActivacionPendiente(
       firebaseUid: users.firebaseUid,
       claveNumericaHash: users.claveNumericaHash,
       isPlatformAdmin: users.isPlatformAdmin,
-      activacionVenceEn: users.activacionVenceEn,
       status: users.status,
       createdAt: users.createdAt,
     })
@@ -142,25 +143,19 @@ async function buscarActivacionPendiente(
     .where(eq(users.rut, rut))
     .limit(1);
 
-  if (!cuenta?.rut || cuentaYaActivada(cuenta) || ESTADOS_SIN_ACTIVACION.includes(cuenta.status)) {
+  // El personal de Booster recibe su código solo del panel (ver arriba).
+  if (
+    !cuenta?.rut ||
+    cuenta.isPlatformAdmin ||
+    cuentaYaActivada(cuenta) ||
+    ESTADOS_SIN_ACTIVACION.includes(cuenta.status)
+  ) {
     return 'sin_activacion_pendiente';
   }
 
   let destino: Destino | null = null;
-
-  if (cuenta.isPlatformAdmin) {
-    // El personal activa solo con un código del panel: sin alta vigente no hay
-    // activación pendiente, aunque tenga invitaciones a empresas.
-    if (codigoPersonalVigente(cuenta.activacionVenceEn)) {
-      destino = {
-        canal: 'personal',
-        usuarioId: cuenta.id,
-        email: cuenta.email,
-        nombre: cuenta.fullName,
-        rut: cuenta.rut,
-      };
-    }
-  } else {
+  {
+    // Bloque propio: `primera` y `alta` no viven más allá de la búsqueda.
     // La misma membresía que `/auth/activar` activa: la primera de la persona.
     // rls-allowlist: lookup pre-auth ligado a la cuenta encontrada por RUT.
     const [primera] = await db
@@ -238,19 +233,6 @@ export function createAuthActivarCodigoNuevoRoutes(opts: {
   const pisoMs = opts.pisoRespuestaMs ?? PISO_RESPUESTA_MS;
 
   async function notificar(destino: Destino, codigo: string): Promise<void> {
-    if (destino.canal === 'personal') {
-      await enviarCorreoActivacionPersonalBooster({
-        sender: opts.emailSender,
-        logger: opts.logger,
-        userId: destino.usuarioId,
-        email: destino.email,
-        nombre: destino.nombre,
-        rut: destino.rut,
-        codigo,
-        webAppUrl: opts.webAppUrl,
-      });
-      return;
-    }
     if (destino.canal === 'cuenta') {
       await enviarCorreoActivacionCuenta({
         sender: opts.emailSender,
@@ -297,20 +279,43 @@ export function createAuthActivarCodigoNuevoRoutes(opts: {
       return { resultado: destino };
     }
 
-    const codigo = await opts.db.transaction((tx) =>
-      emitirCodigoActivacion(tx, {
-        usuarioId: destino.usuarioId,
-        // Solo el personal necesita el vencimiento del panel; para el resto,
-        // un emisor fuera del panel lo deja en NULL (`codigoPersonalVigente`).
-        venceEn:
-          destino.canal === 'personal'
-            ? new Date(ahora.getTime() + CODIGO_ACTIVACION_TTL_MS)
-            : null,
-        ahora,
-        ...(destino.canal === 'cuenta' ? { membresiaId: destino.membresiaId } : {}),
-      }),
-    );
-    if (codigo === null) {
+    const codigo = generateActivationPin();
+    const emitido = await opts.db.transaction(async (tx) => {
+      // El hash nuevo reemplaza al anterior: el código previo deja de servir.
+      // La escritura exige que la cuenta siga provisoria y fuera del personal:
+      // si se activó o la marcaron desde la lectura, no se emite nada.
+      // rls-allowlist: escritura pre-auth sobre la cuenta encontrada por RUT.
+      const escritas = await tx
+        .update(users)
+        .set({
+          activationPinHash: hashActivationPin(codigo),
+          // Emisor fuera del panel: deja el vencimiento del panel en NULL (SC9).
+          activacionVenceEn: null,
+          updatedAt: ahora,
+        })
+        .where(
+          and(
+            eq(users.id, destino.usuarioId),
+            isNull(users.claveNumericaHash),
+            like(users.firebaseUid, `${PENDING_FIREBASE_UID_PREFIX}%`),
+            eq(users.isPlatformAdmin, false),
+          ),
+        )
+        .returning({ id: users.id });
+      if (escritas.length === 0) {
+        return false;
+      }
+      if (destino.canal === 'cuenta') {
+        // La ventana de 7 días de `/auth/activar` corre desde el código nuevo.
+        // rls-allowlist: la invitación de la cuenta recién re-emitida.
+        await tx
+          .update(memberships)
+          .set({ invitedAt: ahora, updatedAt: ahora })
+          .where(eq(memberships.id, destino.membresiaId));
+      }
+      return true;
+    });
+    if (!emitido) {
       // Se activó entre la lectura y la escritura.
       return { resultado: 'sin_activacion_pendiente' };
     }

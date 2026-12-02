@@ -23,7 +23,6 @@ import { getBusinessCounter } from '../observability/business-metrics.js';
 import { setResultAttributes, withBusinessSpan } from '../observability/business-span.js';
 import { generateActivationPin, hashActivationPin } from '../services/activation-pin.js';
 import { correoOcupado } from '../services/correo-de-cuenta.js';
-import { emitirCodigoActivacion } from '../services/emitir-codigo-activacion.js';
 import { enviarCorreoActivacionCuenta } from '../services/notifications/cuenta-activacion-email.js';
 import type { EmailSender } from '../services/notifications/email-sender.js';
 import {
@@ -881,28 +880,31 @@ export function createAdminEmpresaMiembrosRoutes(opts: {
             return c.json({ error: 'conflict', code: 'already_activated' }, 409);
           }
 
+          const codigo = generateActivationPin();
           const ahora = new Date();
           const expiraEn = new Date(ahora.getTime() + SIETE_DIAS_MS);
 
-          // rls-allowlist: admin platform-wide update — protegido por requirePlatformAdmin.
-          const codigo = await opts.db.transaction((tx) =>
-            emitirCodigoActivacion(tx, {
-              usuarioId: fila.userId,
-              membresiaId: fila.membershipId,
-              // Solo un platform-admin re-emite desde aquí: cuenta como
-              // código del panel y deja su vencimiento
-              // (`.specs/acceso-panel-plataforma` SC9). Una cuenta del
-              // personal no llega hasta acá (ver arriba), y si después la
-              // marcan, el alta del personal le emite un código propio.
-              venceEn: expiraEn,
-              ahora,
-            }),
-          );
-          // Se activó entre la lectura y la escritura: no hay código que dar.
-          if (codigo === null) {
-            record('already_activated');
-            return c.json({ error: 'conflict', code: 'already_activated' }, 409);
-          }
+          await opts.db.transaction(async (tx) => {
+            // rls-allowlist: admin platform-wide update — protegido por requirePlatformAdmin.
+            await tx
+              .update(users)
+              .set({
+                activationPinHash: hashActivationPin(codigo),
+                // Solo un platform-admin re-emite desde aquí: cuenta como
+                // código del panel y deja su vencimiento
+                // (`.specs/acceso-panel-plataforma` SC9). Una cuenta del
+                // personal no llega hasta acá (ver arriba), y si después la
+                // marcan, el alta del personal le emite un código propio.
+                activacionVenceEn: expiraEn,
+                updatedAt: ahora,
+              })
+              .where(eq(users.id, fila.userId));
+            // rls-allowlist: admin platform-wide update — protegido por requirePlatformAdmin.
+            await tx
+              .update(memberships)
+              .set({ invitedAt: ahora, updatedAt: ahora })
+              .where(eq(memberships.id, fila.membershipId));
+          });
 
           opts.logger.info(
             {
