@@ -32,7 +32,7 @@ Que una empresa nueva pase de pedir acceso a su primer viaje cerrado con certifi
 
 - Cuando una solicitud queda guardada (no cuando el correo ya estaba usado), el API envía un correo a cada persona con acceso al panel (Entradas), sin repetir direcciones.
 - El correo dice quién pidió acceso (nombre, empresa, qué hace, correo y teléfono) y lleva el enlace a `${WEB_APP_URL}/app/platform-admin/signup-requests`.
-- El envío no cambia la respuesta pública ni su tiempo de forma observable: si el proveedor falla, la solicitud queda guardada, el fallo queda en el log (sin el cuerpo) y la respuesta sigue siendo 202.
+- El envío no cambia la respuesta pública: si el proveedor falla, la solicitud queda guardada, el fallo queda en el log (sin el cuerpo) y la respuesta sigue siendo 202. El aviso se envía antes de responder (el api de Cloud Run no tiene CPU fuera de la request), así que la respuesta 202 tiene un piso de tiempo común (1,5 s) para una solicitud nueva y para un correo ya usado.
 - Se reemplaza `LoggingSignupRequestNotifier` por un notificador que usa `EmailSender`. El aviso de rechazo sigue solo en el log (fuera de alcance).
 
 ### 3. Quien es aprobado recibe su enlace
