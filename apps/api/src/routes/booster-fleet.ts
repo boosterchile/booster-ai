@@ -145,6 +145,7 @@ export function createBoosterFleetRoutes(opts: {
           solicitudes_booster_abiertas: abiertas.map((a) => ({
             vehiculo_id: a.vehiculoId,
             tipo: a.tipo,
+            creada_en: a.creadaEn.toISOString(),
           })),
         });
       },

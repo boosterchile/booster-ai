@@ -1,6 +1,6 @@
 import {
   type BodyType,
-  type FuenteDetectada,
+  type CombustibleVehiculo,
   MENSAJE_CAPACIDAD_ESTANQUE,
   bodyTypeSchema,
   chileanPlateSchema,
@@ -20,7 +20,7 @@ import { Layout } from '../components/Layout.js';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
 import { puedeVerBoosterFleet } from '../components/booster-fleet/use-panel.js';
 import { CargasCombustibleSeccion } from '../components/cargas-combustible-seccion.js';
-import { PedirABooster } from '../components/pedir-a-booster.js';
+import { EstadoCombustible } from '../components/estado-combustible.js';
 import { VehiculoHub } from '../components/vehiculo-hub.js';
 import { VehiculosLista } from '../components/vehiculos-lista.js';
 import type { MeResponse } from '../hooks/use-me.js';
@@ -59,16 +59,6 @@ type FuelType =
   | 'hidrogeno';
 
 type VehicleStatus = 'activo' | 'mantenimiento' | 'retirado';
-/**
- * Lo que envía el equipo, detectado desde los datos
- * (`.specs/fuente-combustible-por-datos`, D2): nadie la elige.
- */
-const TEXTO_FUENTE_DETECTADA: Record<FuenteDetectada, string> = {
-  contador_y_nivel: 'Consumo del motor y nivel del estanque',
-  contador: 'Consumo del motor',
-  nivel: 'Nivel del estanque',
-  ninguna: 'No envía combustible',
-};
 
 interface Vehicle {
   id: string;
@@ -85,7 +75,8 @@ interface Vehicle {
   curb_weight_kg: number | null;
   consumption_l_per_100km_baseline: string | null;
   capacidad_estanque_l?: number | null;
-  fuente_detectada?: FuenteDetectada | null;
+  /** El estado de combustible (`.specs/combustible-claro`); solo lo trae el detalle. */
+  combustible?: CombustibleVehiculo | null;
   teltonika_imei: string | null;
   /** Unidad de un tercero (ADR-090 / matching-desde-la-carga §3.10). */
   es_de_tercero: boolean;
@@ -457,6 +448,8 @@ function VehiculoDetallePage({ me }: { me: MeOnboarded }) {
             teltonikaImei={vehicleQ.data.teltonika_imei}
             puedeVerTrayectos={puedeVerTrayectos}
             puedeConfigurar={canManageDispositivo}
+            combustible={vehicleQ.data.combustible ?? null}
+            puedeActuar={canWrite}
             onAbrirConfig={abrirConfig}
           />
 
@@ -509,15 +502,12 @@ function VehiculoDetallePage({ me }: { me: MeOnboarded }) {
                     mode="edit"
                     initial={vehicleToFormValues(vehicleQ.data)}
                     canEditEstanque={canManageDispositivo}
-                    fuenteDetectada={vehicleQ.data.fuente_detectada ?? null}
-                    accionFuente={
-                      // D3: si el equipo no envía combustible, se pide que lo configuren.
-                      canWrite && vehicleQ.data.fuente_detectada === 'ninguna' ? (
-                        <PedirABooster
-                          vehiculoId={vehicleQ.data.id}
-                          tipo="configurar_equipo_combustible"
-                        />
-                      ) : null
+                    estadoCombustible={
+                      <EstadoCombustible
+                        vehiculoId={vehicleQ.data.id}
+                        combustible={vehicleQ.data.combustible ?? null}
+                        puedeActuar={canWrite}
+                      />
                     }
                     onSubmit={(values) => {
                       setError(null);
@@ -1003,8 +993,7 @@ function VehicleForm({
   mode,
   initial,
   canEditEstanque,
-  fuenteDetectada,
-  accionFuente,
+  estadoCombustible,
   onSubmit,
   submitting,
   submitLabel,
@@ -1015,12 +1004,10 @@ function VehicleForm({
   initial?: VehicleFormValues;
   canEditEstanque: boolean;
   /**
-   * Lo que envía el equipo (`.specs/fuente-combustible-por-datos`, D2). Solo en
-   * la edición: un vehículo nuevo todavía no tiene datos.
+   * El estado de combustible con su acción (`.specs/combustible-claro`). Solo
+   * en la edición: un vehículo nuevo todavía no tiene datos.
    */
-  fuenteDetectada?: FuenteDetectada | null;
-  /** «Pedir que configuren el equipo» (D3), solo si no envía combustible. */
-  accionFuente?: ReactNode;
+  estadoCombustible?: ReactNode;
   onSubmit: (values: VehicleFormValues) => void;
   submitting: boolean;
   submitLabel: string;
@@ -1279,7 +1266,7 @@ function VehicleForm({
             <FormField
               label="Capacidad del estanque (L)"
               error={errors.capacidad_estanque_l?.message}
-              hint="Vacío si no la conoces. Si la indicas, tiene que ser mayor que 0 y de hasta 2000 litros."
+              hint="Opcional, de hasta 2000 litros. Booster la usa para revisar que las cargas registradas cuadren con el estanque."
               render={({ id, describedBy }) => (
                 <input
                   id={id}
@@ -1296,20 +1283,10 @@ function VehicleForm({
             />
           </fieldset>
           {mode === 'edit' ? (
-            <dl className="min-w-0 space-y-1" data-testid="fuente-detectada">
-              <dt className="font-medium text-neutral-700 text-sm">
-                Combustible que envía el equipo
-              </dt>
-              <dd className="text-neutral-900 text-sm">
-                {fuenteDetectada
-                  ? TEXTO_FUENTE_DETECTADA[fuenteDetectada]
-                  : 'Todavía sin datos del equipo'}
-              </dd>
-              <dd className="text-neutral-600 text-xs">
-                Booster lo lee de los datos del equipo, no se configura.
-              </dd>
-              {accionFuente ? <dd>{accionFuente}</dd> : null}
-            </dl>
+            <div className="min-w-0 space-y-1" data-testid="fuente-detectada">
+              <p className="font-medium text-neutral-700 text-sm">Combustible</p>
+              {estadoCombustible}
+            </div>
           ) : null}
         </div>
         {!disabled && !canEditEstanque ? (
