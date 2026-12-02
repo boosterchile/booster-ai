@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   CARGAS_PARA_CALIBRAR,
   type DeteccionFuente,
+  TEXTO_LECTURA_COMBUSTIBLE,
+  TEXTO_REGISTRAR_CARGAS,
   fuenteProvisionadaDe,
   lecturaParaCliente,
 } from './analisis-combustible.js';
@@ -79,5 +81,23 @@ describe('lecturaParaCliente (D1)', () => {
 
   it('pide 3 cargas para calibrar, como el método', () => {
     expect(CARGAS_PARA_CALIBRAR).toBe(3);
+  });
+});
+
+describe('TEXTO_LECTURA_COMBUSTIBLE (.specs/combustible-claro)', () => {
+  it('un estado, un texto, igual en todas las pantallas', () => {
+    expect(TEXTO_LECTURA_COMBUSTIBLE).toEqual({
+      contador: 'Mide el consumo del motor',
+      nivel_calibrado: 'Mide el nivel del estanque',
+      nivel_sin_calibrar: 'Mide el nivel del estanque',
+      sin_combustible: 'El equipo no envía combustible',
+    });
+    expect(TEXTO_REGISTRAR_CARGAS).toBe('Registra 3 cargas para ver los litros');
+  });
+
+  it('ningún texto nombra sensores, IO ni la marca del equipo', () => {
+    for (const texto of [...Object.values(TEXTO_LECTURA_COMBUSTIBLE), TEXTO_REGISTRAR_CARGAS]) {
+      expect(texto).not.toMatch(/sensor|teltonika|\bIO\b|fuente CAN/i);
+    }
   });
 });

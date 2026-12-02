@@ -150,7 +150,6 @@ describe('listarTrayectosTeltonika', () => {
     expect(lista.trayectos[0]?.patente).toBe('ABCD12');
     expect(lista.trayectos[0]?.empresaId).toBe(EMPRESA);
     expect(lista.cta).toBeNull();
-    expect(lista.ctaSensor).toBe(true);
   });
 
   it('una caída de golpe ya no llega como aviso al cliente (D1: solo lo confirmado por balance)', async () => {
@@ -311,7 +310,6 @@ describe('listarTrayectosTeltonika', () => {
       total: 1,
       totalConCombustible: 1,
       totalSinCombustible: 1,
-      ctaSensor: false,
       vehiculos: [
         { vehiculoId: OTRO, patente: 'KZBB26', combustible: 'sin_sensor' },
         { vehiculoId: VEHICULO, patente: 'RCPC20', combustible: 'consumo_can' },
@@ -502,7 +500,6 @@ describe('listarTrayectosTeltonika', () => {
     expect(lista.trayectos.map((t) => t.patente)).toEqual(['ABCD12']);
     expect(lista.resumenVehiculo?.recientes.map((t) => t.patente)).toEqual(['ABCD12']);
     expect(lista.resumenVehiculo?.kmPorLitro).toBeNull();
-    expect(lista.resumenVehiculo?.ctaSensor).toBe(true);
     expect(lista.resumenVehiculo?.kmRecientes).toBeGreaterThan(0);
     expect(lista.cta).toBeNull();
   });
@@ -585,11 +582,9 @@ describe('listarTrayectosTeltonika', () => {
       litrosConsumidos: null,
       kmPorLitro: null,
       fuenteCombustible: null,
-      ctaSensor: true,
     });
     expect(lista.trayectos[0]?.distanciaKm).toBeGreaterThan(0);
     expect(lista.vehiculos[0]?.combustible).toBe('sin_sensor');
-    expect(lista.ctaSensor).toBe(true);
   });
 
   it('con contador detectado lee el 83, aunque el camión esté configurado en otra fuente', async () => {

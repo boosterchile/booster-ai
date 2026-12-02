@@ -1,4 +1,8 @@
-import { formatPlateForDisplay, normalizePlate } from '@booster-ai/shared-schemas';
+import {
+  type CombustibleVehiculo,
+  formatPlateForDisplay,
+  normalizePlate,
+} from '@booster-ai/shared-schemas';
 import { Button } from '@booster-ai/ui-components';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -19,6 +23,7 @@ import {
   etiquetaDispositivo,
 } from '../lib/estado-dispositivo.js';
 import { ageSeconds, formatAge } from '../lib/freshness.js';
+import { EstadoCombustible } from './estado-combustible.js';
 import { TrazaMapPreview } from './map/TrazaMapPreview.js';
 import { VehicleMap } from './map/VehicleMap.js';
 import { tarjetaGpsHub } from './tarjeta-gps-hub.js';
@@ -59,8 +64,6 @@ const resumenSchema = z.object({
   litros_recientes: z.number().nullable(),
   km_por_litro: z.number().nullable(),
   motivo_km_por_litro: z.string().nullable().optional(),
-  cta_sensor: z.boolean(),
-  cta_capacidad_estanque: z.boolean().optional(),
   alertas_total: z.number().int(),
   alerta_ultima: trayectoSchema.nullable(),
 });
@@ -100,6 +103,10 @@ export interface VehiculoHubProps {
   puedeVerTrayectos: boolean;
   /** Dueño o admin: puede abrir la configuración y editar el IMEI. */
   puedeConfigurar: boolean;
+  /** El estado de combustible del detalle (`.specs/combustible-claro`). */
+  combustible: CombustibleVehiculo | null;
+  /** Dueño o admin: registra cargas y pide a Booster. */
+  puedeActuar: boolean;
   onAbrirConfig: () => void;
 }
 
@@ -117,6 +124,8 @@ export function VehiculoHub({
   teltonikaImei,
   puedeVerTrayectos,
   puedeConfigurar,
+  combustible,
+  puedeActuar,
   onAbrirConfig,
 }: VehiculoHubProps) {
   const alias = [brand, model]
@@ -251,6 +260,8 @@ export function VehiculoHub({
           plate={plate}
           conImei={conImei}
           puedeConfigurar={puedeConfigurar}
+          combustible={combustible}
+          puedeActuar={puedeActuar}
           resumen={resumenQ.data ?? null}
           cargando={conImei && resumenQ.isLoading}
           error={conImei && resumenQ.isError}
@@ -291,6 +302,8 @@ function Operacion({
   plate,
   conImei,
   puedeConfigurar,
+  combustible,
+  puedeActuar,
   resumen,
   cargando,
   error,
@@ -305,6 +318,8 @@ function Operacion({
   plate: string;
   conImei: boolean;
   puedeConfigurar: boolean;
+  combustible: CombustibleVehiculo | null;
+  puedeActuar: boolean;
   resumen: ResumenHub | null;
   cargando: boolean;
   error: boolean;
@@ -330,6 +345,8 @@ function Operacion({
         />
         <TarjetaConsumo
           vehicleId={vehicleId}
+          combustible={combustible}
+          puedeActuar={puedeActuar}
           resumen={resumen}
           cargando={cargando}
           error={error}
@@ -428,6 +445,8 @@ function TarjetaUltimo({
 
 function TarjetaConsumo({
   vehicleId,
+  combustible,
+  puedeActuar,
   resumen,
   cargando,
   error,
@@ -435,8 +454,10 @@ function TarjetaConsumo({
   puedeConfigurar,
   onAbrirConfig,
   onReintentar,
-}: TarjetaProps) {
+}: TarjetaProps & { combustible: CombustibleVehiculo | null; puedeActuar: boolean }) {
   const hay = resumen != null && resumen.recientes.length > 0;
+  // Sin combustible no hay km/L que explicar: el estado lo dice (`.specs/combustible-claro`).
+  const conCombustible = combustible?.lectura !== 'sin_combustible';
   return (
     <article
       data-testid="hub-tarjeta-consumo"
@@ -454,17 +475,17 @@ function TarjetaConsumo({
       )}
       {conImei && !cargando && !error && !hay ? (
         <div className="mt-2">
-          <p className="text-neutral-800 text-sm">
-            Sin trayectos para calcular consumo. El km/L aparece cuando el dispositivo lo informa.
-          </p>
+          <p className="text-neutral-800 text-sm">Sin trayectos para calcular consumo.</p>
           <LinkEnVivo vehicleId={vehicleId} />
         </div>
       ) : null}
       {hay && resumen ? (
         <div className="mt-2">
-          <p className="font-semibold text-neutral-900">
-            {resumen.km_por_litro != null ? `${fmtNum(resumen.km_por_litro, 2)} km/L` : '—'}
-          </p>
+          {conCombustible ? (
+            <p className="font-semibold text-neutral-900">
+              {resumen.km_por_litro != null ? `${fmtNum(resumen.km_por_litro, 2)} km/L` : '—'}
+            </p>
+          ) : null}
           {resumen.km_por_litro != null ? (
             <p className="mt-1 text-neutral-600 text-xs">
               Suma de los km y los litros de la ventana.
@@ -474,38 +495,28 @@ function TarjetaConsumo({
             {fmtKm(resumen.km_recientes)} en los últimos trayectos
             {resumen.litros_recientes != null ? ` · ${fmtLitros(resumen.litros_recientes)}` : ''}
           </p>
-          {resumen.cta_sensor ? (
-            <Button
-              variant="link"
-              size="inline"
-              type="button"
-              onClick={onAbrirConfig}
-              className="mt-2 text-sm"
-            >
-              Conecta el sensor
-            </Button>
-          ) : null}
-          {resumen.cta_capacidad_estanque ? (
-            <Button
-              variant="link"
-              size="inline"
-              type="button"
-              onClick={onAbrirConfig}
-              className="mt-2 block text-left text-sm"
-            >
-              Completa la capacidad del estanque
-            </Button>
-          ) : null}
-          {resumen.km_por_litro == null && resumen.motivo_km_por_litro ? (
+          {conCombustible && resumen.km_por_litro == null && resumen.motivo_km_por_litro ? (
             <p className="mt-2 text-neutral-600 text-xs">{resumen.motivo_km_por_litro}</p>
           ) : null}
-          {resumen.km_por_litro == null && !resumen.motivo_km_por_litro && !resumen.cta_sensor ? (
+          {conCombustible &&
+          combustible?.lectura !== 'nivel_sin_calibrar' &&
+          resumen.km_por_litro == null &&
+          !resumen.motivo_km_por_litro ? (
             <p className="mt-2 text-neutral-600 text-xs">
               {resumen.litros_recientes != null
                 ? 'dato no confiable'
                 : 'Estos trayectos no traen un km/L confiable.'}
             </p>
           ) : null}
+        </div>
+      ) : null}
+      {conImei && !cargando && !error ? (
+        <div className="mt-3 border-neutral-100 border-t pt-3">
+          <EstadoCombustible
+            vehiculoId={vehicleId}
+            combustible={combustible}
+            puedeActuar={puedeActuar}
+          />
         </div>
       ) : null}
     </article>
