@@ -1,4 +1,5 @@
 import type { Logger } from '@booster-ai/logger';
+import type { TipoSolicitante } from '@booster-ai/shared-schemas';
 import type { EmailSender } from './email-sender.js';
 import { escaparHtml } from './escapar-html.js';
 
@@ -17,7 +18,7 @@ import { escaparHtml } from './escapar-html.js';
  * correo salió y el fallo queda en el log, sin el cuerpo (lleva el token).
  */
 
-export type TipoSolicitante = 'envia_carga' | 'transporta_carga';
+export type { TipoSolicitante };
 
 /** Lo que la persona escribió al pedir acceso. */
 export interface DatosSolicitud {

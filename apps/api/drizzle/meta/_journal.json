@@ -722,6 +722,13 @@
       "when": 1782691200440,
       "tag": "0102_solicitud_configurar_equipo",
       "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1782777600440,
+      "tag": "0103_solicitud_registro_datos",
+      "breakpoints": true
     }
   ]
 }

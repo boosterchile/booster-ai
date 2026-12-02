@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { chileanPhoneSchema } from '../primitives/chile.js';
 import { correoEs, textoEs } from '../primitives/mensajes.js';
 
 /**
@@ -22,6 +23,10 @@ import { correoEs, textoEs } from '../primitives/mensajes.js';
 export const signupRequestEstadoSchema = z.enum(['pendiente_aprobacion', 'aprobado', 'rechazado']);
 export type SignupRequestEstado = z.infer<typeof signupRequestEstadoSchema>;
 
+/** Qué hace quien pide acceso (`.specs/frente4-alta-primer-viaje` §1). */
+export const tipoSolicitanteSchema = z.enum(['envia_carga', 'transporta_carga']);
+export type TipoSolicitante = z.infer<typeof tipoSolicitanteSchema>;
+
 export const signupRequestSchema = z.object({
   /**
    * UUID v4 generado por la BD (defaultRandom via pgcrypto gen_random_uuid).
@@ -41,6 +46,14 @@ export const signupRequestSchema = z.object({
    * truncate prematuro.
    */
   nombreCompleto: textoEs(1, 200),
+  /**
+   * Frente 4 §1: qué hace, empresa y teléfono (E.164 chileno). Opcionales en
+   * el contrato para que una pantalla vieja en caché no reciba 422 durante el
+   * despliegue; la pantalla nueva los exige.
+   */
+  tipoSolicitante: tipoSolicitanteSchema.optional(),
+  empresa: textoEs(1, 200).optional(),
+  telefono: chileanPhoneSchema.optional(),
   estado: signupRequestEstadoSchema,
   /**
    * Timestamp de la solicitud (INSERT). Default `now()` en BD.

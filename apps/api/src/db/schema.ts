@@ -575,6 +575,12 @@ export const estadoSolicitudRegistroEnum = pgEnum('estado_solicitud_registro', [
   'rechazado',
 ]);
 
+/** Qué hace quien pide acceso (`.specs/frente4-alta-primer-viaje` §1, migración 0103). */
+export const tipoSolicitanteRegistroEnum = pgEnum('tipo_solicitante_registro', [
+  'envia_carga',
+  'transporta_carga',
+]);
+
 // =============================================================================
 // BILLING / AUTH
 // =============================================================================
@@ -3254,6 +3260,14 @@ export const solicitudesRegistro = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     email: varchar('email', { length: 320 }).notNull(),
     nombreCompleto: varchar('nombre_completo', { length: 200 }).notNull(),
+    /**
+     * Frente 4 §1 (migración 0103): qué hace, empresa y teléfono, como los
+     * escribió la persona. Anulables: las solicitudes anteriores no los tienen
+     * y el alta por exención no los pide.
+     */
+    tipoSolicitante: tipoSolicitanteRegistroEnum('tipo_solicitante'),
+    empresaNombre: varchar('empresa_nombre', { length: 200 }),
+    telefono: varchar('telefono', { length: 20 }),
     estado: estadoSolicitudRegistroEnum('estado').notNull().default('pendiente_aprobacion'),
     solicitadoEn: timestamp('solicitado_en', { withTimezone: true }).notNull().defaultNow(),
     /**

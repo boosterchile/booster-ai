@@ -88,6 +88,9 @@ describe('POST /api/v1/signup-request (SC-1.2.1)', () => {
     expect(d.spies.insertValues).toHaveBeenCalledWith({
       email: 'felipe@empresa.cl',
       nombreCompleto: 'Felipe Vicencio',
+      tipoSolicitante: null,
+      empresaNombre: null,
+      telefono: null,
     });
   });
 
@@ -176,6 +179,9 @@ describe('POST /api/v1/signup-request (SC-1.2.1)', () => {
     expect(d.spies.insertValues).toHaveBeenCalledWith({
       email: 'mixed@case.cl',
       nombreCompleto: 'X',
+      tipoSolicitante: null,
+      empresaNombre: null,
+      telefono: null,
     });
   });
 
@@ -196,6 +202,9 @@ describe('POST /api/v1/signup-request (SC-1.2.1)', () => {
     expect(d.spies.insertValues).toHaveBeenCalledWith({
       email: 'a@b.cl',
       nombreCompleto: 'Felipe Vicencio',
+      tipoSolicitante: null,
+      empresaNombre: null,
+      telefono: null,
     });
   });
 
@@ -336,4 +345,55 @@ describe('POST /api/v1/signup-request — piso de tiempo (frente 4 §2)', () => 
       expect(Date.now() - inicio).toBeGreaterThanOrEqual(piso - 5);
     }
   });
+});
+
+describe('POST /api/v1/signup-request — qué hace, empresa y teléfono (frente 4 §1)', () => {
+  it('guarda los tres datos, con la empresa sin espacios', async () => {
+    const d = makeDb();
+    const app = createSignupRequestRoutes({
+      db: d.db,
+      logger: noopLogger,
+      notifier: notifierStub(),
+      pisoRespuestaMs: 0,
+    });
+    const res = await app.request('/', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email: 'ana@transportes.cl',
+        nombreCompleto: 'Ana Pérez',
+        tipoSolicitante: 'envia_carga',
+        empresa: '  Exportadora Sur  ',
+        telefono: '+56912345678',
+      }),
+    });
+    expect(res.status).toBe(202);
+    expect(d.spies.insertValues).toHaveBeenCalledWith({
+      email: 'ana@transportes.cl',
+      nombreCompleto: 'Ana Pérez',
+      tipoSolicitante: 'envia_carga',
+      empresaNombre: 'Exportadora Sur',
+      telefono: '+56912345678',
+    });
+  });
+
+  it.each([{ telefono: '912345678' }, { tipoSolicitante: 'recibe_carga' }, { empresa: '' }])(
+    'dato inválido %o → 400 sin guardar',
+    async (extra) => {
+      const d = makeDb();
+      const app = createSignupRequestRoutes({
+        db: d.db,
+        logger: noopLogger,
+        notifier: notifierStub(),
+        pisoRespuestaMs: 0,
+      });
+      const res = await app.request('/', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'a@b.cl', nombreCompleto: 'Ana', ...extra }),
+      });
+      expect(res.status).toBe(400);
+      expect(d.spies.insert).not.toHaveBeenCalled();
+    },
+  );
 });
