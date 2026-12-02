@@ -5,6 +5,8 @@ import Redis from 'ioredis';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createRateLimitSignupMiddleware } from '../../src/middleware/rate-limit-signup.js';
 import { createSignupRequestRoutes } from '../../src/routes/signup-request.js';
+import { LoggingEmailSender } from '../../src/services/notifications/email-sender.js';
+import { EmailSignupRequestNotifier } from '../../src/services/notifications/signup-request-email.js';
 import { type TestDbHandle, createTestDb } from '../helpers/test-db.js';
 
 /**
@@ -64,7 +66,20 @@ describe('integration: POST /api/v1/signup-request (SC-1.2.4 + SC-1.2.5 partial)
         windowSeconds: 900,
       }),
     );
-    app.route('/api/v1/signup-request', createSignupRequestRoutes({ db: dbHandle.db, logger }));
+    app.route(
+      '/api/v1/signup-request',
+      createSignupRequestRoutes({
+        db: dbHandle.db,
+        logger,
+        notifier: new EmailSignupRequestNotifier({
+          sender: new LoggingEmailSender(logger),
+          logger,
+          webAppUrl: 'https://app.boosterchile.com',
+          ttlHoras: 72,
+        }),
+        pisoRespuestaMs: 0,
+      }),
+    );
   }, 120_000);
 
   afterAll(async () => {

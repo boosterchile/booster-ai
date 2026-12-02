@@ -35,9 +35,18 @@ interface SignupRequest {
   id: string;
   email: string;
   nombre_completo: string;
+  /** Frente 4 §1: nulos en las solicitudes anteriores. */
+  tipo_solicitante?: 'envia_carga' | 'transporta_carga' | null;
+  empresa?: string | null;
+  telefono?: string | null;
   estado: 'pendiente_aprobacion' | 'aprobado' | 'rechazado';
   solicitado_en: string;
 }
+
+const TIPO_SOLICITANTE: Record<'envia_carga' | 'transporta_carga', string> = {
+  envia_carga: 'Envía carga',
+  transporta_carga: 'Transporta carga',
+};
 
 interface ListResponse {
   signup_requests: SignupRequest[];
@@ -52,12 +61,16 @@ interface ApproveResponse {
   onboarding_link_expires_at?: string;
   /** T2.0 — password reset de Firebase: la vía de acceso del aprobado. */
   access_link?: string;
+  /** El enlace salió por correo a la persona (`.specs/frente4-alta-primer-viaje` §3). */
+  enlace_enviado?: boolean;
 }
 
 interface OnboardingLinkInfo {
   email: string;
   nombreCompleto: string;
   link: string;
+  /** El enlace ya le llegó por correo; el panel lo muestra como respaldo. */
+  enviado?: boolean;
   expiresAt: string;
   /**
    * T2.0 — link de acceso. La cuenta que crea el approve no tiene contraseña y
@@ -136,6 +149,7 @@ function PlatformAdminSignupRequestsPage() {
               nombreCompleto: req.nombre_completo,
               link,
               expiresAt,
+              enviado: res.enlace_enviado === true,
               ...(accessLink ? { accessLink } : {}),
             },
           }));
@@ -268,6 +282,9 @@ function PlatformAdminSignupRequestsPage() {
                 <tr>
                   <th className="px-4 py-2 text-left font-medium">Email</th>
                   <th className="px-4 py-2 text-left font-medium">Nombre</th>
+                  <th className="px-4 py-2 text-left font-medium">Empresa</th>
+                  <th className="px-4 py-2 text-left font-medium">Qué hace</th>
+                  <th className="px-4 py-2 text-left font-medium">Teléfono</th>
                   <th className="px-4 py-2 text-left font-medium">Solicitado</th>
                   <th className="px-4 py-2 text-right font-medium">Acciones</th>
                 </tr>
@@ -279,6 +296,11 @@ function PlatformAdminSignupRequestsPage() {
                     <tr key={req.id} className={busy ? 'opacity-50' : undefined}>
                       <td className="px-4 py-2 font-mono text-neutral-900 text-xs">{req.email}</td>
                       <td className="px-4 py-2 text-neutral-900">{req.nombre_completo}</td>
+                      <td className="px-4 py-2 text-neutral-900">{req.empresa ?? '—'}</td>
+                      <td className="px-4 py-2 text-neutral-700">
+                        {req.tipo_solicitante ? TIPO_SOLICITANTE[req.tipo_solicitante] : '—'}
+                      </td>
+                      <td className="px-4 py-2 text-neutral-700">{req.telefono ?? '—'}</td>
                       <td className="px-4 py-2 text-neutral-600">
                         {new Date(req.solicitado_en).toLocaleString('es-CL')}
                       </td>
@@ -353,6 +375,7 @@ interface ExencionResponse {
   solicitud_id: string;
   onboarding_link: string;
   onboarding_link_expires_at: string;
+  enlace_enviado?: boolean;
 }
 
 /**
@@ -386,6 +409,7 @@ function AltaExencionForm({
         nombreCompleto: nombreCompleto.trim(),
         link: res.onboarding_link,
         expiresAt: res.onboarding_link_expires_at,
+        enviado: res.enlace_enviado === true,
       });
       setNombreCompleto('');
       setEmail('');
@@ -504,9 +528,17 @@ function OnboardingLinkPanel({
           <div className="font-semibold text-amber-900">
             Enlace de onboarding — {info.nombreCompleto} ({info.email})
           </div>
-          <p className="mt-1 text-amber-800 text-sm">
-            Copia y envía este enlace ahora — por seguridad no se volverá a mostrar.
-          </p>
+          {info.enviado ? (
+            <p data-testid="enlace-enviado" className="mt-1 font-medium text-green-800 text-sm">
+              Le enviamos el enlace a {info.email}. Te lo dejamos aquí por si te lo pide: no se
+              volverá a mostrar.
+            </p>
+          ) : (
+            <p data-testid="enlace-no-enviado" className="mt-1 font-medium text-amber-900 text-sm">
+              No pudimos enviar el correo. Copia el enlace y entrégaselo: por seguridad no se
+              volverá a mostrar.
+            </p>
+          )}
           <p className="mt-1 text-amber-700 text-xs">
             Expira: {new Date(info.expiresAt).toLocaleString('es-CL')}
           </p>

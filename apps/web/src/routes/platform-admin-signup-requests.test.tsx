@@ -77,9 +77,9 @@ describe('PlatformAdminSignupRequestsRoute — W1.4 onboarding_link', () => {
     fireEvent.click(screen.getByRole('button', { name: /Aprobar/ }));
 
     await waitFor(() =>
-      expect(
-        screen.getByText(/Copia y envía este enlace ahora — por seguridad no se volverá a mostrar/),
-      ).toBeInTheDocument(),
+      expect(screen.getByTestId('enlace-no-enviado')).toHaveTextContent(
+        'No pudimos enviar el correo. Copia el enlace y entrégaselo',
+      ),
     );
     expect(
       screen.getByText('https://app.boosterchile.com/onboarding-admin?token=abc.def'),
@@ -340,6 +340,89 @@ describe('PlatformAdminSignupRequestsRoute — W1.4 onboarding_link', () => {
     expect(
       screen.getByText('https://app.boosterchile.com/onboarding-admin?token=abc.def'),
     ).toBeInTheDocument();
+  });
+});
+
+describe('PlatformAdminSignupRequestsRoute — datos de la solicitud (frente 4 §1)', () => {
+  it('muestra empresa, qué hace y teléfono; guion para una solicitud anterior sin ellos', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      signup_requests: [
+        {
+          ...PENDING_REQUEST,
+          tipo_solicitante: 'transporta_carga',
+          empresa: 'Transportes del Sur',
+          telefono: '+56912345678',
+        },
+        {
+          ...PENDING_REQUEST,
+          id: '33333333-3333-4333-8333-333333333333',
+          email: 'anterior@cliente.cl',
+          tipo_solicitante: null,
+          empresa: null,
+          telefono: null,
+        },
+      ],
+    });
+    render(<PlatformAdminSignupRequestsRoute />);
+    await waitFor(() => screen.getByText('Transportes del Sur'));
+    expect(screen.getByText('Transporta carga')).toBeInTheDocument();
+    expect(screen.getByText('+56912345678')).toBeInTheDocument();
+    const filaAnterior = screen.getByText('anterior@cliente.cl').closest('tr');
+    expect(filaAnterior?.textContent).toContain('—');
+  });
+});
+
+describe('PlatformAdminSignupRequestsRoute — enlace enviado por correo (frente 4 §3)', () => {
+  it('con enlace_enviado dice a qué correo se envió y deja el enlace de respaldo', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({ signup_requests: [PENDING_REQUEST] });
+    vi.spyOn(api, 'post').mockResolvedValue({
+      ok: true,
+      outcome: 'approved',
+      firebase_uid: 'fb-uid',
+      user_id: null,
+      onboarding_link: 'https://app.boosterchile.com/onboarding-admin?token=abc.def',
+      onboarding_link_expires_at: '2026-07-08T10:00:00Z',
+      enlace_enviado: true,
+    });
+
+    render(<PlatformAdminSignupRequestsRoute />);
+    await waitFor(() => screen.getByText(PENDING_REQUEST.email));
+    fireEvent.click(screen.getByRole('button', { name: /Aprobar/ }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('enlace-enviado')).toHaveTextContent(
+        `Le enviamos el enlace a ${PENDING_REQUEST.email}.`,
+      ),
+    );
+    expect(screen.queryByTestId('enlace-no-enviado')).not.toBeInTheDocument();
+    expect(
+      screen.getByText('https://app.boosterchile.com/onboarding-admin?token=abc.def'),
+    ).toBeInTheDocument();
+  });
+
+  it('el alta por exención con enlace_enviado también lo dice', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({ signup_requests: [] });
+    vi.spyOn(api, 'post').mockResolvedValue({
+      ok: true,
+      outcome: 'issued',
+      firebase_uid: 'fb-uid',
+      solicitud_id: '22222222-2222-4222-8222-222222222222',
+      onboarding_link: 'https://app.boosterchile.com/onboarding-admin?token=exencion',
+      onboarding_link_expires_at: '2026-10-01T00:00:00.000Z',
+      enlace_enviado: true,
+    });
+
+    render(<PlatformAdminSignupRequestsRoute />);
+    await waitFor(() => screen.getByRole('button', { name: /Emitir enlace de alta/ }));
+    fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Exenta Pérez' } });
+    fireEvent.change(screen.getByLabelText('Correo'), { target: { value: 'exenta@cliente.cl' } });
+    fireEvent.click(screen.getByRole('button', { name: /Emitir enlace de alta/ }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('enlace-enviado')).toHaveTextContent(
+        'Le enviamos el enlace a exenta@cliente.cl.',
+      ),
+    );
   });
 });
 

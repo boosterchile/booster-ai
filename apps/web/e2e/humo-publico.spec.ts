@@ -31,9 +31,11 @@ test.describe('humo público', () => {
 
   test('la solicitud de acceso se dibuja', async ({ page }) => {
     await page.goto('/solicitar-acceso');
-    await expect(page.getByRole('heading', { name: 'Solicita acceso' })).toBeVisible();
-    await expect(page.getByLabel('Nombre completo')).toBeVisible();
-    await expect(page.getByLabel('Email')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Pide tu acceso' })).toBeVisible();
+    await expect(page.getByLabel('Tu nombre')).toBeVisible();
+    await expect(page.getByLabel('Empresa')).toBeVisible();
+    await expect(page.getByLabel('Correo')).toBeVisible();
+    await expect(page.getByLabel('Teléfono')).toBeVisible();
   });
 
   test('el api responde y protege sus rutas', async ({ request }) => {

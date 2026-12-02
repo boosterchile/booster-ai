@@ -42,6 +42,8 @@ export type EmitirAltaExencionResult =
       firebaseUid: string;
       onboardingToken: string;
       onboardingTokenExpiresAt: Date;
+      /** El enlace salió por correo a la persona (`.specs/frente4-alta-primer-viaje` §3). */
+      enlaceEnviado: boolean;
     }
   | {
       outcome:
@@ -153,5 +155,6 @@ export async function emitirAltaExencion(
     firebaseUid: approved.firebaseUid,
     onboardingToken: approved.onboardingToken,
     onboardingTokenExpiresAt: approved.onboardingTokenExpiresAt,
+    enlaceEnviado: approved.enlaceEnviado,
   };
 }

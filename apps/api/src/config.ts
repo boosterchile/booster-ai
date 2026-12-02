@@ -11,6 +11,7 @@ import { checkCertificateBackendInvariants } from './certificate-backend-invaria
 import { checkGcpConfigInvariants } from './gcp-config-invariants.js';
 import { checkDocumentosFlotaBucketInvariants } from './services/almacen-documentos-flota.js';
 import { checkEvidenciaBucketInvariants } from './services/almacen-evidencia-entrega.js';
+import { checkEmailOutboxInvariants } from './services/notifications/email-sender.js';
 
 // `booleanFlag` (anti-footgun de z.coerce.boolean) se importa de
 // `@booster-ai/config` — antes había una copia local byte-idéntica acá.
@@ -769,6 +770,13 @@ export const apiEnvSchema = commonEnvSchema
     EMAIL_FROM: z.string().min(3).default('Booster <contacto@boosterchile.com>'),
 
     /**
+     * Buzón en disco para las pruebas E2E (`.specs/frente4-alta-primer-viaje`):
+     * presente ⇒ cada correo se guarda como archivo en esta carpeta y no sale.
+     * Vetado en producción (`checkEmailOutboxInvariants`).
+     */
+    EMAIL_OUTBOX_DIR: z.string().min(1).optional(),
+
+    /**
      * onboarding-flow-redesign T1.3 — TTL del token one-shot, en horas. Default
      * 72h (3 días) como valor inicial razonable; el valor definitivo (OQ1) se
      * ratifica en el gate de Cierre Fase 1 con el security-auditor. Tunable por
@@ -988,6 +996,8 @@ export const apiEnvSchema = commonEnvSchema
         nodeEnv: env.NODE_ENV,
         bucket: env.FLEET_DOCUMENTS_BUCKET,
       }),
+      // Buzón de correos en disco (E2E) vetado en producción.
+      ...checkEmailOutboxInvariants({ nodeEnv: env.NODE_ENV, outboxDir: env.EMAIL_OUTBOX_DIR }),
     ];
     for (const message of errors) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message });

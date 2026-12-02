@@ -71,10 +71,10 @@ function makeAuthThrowing(code: string): Auth {
 
 function makeNotifier() {
   return {
-    notifyAdminsOfNewRequest: vi.fn(async (_o: unknown) => undefined),
-    notifyUserOfApproval: vi.fn(
-      async (_o: { onboardingToken?: string; [k: string]: unknown }) => undefined,
-    ),
+    notifyAdminsOfNewRequest: vi.fn(async (_o: unknown) => ({ enviados: 0 })),
+    notifyUserOfApproval: vi.fn(async (_o: { onboardingToken?: string; [k: string]: unknown }) => ({
+      enviado: true,
+    })),
     notifyUserOfRejection: vi.fn(async (_o: unknown) => undefined),
   };
 }
@@ -156,7 +156,12 @@ describe('approveSignupRequest — modo viejo (flag OFF)', () => {
       correlationId: 'corr-1',
       platformAdminEmails: [],
     });
-    expect(result).toEqual({ outcome: 'approved', firebaseUid: FB_UID, userId: 'user-uuid' });
+    expect(result).toEqual({
+      outcome: 'approved',
+      firebaseUid: FB_UID,
+      userId: 'user-uuid',
+      enlaceEnviado: true,
+    });
     expect(transaction).toHaveBeenCalledTimes(1);
     expect(insertCalls.length).toBeGreaterThan(0); // precrea users
     const notifyArg = notifier.notifyUserOfApproval.mock.calls[0]?.[0];
@@ -522,6 +527,7 @@ describe('submitSignupRequest — correo ocupado (correos-solicitudes-panel SC1,
       { email: 'Nuevo@Empresa.cl', nombreCompleto: 'Nueva Persona' },
       'corr-1',
       LISTA,
+      makeNotifier(),
     );
 
     expect(res).toEqual({ outcome: 'submitted', signupRequestId: SID });
@@ -531,6 +537,9 @@ describe('submitSignupRequest — correo ocupado (correos-solicitudes-panel SC1,
     expect(d.values).toHaveBeenCalledWith({
       email: 'nuevo@empresa.cl',
       nombreCompleto: 'Nueva Persona',
+      tipoSolicitante: null,
+      empresaNombre: null,
+      telefono: null,
     });
   });
 
@@ -543,6 +552,7 @@ describe('submitSignupRequest — correo ocupado (correos-solicitudes-panel SC1,
       { email: 'nuevo@empresa.cl', nombreCompleto: 'Nueva Persona' },
       'corr-2',
       LISTA,
+      makeNotifier(),
     );
 
     expect(res).toEqual({ outcome: 'shadowed' });
@@ -558,6 +568,7 @@ describe('submitSignupRequest — correo ocupado (correos-solicitudes-panel SC1,
       { email: ' Respaldo@BoosterChile.com ', nombreCompleto: 'Otra Persona' },
       'corr-3',
       LISTA,
+      makeNotifier(),
     );
 
     expect(res).toEqual({ outcome: 'shadowed' });
@@ -576,6 +587,7 @@ describe('submitSignupRequest — correo ocupado (correos-solicitudes-panel SC1,
         { email, nombreCompleto: 'Otra Persona' },
         'corr-4',
         LISTA,
+        makeNotifier(),
       );
 
       expect(res).toEqual({ outcome: 'shadowed' });
