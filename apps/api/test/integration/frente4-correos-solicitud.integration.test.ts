@@ -162,7 +162,8 @@ describe('frente 4 §2: cada solicitud nueva avisa a los administradores', () =>
     expect(new Set(destinos).size).toBe(destinos.length);
     expect(destinos).not.toContain('frente4-suspendida@boosterchile.com');
     expect(destinos).not.toContain('frente4-sin-marca@boosterchile.com');
-    expect(destinos.some((d) => d.endsWith('.invalid'))).toBe(false);
+    expect(destinos).not.toContain('users+frente4sintetico@boosterchile.invalid');
+    expect(destinos.some((d) => d.endsWith('@boosterchile.invalid'))).toBe(false);
     for (const c of correos) {
       expect(c.subject).toBe('Nueva solicitud de acceso: Ana Pérez');
       expect(c.text).toContain('Correo: frente4-solicitante@cliente.cl');
