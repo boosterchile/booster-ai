@@ -47,6 +47,10 @@ import { createAdminSignupRequestsRoutes } from './routes/admin-signup-requests.
 import { createAdminSolicitudesBoosterRoutes } from './routes/admin-solicitudes-booster.js';
 import { createAdminStakeholderOrgsRoutes } from './routes/admin-stakeholder-orgs.js';
 import { createAssignmentsRoutes } from './routes/assignments.js';
+import {
+  LIMITES_CODIGO_NUEVO,
+  createAuthActivarCodigoNuevoRoutes,
+} from './routes/auth-activar-codigo-nuevo.js';
 import { createAuthActivarRoutes } from './routes/auth-activar.js';
 import { createDriverAuthRoutes } from './routes/auth-driver.js';
 import { createAuthImpersonateRoutes } from './routes/auth-impersonate.js';
@@ -1391,6 +1395,32 @@ export function createServer(opts: CreateServerOptions): Hono {
         logger,
         firebaseAuth: opts.firebaseAuth,
         rateLimitPerRut: rateLimitActivarPorRut,
+      }),
+    );
+
+    // Frente 4 §4 — POST /auth/activar/codigo-nuevo. Pre-auth: lo pide quien
+    // no recibió su código o lo dejó vencer. Responde siempre 202; los cubos
+    // por RUT y por IP son propios, fail-closed, y el del RUT no se limpia con
+    // ese 202 (`LIMITES_CODIGO_NUEVO`).
+    app.route(
+      '/auth',
+      createAuthActivarCodigoNuevoRoutes({
+        db: opts.db,
+        logger,
+        rateLimit: createRateLimitPinMiddleware({
+          redis: redisForRateLimit,
+          logger,
+          ...LIMITES_CODIGO_NUEVO,
+          keyPrefix: 'rl:activar-codigo-nuevo-rut:',
+          ipKeyPrefix: 'rl:activar-codigo-nuevo-rut:ip:',
+        }),
+        emailSender,
+        webAppUrl: config.WEB_APP_URL,
+        platformAdminEmails: config.BOOSTER_PLATFORM_ADMIN_EMAILS,
+        ...(opts.notify?.twilioClient ? { whatsappClient: opts.notify.twilioClient } : {}),
+        ...(config.CONTENT_SID_ACTIVACION_CONDUCTOR
+          ? { activacionContentSid: config.CONTENT_SID_ACTIVACION_CONDUCTOR }
+          : {}),
       }),
     );
 

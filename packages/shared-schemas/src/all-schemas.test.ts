@@ -811,6 +811,14 @@ describe('equipo de la empresa', () => {
     expect(() => schema.parse({ ...base, clave_numerica: '1234' })).toThrow();
     expect(() => schema.parse({ ...base, clave_numerica: undefined })).toThrow();
   });
+
+  it('pedir un código nuevo lleva solo el RUT, y la respuesta es siempre la misma', () => {
+    expect(auth.pedirCodigoActivacionSchema.parse({ rut: VALID_RUT })).toEqual({ rut: VALID_RUT });
+    expect(() => auth.pedirCodigoActivacionSchema.parse({ rut: '12.345.678-0' })).toThrow();
+    expect(() => auth.pedirCodigoActivacionSchema.parse({})).toThrow();
+    expect(auth.pedirCodigoActivacionResponseSchema.parse({ ok: true })).toEqual({ ok: true });
+    expect(() => auth.pedirCodigoActivacionResponseSchema.parse({ ok: false })).toThrow();
+  });
 });
 
 // ---------------------------------------------------------------------------

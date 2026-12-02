@@ -1064,6 +1064,21 @@ describe('POST /admin/empresas/:id/miembros/:membershipId/codigo', () => {
     expect(d.updates.some((u) => 'activationPinHash' in u)).toBe(false);
   });
 
+  it('si la cuenta se activó entre la lectura y la escritura responde 409 sin código', async () => {
+    const mod = await loadMod();
+    const d = makeDb({ joinedMembershipRows: [filaPendienteReemision()], updatedRows: [] });
+    const a = makeAuthStub();
+    const app = buildApp(mod, d.db, a.auth);
+    const res = await app.request(`/${EMPRESA_ID}/miembros/${MEMBERSHIP_ID}/codigo`, {
+      method: 'POST',
+    });
+    expect(res.status).toBe(409);
+    const json = (await res.json()) as Record<string, unknown>;
+    expect(json.code).toBe('already_activated');
+    expect(json).not.toHaveProperty('codigo_activacion');
+    expect(d.updates.some((u) => 'invitedAt' in u)).toBe(false);
+  });
+
   it('reemite un código nuevo y lo devuelve una sola vez', async () => {
     const mod = await loadMod();
     const d = makeDb({ joinedMembershipRows: [filaPendienteReemision()] });

@@ -12,7 +12,7 @@ import {
   quitarAccesoPersonalBoosterResponseSchema,
   reemitirCodigoPersonalBoosterResponseSchema,
 } from '@booster-ai/shared-schemas';
-import { and, eq, inArray, isNotNull, isNull, like, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { correoEnListaRespaldo } from '../auth/acceso-plataforma.js';
@@ -30,6 +30,7 @@ import {
   tieneConfirmacionPendiente,
   tieneVinculoConEmpresa,
 } from '../services/confirmacion-acceso-booster.js';
+import { emitirCodigoActivacion } from '../services/emitir-codigo-activacion.js';
 import { emitirInvitacionPersonalBooster } from '../services/invitar-correo-cuenta.js';
 import { enviarAvisoAccesoPanel } from '../services/notifications/aviso-acceso-panel-email.js';
 import { enviarCorreoActivacionPersonalBooster } from '../services/notifications/cuenta-activacion-email.js';
@@ -644,26 +645,15 @@ export function createAdminPersonalBoosterRoutes(opts: {
             return { tipo: 'ya_activada' } as const;
           }
           // El hash nuevo reemplaza al anterior: el código previo deja de servir.
-          const codigo = generateActivationPin();
-          // El UPDATE exige que la cuenta siga provisoria: si se activó entre
-          // la lectura y esta escritura, no recibe código.
+          // La escritura exige que la cuenta siga provisoria: si se activó
+          // entre la lectura y esta escritura, no recibe código.
           // rls-allowlist: admin platform-wide update — protegido por requirePlatformAdmin.
-          const escritas = await tx
-            .update(users)
-            .set({
-              activationPinHash: hashActivationPin(codigo),
-              activacionVenceEn: venceEn,
-              updatedAt: ahora,
-            })
-            .where(
-              and(
-                eq(users.id, persona.id),
-                isNull(users.claveNumericaHash),
-                like(users.firebaseUid, `${PENDING_FIREBASE_UID_PREFIX}%`),
-              ),
-            )
-            .returning({ id: users.id });
-          if (escritas.length === 0) {
+          const codigo = await emitirCodigoActivacion(tx, {
+            usuarioId: persona.id,
+            venceEn,
+            ahora,
+          });
+          if (codigo === null) {
             return { tipo: 'ya_activada' } as const;
           }
           return { tipo: 'emitido', persona, codigo } as const;
