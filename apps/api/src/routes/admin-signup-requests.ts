@@ -37,14 +37,15 @@ import {
  * flag — solicitudes nuevas siguen siendo aceptadas y se acumulan en
  * `solicitudes_registro` hasta flip ON (spec §7.5 rollback path).
  *
- * Email notifications via `SignupRequestNotifier` inyectado (T10c). Real
- * email infra deferred a futuro spec — implementación actual es
- * `LoggingSignupRequestNotifier` (structured logs).
+ * Correos vía `SignupRequestNotifier` inyectado: el enlace de alta sale al
+ * correo del aprobado (`.specs/frente4-alta-primer-viaje` §3) y la respuesta
+ * lo dice en `enlace_enviado`; el enlace sigue en la respuesta como respaldo.
  */
 
 /**
  * W1.4 (hito-2-corfo-mes-8, desviación 8) — base configurable del link de
- * onboarding que el admin copia y entrega manualmente (email real = Fase 2).
+ * onboarding de respaldo que ve el admin. El enlace del correo usa siempre
+ * `WEB_APP_URL` del servidor.
  * Debe ser https (nunca http, ni siquiera en overrides explícitos) porque el
  * token viaja como query param.
  */
@@ -209,6 +210,7 @@ export function createAdminSignupRequestsRoutes(opts: {
                 result.onboardingToken,
               ),
               onboarding_link_expires_at: result.onboardingTokenExpiresAt.toISOString(),
+              enlace_enviado: result.enlaceEnviado,
             },
             200,
           );
@@ -310,6 +312,7 @@ export function createAdminSignupRequestsRoutes(opts: {
             user_id: result.userId,
             ...onboardingLinkFields,
             ...accessLinkField,
+            enlace_enviado: result.enlaceEnviado,
           },
           200,
         );

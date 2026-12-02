@@ -5,6 +5,7 @@ import type { Auth } from 'firebase-admin/auth';
 import type { Db } from '../db/client.js';
 import { solicitudesRegistro, users } from '../db/schema.js';
 import { correoOcupado } from './correo-de-cuenta.js';
+import { destinatariosAvisoPanel } from './destinatarios-aviso-panel.js';
 import type { SignupRequestNotifier } from './notifications/signup-request-email.js';
 import { createOnboardingToken } from './onboarding-token.js';
 
@@ -57,6 +58,11 @@ export async function submitSignupRequest(
    * Obligatoria: sin ella el chequeo quedaría apagado sin aviso.
    */
   platformAdminEmails: readonly string[],
+  /**
+   * Avisa por correo a las personas con acceso al panel
+   * (`.specs/frente4-alta-primer-viaje` §2). Solo con una solicitud guardada.
+   */
+  notifier: SignupRequestNotifier,
 ): Promise<SubmitSignupRequestResult> {
   const emailLower = input.email.toLowerCase().trim();
   const nombreTrimmed = input.nombreCompleto.trim();
@@ -95,6 +101,27 @@ export async function submitSignupRequest(
     { correlationId, outcome: 'submitted', signupRequestId: id },
     'signup-request: submitted',
   );
+
+  // La solicitud ya está guardada: un fallo al avisar no la deshace ni cambia
+  // la respuesta. El notifier no lanza; la lectura de destinatarios sí podría.
+  try {
+    const destinatarios = await destinatariosAvisoPanel({ db, lista: platformAdminEmails });
+    await notifier.notifyAdminsOfNewRequest({
+      requestId: id,
+      solicitud: { nombreCompleto: nombreTrimmed, email: emailLower },
+      destinatarios,
+      correlationId,
+    });
+  } catch (err) {
+    logger.error(
+      {
+        correlationId,
+        signupRequestId: id,
+        error: err instanceof Error ? err.name : 'desconocido',
+      },
+      'signup-request: no se pudo avisar a los administradores',
+    );
+  }
   return { outcome: 'submitted', signupRequestId: id };
 }
 
@@ -154,12 +181,10 @@ export type ApproveSignupRequestResult =
        * Token one-shot emitido (solo modo admin-provisioned).
        *
        * **Política (W1.4, `.specs/hito-2-corfo-mes-8/plan.md`, desviación 8):**
-       * mientras el notifier de email real sea Fase 2 (`LoggingSignupRequestNotifier`
-       * stub), el admin de plataforma autenticado es el ÚNICO canal de entrega del
-       * token al usuario aprobado. La route expone este campo (como `onboarding_link`)
-       * SOLO en la respuesta 200 al admin autenticado — NUNCA se persiste en otra
-       * parte ni se loguea en claro (el log estructurado mantiene la redacción vía
-       * `onboardingTokenIssued: boolean`, ver `notifications/signup-request-email.ts`).
+       * el enlace sale por correo al aprobado (`.specs/frente4-alta-primer-viaje`
+       * §3) y, como respaldo, la route lo expone (como `onboarding_link`) SOLO en
+       * la respuesta 200 al admin autenticado — NUNCA se persiste en otra parte ni
+       * se loguea en claro (ver `notifications/signup-request-email.ts`).
        */
       onboardingToken?: string;
       /** Expiración del token emitido (coherente con `ONBOARDING_TOKEN_TTL_HOURS`); solo junto con `onboardingToken`. */
@@ -180,6 +205,12 @@ export type ApproveSignupRequestResult =
        * problema de link — el admin puede reenviar el reset desde el login).
        */
       accessLink?: string;
+      /**
+       * El enlace de alta salió por correo al aprobado
+       * (`.specs/frente4-alta-primer-viaje` §3). Falso sin token o si el
+       * proveedor falló: el panel muestra el enlace para entregarlo a mano.
+       */
+      enlaceEnviado: boolean;
     }
   | { outcome: 'not_found' }
   | { outcome: 'already_processed' }
@@ -364,9 +395,10 @@ export async function approveSignupRequest(
       return { outcome: 'already_processed' };
     }
 
-    await notifier.notifyUserOfApproval({
+    const { enviado: enlaceEnviado } = await notifier.notifyUserOfApproval({
       requestId: opts.id,
       userEmail: request.email,
+      nombre: request.nombreCompleto,
       loginLinkUrl: opts.loginLinkUrl,
       correlationId: opts.correlationId,
       onboardingToken: token,
@@ -389,6 +421,7 @@ export async function approveSignupRequest(
       onboardingToken: token,
       onboardingTokenExpiresAt: expiraEn,
       ...(accessLink ? { accessLink } : {}),
+      enlaceEnviado,
     };
   }
 
@@ -449,9 +482,10 @@ export async function approveSignupRequest(
     throw err;
   }
 
-  await notifier.notifyUserOfApproval({
+  const { enviado: enlaceEnviado } = await notifier.notifyUserOfApproval({
     requestId: opts.id,
     userEmail: request.email,
+    nombre: request.nombreCompleto,
     loginLinkUrl: opts.loginLinkUrl,
     correlationId: opts.correlationId,
   });
@@ -466,7 +500,13 @@ export async function approveSignupRequest(
     },
     'signup-request.approve: success',
   );
-  return { outcome: 'approved', firebaseUid, userId, ...(accessLink ? { accessLink } : {}) };
+  return {
+    outcome: 'approved',
+    firebaseUid,
+    userId,
+    ...(accessLink ? { accessLink } : {}),
+    enlaceEnviado,
+  };
 }
 
 export type RejectSignupRequestResult =

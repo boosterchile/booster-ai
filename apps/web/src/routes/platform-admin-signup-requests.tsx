@@ -52,12 +52,16 @@ interface ApproveResponse {
   onboarding_link_expires_at?: string;
   /** T2.0 — password reset de Firebase: la vía de acceso del aprobado. */
   access_link?: string;
+  /** El enlace salió por correo a la persona (`.specs/frente4-alta-primer-viaje` §3). */
+  enlace_enviado?: boolean;
 }
 
 interface OnboardingLinkInfo {
   email: string;
   nombreCompleto: string;
   link: string;
+  /** El enlace ya le llegó por correo; el panel lo muestra como respaldo. */
+  enviado?: boolean;
   expiresAt: string;
   /**
    * T2.0 — link de acceso. La cuenta que crea el approve no tiene contraseña y
@@ -136,6 +140,7 @@ function PlatformAdminSignupRequestsPage() {
               nombreCompleto: req.nombre_completo,
               link,
               expiresAt,
+              enviado: res.enlace_enviado === true,
               ...(accessLink ? { accessLink } : {}),
             },
           }));
@@ -353,6 +358,7 @@ interface ExencionResponse {
   solicitud_id: string;
   onboarding_link: string;
   onboarding_link_expires_at: string;
+  enlace_enviado?: boolean;
 }
 
 /**
@@ -386,6 +392,7 @@ function AltaExencionForm({
         nombreCompleto: nombreCompleto.trim(),
         link: res.onboarding_link,
         expiresAt: res.onboarding_link_expires_at,
+        enviado: res.enlace_enviado === true,
       });
       setNombreCompleto('');
       setEmail('');
@@ -504,9 +511,17 @@ function OnboardingLinkPanel({
           <div className="font-semibold text-amber-900">
             Enlace de onboarding — {info.nombreCompleto} ({info.email})
           </div>
-          <p className="mt-1 text-amber-800 text-sm">
-            Copia y envía este enlace ahora — por seguridad no se volverá a mostrar.
-          </p>
+          {info.enviado ? (
+            <p data-testid="enlace-enviado" className="mt-1 font-medium text-green-800 text-sm">
+              Le enviamos el enlace a {info.email}. Te lo dejamos aquí por si te lo pide: no se
+              volverá a mostrar.
+            </p>
+          ) : (
+            <p data-testid="enlace-no-enviado" className="mt-1 font-medium text-amber-900 text-sm">
+              No pudimos enviar el correo. Copia el enlace y entrégaselo: por seguridad no se
+              volverá a mostrar.
+            </p>
+          )}
           <p className="mt-1 text-amber-700 text-xs">
             Expira: {new Date(info.expiresAt).toLocaleString('es-CL')}
           </p>

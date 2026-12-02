@@ -119,7 +119,7 @@ import {
   modoMatching,
 } from './services/matching-ranking.js';
 import { crearEmailSender } from './services/notifications/email-sender.js';
-import { LoggingSignupRequestNotifier } from './services/notifications/signup-request-email.js';
+import { EmailSignupRequestNotifier } from './services/notifications/signup-request-email.js';
 import type { NotifyOfferDeps } from './services/notify-offer.js';
 import type { NotifyTrackingLinkDeps } from './services/notify-tracking-link.js';
 import { buildObservabilityServices } from './services/observability/factory.js';
@@ -172,6 +172,15 @@ export function createServer(opts: CreateServerOptions): Hono {
     apiKey: config.RESEND_API_KEY,
     from: config.EMAIL_FROM,
     logger,
+    outboxDir: config.EMAIL_OUTBOX_DIR,
+  });
+  // `.specs/frente4-alta-primer-viaje` §2 y §3: aviso de solicitud nueva a
+  // los administradores y enlace de alta al aprobado.
+  const signupRequestNotifier = new EmailSignupRequestNotifier({
+    sender: emailSender,
+    logger,
+    webAppUrl: config.WEB_APP_URL,
+    ttlHoras: config.ONBOARDING_TOKEN_TTL_HOURS,
   });
 
   const app = new Hono();
@@ -339,7 +348,10 @@ export function createServer(opts: CreateServerOptions): Hono {
     logger,
   });
   app.use('/api/v1/signup-request', rateLimitSignup);
-  app.route('/api/v1/signup-request', createSignupRequestRoutes({ db: opts.db, logger }));
+  app.route(
+    '/api/v1/signup-request',
+    createSignupRequestRoutes({ db: opts.db, logger, notifier: signupRequestNotifier }),
+  );
 
   // Phase 5 PR-L1 — Public tracking del shipper / consignee. NO auth:
   // la defensa es la opacidad del token UUID v4 (122 bits, no enumerable).
@@ -1013,7 +1025,7 @@ export function createServer(opts: CreateServerOptions): Hono {
         db: opts.db,
         logger,
         auth: opts.firebaseAuth,
-        notifier: new LoggingSignupRequestNotifier(logger),
+        notifier: signupRequestNotifier,
       }),
     );
 

@@ -1,5 +1,14 @@
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LoggingEmailSender, ResendEmailSender, crearEmailSender } from './email-sender.js';
+import {
+  FileEmailSender,
+  LoggingEmailSender,
+  ResendEmailSender,
+  checkEmailOutboxInvariants,
+  crearEmailSender,
+} from './email-sender.js';
 
 /**
  * Primera infraestructura de correo de la plataforma.
@@ -210,5 +219,60 @@ describe('ResendEmailSender', () => {
       logger.info.mock.calls,
     ]);
     expect(todo).not.toContain('re_super_secreta');
+  });
+});
+
+describe('FileEmailSender (buzón en disco del E2E, frente 4)', () => {
+  it('crearEmailSender con outboxDir devuelve el buzón aunque haya API key', () => {
+    const sender = crearEmailSender({
+      apiKey: 're_test_key',
+      from: 'x@y.cl',
+      logger: makeLogger() as never,
+      outboxDir: '/tmp/no-importa',
+    });
+    expect(sender).toBeInstanceOf(FileEmailSender);
+  });
+
+  it('guarda cada correo como un archivo JSON con destinatario, asunto, texto y HTML', async () => {
+    const dir = path.join(mkdtempSync(path.join(tmpdir(), 'buzon-')), 'anidado');
+    const logger = makeLogger();
+    const sender = new FileEmailSender({ dir, logger: logger as never });
+    const r1 = await sender.send(MENSAJE);
+    const r2 = await sender.send({ to: 'otro@y.cl', subject: 'Sin html', text: 'hola' });
+    expect(r1.enviado).toBe(true);
+    expect(r2.enviado).toBe(true);
+    const archivos = readdirSync(dir).sort();
+    expect(archivos).toHaveLength(2);
+    const correos = archivos.map((a) => JSON.parse(readFileSync(path.join(dir, a), 'utf8')));
+    expect(correos).toContainEqual({ ...MENSAJE });
+    expect(correos).toContainEqual({
+      to: 'otro@y.cl',
+      subject: 'Sin html',
+      text: 'hola',
+      html: null,
+    });
+    // El cuerpo no entra al log.
+    expect(JSON.stringify(logger.info.mock.calls)).not.toContain('123456');
+  });
+
+  it('si no puede escribir, no lanza: devuelve error_buzon y lo registra', async () => {
+    const base = mkdtempSync(path.join(tmpdir(), 'buzon-'));
+    const archivo = path.join(base, 'soy-un-archivo');
+    writeFileSync(archivo, 'x');
+    const logger = makeLogger();
+    const sender = new FileEmailSender({ dir: archivo, logger: logger as never });
+    const r = await sender.send(MENSAJE);
+    expect(r).toEqual({ enviado: false, motivo: 'error_buzon' });
+    expect(logger.error).toHaveBeenCalled();
+  });
+});
+
+describe('checkEmailOutboxInvariants', () => {
+  it('veta EMAIL_OUTBOX_DIR en producción y lo deja fuera de ella', () => {
+    expect(checkEmailOutboxInvariants({ nodeEnv: 'production', outboxDir: '/tmp/x' })).toHaveLength(
+      1,
+    );
+    expect(checkEmailOutboxInvariants({ nodeEnv: 'production', outboxDir: undefined })).toEqual([]);
+    expect(checkEmailOutboxInvariants({ nodeEnv: 'development', outboxDir: '/tmp/x' })).toEqual([]);
   });
 });

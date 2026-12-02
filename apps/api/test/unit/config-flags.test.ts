@@ -140,3 +140,25 @@ describe('CMF_API_KEY — clave de la API UF (ADR-079 §4)', () => {
     expect(config.CMF_API_KEY).toBe('a1b2c3d4e5f6');
   });
 });
+
+describe('EMAIL_OUTBOX_DIR — buzón en disco del E2E (frente 4, criterio 7)', () => {
+  it('fuera de producción se lee tal cual', async () => {
+    expect(
+      (await loadConfigWith({ NODE_ENV: 'development', EMAIL_OUTBOX_DIR: '/tmp/buzon' }))
+        .EMAIL_OUTBOX_DIR,
+    ).toBe('/tmp/buzon');
+  });
+
+  it('en producción el esquema lo rechaza (el arranque no sigue)', async () => {
+    await loadConfigWith({ NODE_ENV: 'development' });
+    const { apiEnvSchema } = await import('../../src/config.js');
+    const prod = { ...BASE_ENV, NODE_ENV: 'production' };
+    // El entorno de prueba no trae todo lo que exige producción: se compara
+    // con y sin la variable, y solo con ella aparece su error.
+    const sin = apiEnvSchema.safeParse(prod);
+    expect(JSON.stringify(sin.error?.issues ?? [])).not.toContain('EMAIL_OUTBOX_DIR');
+    const con = apiEnvSchema.safeParse({ ...prod, EMAIL_OUTBOX_DIR: '/tmp/buzon' });
+    expect(con.success).toBe(false);
+    expect(JSON.stringify(con.error?.issues)).toContain('EMAIL_OUTBOX_DIR');
+  });
+});
