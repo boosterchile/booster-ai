@@ -22,16 +22,18 @@ function analisisCon(fuente: DeteccionFuente['fuente']) {
     fuenteCombustibleCan: 'sin_sensor',
     deteccion: {
       fuente,
-      puntos: 1000,
+      lecturas_recientes: 500,
+      en_movimiento: true,
+      dejo_de_enviar_en: null,
       contador: {
         detectado: contador,
-        porcentaje_puntos: contador ? 100 : 0,
+        porcentaje_recientes: contador ? 100 : 0,
         ultima_lectura_en: contador ? ahora.toISOString() : null,
         avance_l: contador ? 500 : null,
       },
       nivel: {
         detectado: nivel,
-        porcentaje_puntos: nivel ? 100 : 0,
+        porcentaje_recientes: nivel ? 100 : 0,
         ultima_lectura_en: nivel ? ahora.toISOString() : null,
         valores_distintos: nivel ? 80 : 0,
       },

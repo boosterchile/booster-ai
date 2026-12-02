@@ -2,12 +2,15 @@ import {
   type DeviationReason,
   type DeviationStatus,
   type FuelPoint,
+  MOVING_SPEED_KMH,
+  RECENT_READINGS,
   type SourceCensus,
   analyzeFuel,
   detectFuelSource,
   levelConsumption,
   reconcilePeriod,
   reconcileRefuels,
+  stoppedSendingAtMs,
 } from '@booster-ai/fuel-deviation';
 import {
   type AnalisisCombustible,
@@ -196,11 +199,12 @@ const numeroSqlSchema = z.union([z.string(), z.number()]).nullable();
 const instanteSqlSchema = z.union([z.string(), z.date()]).nullable();
 
 const filaCensoSchema = z.object({
-  puntos: numeroSqlSchema,
-  puntos83: numeroSqlSchema,
+  recientes: numeroSqlSchema,
+  en_movimiento: z.boolean(),
+  recientes83: numeroSqlSchema,
+  recientes89: numeroSqlSchema,
   ultima83: instanteSqlSchema,
   avance83: numeroSqlSchema,
-  puntos89: numeroSqlSchema,
   ultima89: instanteSqlSchema,
   distintos89: numeroSqlSchema,
 });
@@ -218,20 +222,28 @@ export function filaACenso(fila: unknown): SourceCensus {
   const f = filaCensoSchema.parse(fila);
   const avance = numero(f.avance83);
   return {
-    points: numero(f.puntos) ?? 0,
-    counterPoints: numero(f.puntos83) ?? 0,
+    recentReadings: numero(f.recientes) ?? 0,
+    recentWhileMoving: f.en_movimiento,
+    recentCounterReadings: numero(f.recientes83) ?? 0,
+    recentLevelReadings: numero(f.recientes89) ?? 0,
     counterLastMs: instanteMs(f.ultima83),
     counterAdvanceL: avance != null ? avance / 10 : null,
-    levelPoints: numero(f.puntos89) ?? 0,
     levelLastMs: instanteMs(f.ultima89),
     levelDistinct: numero(f.distintos89) ?? 0,
   };
 }
 
+/** El valor numérico de un IO, o null si no viene o no es número. */
+function ioNumerico(ioData: SQL, io: '83' | '89'): SQL {
+  return sql`CASE WHEN ${ioData} ->> ${sql.raw(`'${io}'`)} ~ '^[0-9]+(\.[0-9]+)?$' THEN (${ioData} ->> ${sql.raw(`'${io}'`)})::numeric END`;
+}
+
 /**
- * Qué IO de combustible manda un camión en la ventana, con una sola consulta
- * agregada y sin leer la serie (`.specs/fuente-combustible-por-datos`). Un
- * valor que no es número no cuenta como lectura.
+ * Qué IO de combustible manda un camión ahora, con una sola consulta y sin
+ * leer la serie (`.specs/combustible-claro`). Las lecturas recientes son las
+ * últimas `RECENT_READINGS` en movimiento de la ventana; si el camión no se
+ * movió, sus últimas lecturas. El avance del contador y los valores distintos
+ * del nivel son de toda la ventana. Un valor que no es número no cuenta.
  */
 export async function leerCensoFuente(
   db: Db,
@@ -240,22 +252,48 @@ export async function leerCensoFuente(
   hasta: Date,
 ): Promise<SourceCensus> {
   const t = telemetryPoints;
-  const c83 = sql`CASE WHEN ${t.ioData} ->> '83' ~ '^[0-9]+(\.[0-9]+)?$' THEN (${t.ioData} ->> '83')::numeric END`;
-  const n89 = sql`CASE WHEN ${t.ioData} ->> '89' ~ '^[0-9]+(\.[0-9]+)?$' THEN (${t.ioData} ->> '89')::numeric END`;
+  const c83 = ioNumerico(sql`${t.ioData}`, '83');
+  const n89 = ioNumerico(sql`${t.ioData}`, '89');
+  const r83 = ioNumerico(sql.raw('r.io_data'), '83');
+  const r89 = ioNumerico(sql.raw('r.io_data'), '89');
+  const ventana = sql`${t.vehicleId} = ${vehiculoId}
+      AND ${t.timestampDevice} >= ${desde}
+      AND ${t.timestampDevice} <= ${hasta}`;
   // rls-allowlist: trabajo programado de Booster; el vehículo viene de la flota activa.
   const resultado: { rows: unknown[] } = await db.execute(sql`
+    WITH mes AS (
+      SELECT
+        max(${t.timestampDevice}) FILTER (WHERE ${c83} IS NOT NULL) AS ultima83,
+        max(${c83}) - min(${c83}) AS avance83,
+        max(${t.timestampDevice}) FILTER (WHERE ${n89} IS NOT NULL) AS ultima89,
+        count(DISTINCT ${n89}) AS distintos89
+      FROM ${t}
+      WHERE ${ventana}
+    ),
+    en_movimiento AS (
+      SELECT ${t.ioData} AS io_data FROM ${t}
+      WHERE ${ventana} AND ${t.speedKmh} > ${MOVING_SPEED_KMH}
+      ORDER BY ${t.timestampDevice} DESC
+      LIMIT ${RECENT_READINGS}
+    ),
+    ultimas AS (
+      SELECT ${t.ioData} AS io_data FROM ${t}
+      WHERE ${ventana}
+      ORDER BY ${t.timestampDevice} DESC
+      LIMIT ${RECENT_READINGS}
+    ),
+    recientes AS (
+      SELECT io_data FROM en_movimiento
+      UNION ALL
+      SELECT io_data FROM ultimas WHERE NOT EXISTS (SELECT 1 FROM en_movimiento)
+    )
     SELECT
-      count(*) AS puntos,
-      count(${c83}) AS puntos83,
-      max(${t.timestampDevice}) FILTER (WHERE ${c83} IS NOT NULL) AS ultima83,
-      max(${c83}) - min(${c83}) AS avance83,
-      count(${n89}) AS puntos89,
-      max(${t.timestampDevice}) FILTER (WHERE ${n89} IS NOT NULL) AS ultima89,
-      count(DISTINCT ${n89}) AS distintos89
-    FROM ${t}
-    WHERE ${t.vehicleId} = ${vehiculoId}
-      AND ${t.timestampDevice} >= ${desde}
-      AND ${t.timestampDevice} <= ${hasta}
+      (SELECT count(*) FROM recientes) AS recientes,
+      EXISTS (SELECT 1 FROM en_movimiento) AS en_movimiento,
+      (SELECT count(${r83}) FROM recientes r) AS recientes83,
+      (SELECT count(${r89}) FROM recientes r) AS recientes89,
+      mes.ultima83, mes.avance83, mes.ultima89, mes.distintos89
+    FROM mes
   `);
   return filaACenso(resultado.rows[0]);
 }
@@ -264,24 +302,28 @@ function porcentaje(fraccion: number): number {
   return Math.round(fraccion * 1000) / 10;
 }
 
-/** La detección de la fuente (D5) con los datos que la justifican, como se guarda. */
-export function deteccionDesdeCenso(censo: SourceCensus, ahora: Date): DeteccionFuente {
-  const d = detectFuelSource(censo, ahora.getTime());
+function iso(ms: number | null): string | null {
+  return ms != null ? new Date(ms).toISOString() : null;
+}
+
+/** La detección de la fuente con los datos que la justifican, como se guarda. */
+export function deteccionDesdeCenso(censo: SourceCensus): DeteccionFuente {
+  const d = detectFuelSource(censo);
   return {
     fuente: FUENTE_DETECTADA[d.source],
-    puntos: censo.points,
+    lecturas_recientes: censo.recentReadings,
+    en_movimiento: censo.recentWhileMoving,
+    dejo_de_enviar_en: iso(stoppedSendingAtMs(censo, d)),
     contador: {
       detectado: d.counter,
-      porcentaje_puntos: porcentaje(d.counterShare),
-      ultima_lectura_en:
-        censo.counterLastMs != null ? new Date(censo.counterLastMs).toISOString() : null,
+      porcentaje_recientes: porcentaje(d.counterShare),
+      ultima_lectura_en: iso(censo.counterLastMs),
       avance_l: censo.counterAdvanceL != null ? redondear1(censo.counterAdvanceL) : null,
     },
     nivel: {
       detectado: d.level,
-      porcentaje_puntos: porcentaje(d.levelShare),
-      ultima_lectura_en:
-        censo.levelLastMs != null ? new Date(censo.levelLastMs).toISOString() : null,
+      porcentaje_recientes: porcentaje(d.levelShare),
+      ultima_lectura_en: iso(censo.levelLastMs),
       valores_distintos: censo.levelDistinct,
     },
   };
@@ -501,10 +543,7 @@ export async function analizarCombustibleFlota(opts: {
   };
   for (const vehiculo of await opts.deps.listarVehiculos()) {
     try {
-      const deteccion = deteccionDesdeCenso(
-        await opts.deps.leerCenso(vehiculo.id, desde, hasta),
-        opts.ahora,
-      );
+      const deteccion = deteccionDesdeCenso(await opts.deps.leerCenso(vehiculo.id, desde, hasta));
       detectadas[deteccion.fuente] += 1;
       // La serie se lee si el camión manda combustible, o si está configurado
       // como hasta hoy (entrega 1: lo que ve el cliente no cambia).

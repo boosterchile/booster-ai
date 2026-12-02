@@ -38,16 +38,18 @@ function analisis(extra: Partial<AnalisisCombustible> = {}): AnalisisCombustible
     fuente_combustible_can: '83',
     fuente_detectada: {
       fuente: 'contador_y_nivel',
-      puntos: 127958,
+      lecturas_recientes: 500,
+      en_movimiento: true,
+      dejo_de_enviar_en: null,
       contador: {
         detectado: true,
-        porcentaje_puntos: 100,
+        porcentaje_recientes: 100,
         ultima_lectura_en: '2026-11-29T17:18:00.000Z',
         avance_l: 4559,
       },
       nivel: {
         detectado: true,
-        porcentaje_puntos: 99.7,
+        porcentaje_recientes: 99.7,
         ultima_lectura_en: '2026-11-29T17:18:00.000Z',
         valores_distintos: 99,
       },
@@ -172,13 +174,13 @@ describe('PlatformAdminCombustibleRoute', () => {
     await user.click(await screen.findByRole('button', { name: 'Ver el detalle de KFKW23' }));
     const envia = within(screen.getByTestId('lo-que-envia'));
     expect(
-      envia.getByText('Lo que envía el equipo en 30 días (127.958 puntos)'),
+      envia.getByText('Lo que envía el equipo en sus últimas 500 lecturas en movimiento'),
     ).toBeInTheDocument();
     expect(envia.getByText('Contador del motor (IO 83): sí')).toBeInTheDocument();
     expect(envia.getByText('Nivel en porcentaje (IO 89): sí')).toBeInTheDocument();
-    expect(screen.getByTestId('lo-que-envia')).toHaveTextContent('avanzó 4.559 L');
+    expect(screen.getByTestId('lo-que-envia')).toHaveTextContent('avanzó 4.559 L en 30 días');
     expect(screen.getByTestId('lo-que-envia')).toHaveTextContent(
-      '99,7 % de los puntos · 99 valores distintos',
+      '99,7 % de esas lecturas · 99 valores distintos en 30 días',
     );
   });
 
@@ -192,16 +194,18 @@ describe('PlatformAdminCombustibleRoute', () => {
             fuente_combustible_can: 'sin_sensor',
             fuente_detectada: {
               fuente: 'ninguna',
-              puntos: 523,
+              lecturas_recientes: 500,
+              en_movimiento: true,
+              dejo_de_enviar_en: null,
               contador: {
                 detectado: false,
-                porcentaje_puntos: 0,
+                porcentaje_recientes: 0,
                 ultima_lectura_en: null,
                 avance_l: null,
               },
               nivel: {
                 detectado: false,
-                porcentaje_puntos: 0,
+                porcentaje_recientes: 0,
                 ultima_lectura_en: null,
                 valores_distintos: 0,
               },
@@ -218,7 +222,7 @@ describe('PlatformAdminCombustibleRoute', () => {
     expect(filaDom.getByTestId('detectada-FHJS10')).toHaveTextContent('No envía combustible');
     await user.click(screen.getByRole('button', { name: 'Ver el detalle de FHJS10' }));
     expect(screen.getByTestId('lo-que-envia')).toHaveTextContent(
-      'Contador del motor (IO 83): no · 0 % de los puntos · sin lecturas',
+      'Contador del motor (IO 83): no · 0 % de esas lecturas · sin lecturas',
     );
   });
 

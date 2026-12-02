@@ -220,7 +220,7 @@ describe('integration: flota de todas las empresas en el panel de plataforma', (
     );
   });
 
-  test('la ficha muestra la fuente detectada y avisa si el equipo dejó de enviar el contador', async () => {
+  test('la ficha muestra la fuente detectada y avisa si el equipo dejó de enviar combustible', async () => {
     const a = await empresa('Pampa');
     const i1 = imei();
     const v = await vehiculo(a.id, { teltonikaImei: i1 });
@@ -233,19 +233,21 @@ describe('integration: flota de todas las empresas en el panel de plataforma', (
         capacidadDeclaradaL: 560,
         fuenteCombustibleCan: '83',
         deteccion: {
-          fuente: 'nivel',
-          puntos: 90_000,
+          fuente: 'ninguna',
+          lecturas_recientes: 500,
+          en_movimiento: true,
+          dejo_de_enviar_en: new Date(ahora.getTime() - 9 * 86_400_000).toISOString(),
           contador: {
             detectado: false,
-            porcentaje_puntos: 40,
+            porcentaje_recientes: 0,
             ultima_lectura_en: new Date(ahora.getTime() - 9 * 86_400_000).toISOString(),
             avance_l: 1200,
           },
           nivel: {
-            detectado: true,
-            porcentaje_puntos: 99,
-            ultima_lectura_en: ahora.toISOString(),
-            valores_distintos: 90,
+            detectado: false,
+            porcentaje_recientes: 0,
+            ultima_lectura_en: null,
+            valores_distintos: 0,
           },
         },
         cargas: [],
@@ -259,13 +261,13 @@ describe('integration: flota de todas las empresas en el panel de plataforma', (
       can: Record<string, unknown>;
     };
     expect(ficha.can).toMatchObject({
-      fuente_detectada: 'nivel',
-      aviso: 'dejo_de_enviar_contador',
+      fuente_detectada: 'ninguna',
+      aviso: 'dejo_de_enviar_combustible',
     });
     const lista = (await (await app().request('/')).json()) as {
       vehiculos: { id: string; fuente_detectada: string | null }[];
     };
-    expect(lista.vehiculos.find((x) => x.id === v.id)?.fuente_detectada).toBe('nivel');
+    expect(lista.vehiculos.find((x) => x.id === v.id)?.fuente_detectada).toBe('ninguna');
   });
 
   test('la ficha cuenta los viajes del vehículo y sus certificados por nivel', async () => {

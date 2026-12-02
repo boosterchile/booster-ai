@@ -97,11 +97,12 @@ describe('integration: análisis de combustible (0094)', () => {
   const T0 = Date.parse('2026-11-20T10:00:00.000Z');
 
   const SIN_COMBUSTIBLE = {
-    points: 0,
-    counterPoints: 0,
+    recentReadings: 0,
+    recentWhileMoving: false,
+    recentCounterReadings: 0,
+    recentLevelReadings: 0,
     counterLastMs: null,
     counterAdvanceL: null,
-    levelPoints: 0,
     levelLastMs: null,
     levelDistinct: 0,
   };
@@ -112,11 +113,12 @@ describe('integration: análisis de combustible (0094)', () => {
     hastaIso: string,
     fuenteCombustibleCan = '83',
     censo: Parameters<typeof deteccionDesdeCenso>[0] = {
-      points: 1000,
-      counterPoints: 1000,
+      recentReadings: 500,
+      recentWhileMoving: true,
+      recentCounterReadings: 500,
+      recentLevelReadings: 500,
       counterLastMs: Date.parse(hastaIso),
       counterAdvanceL: 500,
-      levelPoints: 1000,
       levelLastMs: Date.parse(hastaIso),
       levelDistinct: 80,
     },
@@ -125,7 +127,7 @@ describe('integration: análisis de combustible (0094)', () => {
       puntos: [],
       capacidadDeclaradaL: 560,
       fuenteCombustibleCan,
-      deteccion: deteccionDesdeCenso(censo, new Date(hastaIso)),
+      deteccion: deteccionDesdeCenso(censo),
       cargas: [],
       desde: new Date(desdeIso),
       hasta: new Date(hastaIso),
@@ -274,40 +276,104 @@ describe('integration: análisis de combustible (0094)', () => {
   });
 
   describe('leerCensoFuente', () => {
-    test('cuenta el 83 y el 89 de la ventana, con el avance del contador en litros', async () => {
+    const MIN = 60_000;
+    async function conPuntos(
+      puntos: { ms: number; kmh: number | null; io: Record<string, number | string> }[],
+    ) {
       const { vehiculo } = await crearFlota();
       const imei = vehiculo.imei ?? '';
-      const punto = (ms: number, ioData: Record<string, number | string>) => ({
-        vehicleId: vehiculo.id,
-        imei,
-        timestampDevice: new Date(T0 + ms),
-        priority: 0,
-        ioData,
-      });
-      await handle.db
-        .insert(schema.telemetryPoints)
-        .values([
-          punto(0, { '83': 144000, '89': 55 }),
-          punto(60_000, { '83': 144100, '89': 54 }),
-          punto(120_000, { '89': 54, '85': 700 }),
-          punto(180_000, { '83': 'basura', '89': 53 }),
-          punto(240_000, { '85': 700 }),
-          punto(3_600_000, { '83': 999999, '89': 10 }),
-        ]);
-      const censo = await leerCensoFuente(
-        handle.db,
-        vehiculo.id,
-        new Date(T0),
-        new Date(T0 + 10 * 60_000),
-      );
-      expect(censo).toEqual({
-        points: 5,
-        counterPoints: 2,
-        counterLastMs: T0 + 60_000,
+      // De a tandas: un INSERT con miles de filas pasa el tope de parámetros.
+      for (let i = 0; i < puntos.length; i += 1000) {
+        await handle.db.insert(schema.telemetryPoints).values(
+          puntos.slice(i, i + 1000).map((p) => ({
+            vehicleId: vehiculo.id,
+            imei,
+            timestampDevice: new Date(T0 + p.ms),
+            priority: 0,
+            speedKmh: p.kmh,
+            ioData: p.io,
+          })),
+        );
+      }
+      return vehiculo.id;
+    }
+    const censoDe = (id: string, hastaMs: number) =>
+      leerCensoFuente(handle.db, id, new Date(T0), new Date(T0 + hastaMs));
+
+    test('cuenta las lecturas recientes en movimiento y, del mes, el avance del contador', async () => {
+      const id = await conPuntos([
+        { ms: 0, kmh: 60, io: { '83': 144000, '89': 55 } },
+        { ms: MIN, kmh: 60, io: { '83': 144100, '89': 54 } },
+        { ms: 2 * MIN, kmh: 0, io: { '89': 54, '85': 700 } },
+        { ms: 3 * MIN, kmh: 60, io: { '83': 'basura', '89': 53 } },
+        { ms: 4 * MIN, kmh: 50, io: { '85': 700 } },
+        { ms: 60 * MIN, kmh: 60, io: { '83': 999999, '89': 10 } },
+      ]);
+      expect(await censoDe(id, 10 * MIN)).toEqual({
+        recentReadings: 4,
+        recentWhileMoving: true,
+        recentCounterReadings: 2,
+        recentLevelReadings: 3,
+        counterLastMs: T0 + MIN,
         counterAdvanceL: 10,
-        levelPoints: 4,
-        levelLastMs: T0 + 180_000,
+        levelLastMs: T0 + 3 * MIN,
         levelDistinct: 3,
+      });
+    });
+
+    test('mira solo las últimas 500 lecturas en movimiento', async () => {
+      // 600 lecturas viejas sin combustible y 500 recientes con el nivel.
+      const viejas = Array.from({ length: 600 }, (_, i) => ({ ms: i * 1000, kmh: 60, io: {} }));
+      const recientes = Array.from({ length: 500 }, (_, i) => ({
+        ms: 3_600_000 + i * 1000,
+        kmh: 60,
+        io: { '89': 40 + (i % 20) },
+      }));
+      const id = await conPuntos([...viejas, ...recientes]);
+      const censo = await censoDe(id, 2 * 3_600_000);
+      expect(censo).toMatchObject({ recentReadings: 500, recentLevelReadings: 500 });
+      expect(deteccionDesdeCenso(censo).fuente).toBe('nivel');
+    });
+
+    test('un equipo recién configurado se detecta con 100 de sus últimas 500 lecturas', async () => {
+      const antes = Array.from({ length: 400 }, (_, i) => ({ ms: i * 1000, kmh: 60, io: {} }));
+      const despues = Array.from({ length: 100 }, (_, i) => ({
+        ms: 1_000_000 + i * 1000,
+        kmh: 60,
+        io: { '89': 30 + (i % 15) },
+      }));
+      const id = await conPuntos([...antes, ...despues]);
+      expect(deteccionDesdeCenso(await censoDe(id, 2_000_000)).fuente).toBe('nivel');
+    });
+
+    test('un camión estacionado 10 días conserva lo que mandó en su último manejo', async () => {
+      const DIA = 86_400_000;
+      const manejo = Array.from({ length: 300 }, (_, i) => ({
+        ms: i * 1000,
+        kmh: 70,
+        io: { '89': 60 - (i % 30) },
+      }));
+      // Estacionado: lecturas cada hora, sin velocidad ni combustible.
+      const parado = Array.from({ length: 240 }, (_, i) => ({
+        ms: DIA + i * 3_600_000,
+        kmh: 0,
+        io: { '239': 0 },
+      }));
+      const id = await conPuntos([...manejo, ...parado]);
+      const censo = await censoDe(id, 12 * DIA);
+      expect(censo).toMatchObject({ recentReadings: 300, recentWhileMoving: true });
+      expect(deteccionDesdeCenso(censo).fuente).toBe('nivel');
+    });
+
+    test('si el camión no se movió en la ventana, mira sus últimas lecturas', async () => {
+      const id = await conPuntos([
+        { ms: 0, kmh: 0, io: { '89': 50 } },
+        { ms: MIN, kmh: null, io: {} },
+      ]);
+      expect(await censoDe(id, 10 * MIN)).toMatchObject({
+        recentReadings: 2,
+        recentWhileMoving: false,
+        recentLevelReadings: 1,
       });
     });
 
@@ -315,15 +381,7 @@ describe('integration: análisis de combustible (0094)', () => {
       const { vehiculo } = await crearFlota();
       expect(
         await leerCensoFuente(handle.db, vehiculo.id, new Date(T0), new Date(T0 + 60_000)),
-      ).toEqual({
-        points: 0,
-        counterPoints: 0,
-        counterLastMs: null,
-        counterAdvanceL: null,
-        levelPoints: 0,
-        levelLastMs: null,
-        levelDistinct: 0,
-      });
+      ).toEqual(SIN_COMBUSTIBLE);
     });
   });
 

@@ -23,16 +23,18 @@ import {
 /** Un camión que manda contador y nivel en todos sus puntos. */
 const DETECCION: DeteccionFuente = {
   fuente: 'contador_y_nivel',
-  puntos: 1000,
+  lecturas_recientes: 500,
+  en_movimiento: true,
+  dejo_de_enviar_en: null,
   contador: {
     detectado: true,
-    porcentaje_puntos: 100,
+    porcentaje_recientes: 100,
     ultima_lectura_en: '2026-11-29T11:59:00.000Z',
     avance_l: 900,
   },
   nivel: {
     detectado: true,
-    porcentaje_puntos: 100,
+    porcentaje_recientes: 100,
     ultima_lectura_en: '2026-11-29T11:59:00.000Z',
     valores_distintos: 80,
   },
@@ -247,8 +249,8 @@ describe('consumo por nivel en el análisis (plan 3c)', () => {
     expect(armar(camion().drive(60, 60, 20)).consumo_nivel).toBeNull();
   });
 
-  it('la versión del método es la 4: guarda la fuente detectada y el nivel actual', () => {
-    expect(VERSION_METODO_COMBUSTIBLE).toBe(4);
+  it('la versión del método es la 5: la fuente se detecta en las lecturas recientes', () => {
+    expect(VERSION_METODO_COMBUSTIBLE).toBe(5);
   });
 });
 
@@ -343,13 +345,14 @@ describe('filaASerie', () => {
   });
 });
 
-/** El censo de 30 días de un camión que manda contador y nivel en todos sus puntos. */
+/** El censo de un camión que manda contador y nivel en todas sus lecturas recientes. */
 const CENSO_CONTADOR_Y_NIVEL = {
-  points: 40_000,
-  counterPoints: 40_000,
+  recentReadings: 500,
+  recentWhileMoving: true,
+  recentCounterReadings: 500,
+  recentLevelReadings: 500,
   counterLastMs: Date.parse('2026-11-29T11:59:00Z'),
   counterAdvanceL: 3000,
-  levelPoints: 40_000,
   levelLastMs: Date.parse('2026-11-29T11:59:00Z'),
   levelDistinct: 90,
 };
@@ -419,18 +422,18 @@ describe('analizarCombustibleFlota', () => {
 describe('analizarCombustibleFlota con la fuente detectada', () => {
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const SIN_NADA = {
-    points: 500,
-    counterPoints: 0,
+    recentReadings: 500,
+    recentWhileMoving: true,
+    recentCounterReadings: 0,
+    recentLevelReadings: 0,
     counterLastMs: null,
     counterAdvanceL: null,
-    levelPoints: 0,
     levelLastMs: null,
     levelDistinct: 0,
   };
   const SOLO_NIVEL = {
     ...SIN_NADA,
-    points: 40_000,
-    levelPoints: 40_000,
+    recentLevelReadings: 500,
     levelLastMs: Date.parse('2026-11-29T11:59:00Z'),
     levelDistinct: 90,
   };
@@ -558,84 +561,102 @@ describe('filaACenso', () => {
   it('lee los conteos como texto, los instantes como fecha y el 83 en décimas de litro', () => {
     expect(
       filaACenso({
-        puntos: '127389',
-        puntos83: '127389',
+        recientes: '500',
+        en_movimiento: true,
+        recientes83: '436',
+        recientes89: '436',
         ultima83: new Date('2026-12-01T17:00:00Z'),
-        avance83: '45590',
-        puntos89: '127389',
+        avance83: '44810',
         ultima89: '2026-12-01T17:00:00.000Z',
-        distintos89: '99',
+        distintos89: '78',
       }),
     ).toEqual({
-      points: 127_389,
-      counterPoints: 127_389,
+      recentReadings: 500,
+      recentWhileMoving: true,
+      recentCounterReadings: 436,
+      recentLevelReadings: 436,
       counterLastMs: Date.parse('2026-12-01T17:00:00Z'),
-      counterAdvanceL: 4559,
-      levelPoints: 127_389,
+      counterAdvanceL: 4481,
       levelLastMs: Date.parse('2026-12-01T17:00:00Z'),
-      levelDistinct: 99,
+      levelDistinct: 78,
     });
   });
 
   it('sin lecturas: nulos y ceros', () => {
     expect(
       filaACenso({
-        puntos: '0',
-        puntos83: '0',
+        recientes: '0',
+        en_movimiento: false,
+        recientes83: '0',
+        recientes89: '0',
         ultima83: null,
         avance83: null,
-        puntos89: '0',
         ultima89: null,
         distintos89: '0',
       }),
     ).toEqual({
-      points: 0,
-      counterPoints: 0,
+      recentReadings: 0,
+      recentWhileMoving: false,
+      recentCounterReadings: 0,
+      recentLevelReadings: 0,
       counterLastMs: null,
       counterAdvanceL: null,
-      levelPoints: 0,
       levelLastMs: null,
       levelDistinct: 0,
     });
   });
 
   it('una fila con otra forma no pasa', () => {
-    expect(() => filaACenso({ puntos: { raro: true } })).toThrow();
+    expect(() => filaACenso({ recientes: { raro: true } })).toThrow();
   });
 });
 
 describe('deteccionDesdeCenso', () => {
   it('guarda la fuente con los datos que la justifican', () => {
-    const ahora = new Date('2026-12-01T18:00:00Z');
     expect(
-      deteccionDesdeCenso(
-        {
-          points: 140_402,
-          counterPoints: 67_700,
-          counterLastMs: Date.parse('2026-12-01T17:00:00Z'),
-          counterAdvanceL: 4369.04,
-          levelPoints: 67_800,
-          levelLastMs: Date.parse('2026-12-01T17:00:00Z'),
-          levelDistinct: 78,
-        },
-        ahora,
-      ),
+      deteccionDesdeCenso({
+        recentReadings: 500,
+        recentWhileMoving: true,
+        recentCounterReadings: 436,
+        recentLevelReadings: 437,
+        counterLastMs: Date.parse('2026-12-01T17:00:00Z'),
+        counterAdvanceL: 4481.04,
+        levelLastMs: Date.parse('2026-12-01T17:00:00Z'),
+        levelDistinct: 78,
+      }),
     ).toEqual({
       fuente: 'contador_y_nivel',
-      puntos: 140_402,
+      lecturas_recientes: 500,
+      en_movimiento: true,
+      dejo_de_enviar_en: null,
       contador: {
         detectado: true,
-        porcentaje_puntos: 48.2,
+        porcentaje_recientes: 87.2,
         ultima_lectura_en: '2026-12-01T17:00:00.000Z',
-        avance_l: 4369,
+        avance_l: 4481,
       },
       nivel: {
         detectado: true,
-        porcentaje_puntos: 48.3,
+        porcentaje_recientes: 87.4,
         ultima_lectura_en: '2026-12-01T17:00:00.000Z',
         valores_distintos: 78,
       },
     });
+  });
+
+  it('un camión que dejó de mandar el CAN guarda cuándo lo dejó de mandar (KZXB64)', () => {
+    const d = deteccionDesdeCenso({
+      recentReadings: 500,
+      recentWhileMoving: true,
+      recentCounterReadings: 0,
+      recentLevelReadings: 0,
+      counterLastMs: Date.parse('2026-12-01T17:46:54Z'),
+      counterAdvanceL: 3791,
+      levelLastMs: Date.parse('2026-12-01T17:46:54Z'),
+      levelDistinct: 97,
+    });
+    expect(d.fuente).toBe('ninguna');
+    expect(d.dejo_de_enviar_en).toBe('2026-12-01T17:46:54.000Z');
   });
 });
 
@@ -840,7 +861,12 @@ describe('consumosNivelDe (plan 3c, D1 de fuente-combustible-por-datos)', () => 
   const SOLO_NIVEL: DeteccionFuente = {
     ...DETECCION,
     fuente: 'nivel',
-    contador: { detectado: false, porcentaje_puntos: 0, ultima_lectura_en: null, avance_l: null },
+    contador: {
+      detectado: false,
+      porcentaje_recientes: 0,
+      ultima_lectura_en: null,
+      avance_l: null,
+    },
   };
   function con(
     fuente: string,

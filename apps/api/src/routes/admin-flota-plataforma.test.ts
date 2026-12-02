@@ -20,10 +20,12 @@ function analisis(opts: { contador: boolean; nivel: boolean; contadorDejo?: bool
             : opts.nivel
               ? 'nivel'
               : 'ninguna',
-      puntos: 90_000,
+      lecturas_recientes: 500,
+      en_movimiento: true,
+      dejo_de_enviar_en: opts.contadorDejo ? '2026-11-01T10:00:00.000Z' : null,
       contador: {
         detectado: opts.contador,
-        porcentaje_puntos: opts.contador || opts.contadorDejo ? 60 : 0,
+        porcentaje_recientes: opts.contador || opts.contadorDejo ? 60 : 0,
         ultima_lectura_en: opts.contador
           ? reciente
           : opts.contadorDejo
@@ -33,7 +35,7 @@ function analisis(opts: { contador: boolean; nivel: boolean; contadorDejo?: bool
       },
       nivel: {
         detectado: opts.nivel,
-        porcentaje_puntos: opts.nivel ? 99 : 0,
+        porcentaje_recientes: opts.nivel ? 99 : 0,
         ultima_lectura_en: opts.nivel ? reciente : null,
         valores_distintos: opts.nivel ? 90 : 0,
       },
@@ -315,6 +317,7 @@ describe('GET /:id — la ficha de un vehículo', () => {
       con_nivel_89: 24040,
       ultima_lectura_en: '2026-11-12T01:20:00.000Z',
       aviso: null,
+      dejo_de_enviar_en: null,
     });
   });
 
@@ -327,13 +330,17 @@ describe('GET /:id — la ficha de un vehículo', () => {
     });
   });
 
-  it('avisa cuando el equipo dejó de enviar el contador que mandaba', async () => {
+  it('avisa cuando el equipo dejó de enviar el combustible que mandaba, con la fecha', async () => {
     const { json } = await ficha([
-      [{ ...DETALLE, analisis: analisis({ contador: false, nivel: true, contadorDejo: true }) }],
+      [{ ...DETALLE, analisis: analisis({ contador: false, nivel: false, contadorDejo: true }) }],
       can({ con83: 0 }),
       [],
     ]);
-    expect(json.can).toMatchObject({ fuente_detectada: 'nivel', aviso: 'dejo_de_enviar_contador' });
+    expect(json.can).toMatchObject({
+      fuente_detectada: 'ninguna',
+      aviso: 'dejo_de_enviar_combustible',
+      dejo_de_enviar_en: '2026-11-01T10:00:00.000Z',
+    });
   });
 
   it('no avisa a un camión que nunca mandó el contador', async () => {
