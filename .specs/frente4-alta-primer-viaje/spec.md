@@ -57,6 +57,12 @@ Que una empresa nueva pase de pedir acceso a su primer viaje cerrado con certifi
 - El Inicio de la empresa muestra «Tu primer viaje» con esos pasos, cada uno con su estado y un enlace a la pantalla donde se hace, mientras el último paso no esté hecho. Con el primer certificado emitido, el bloque desaparece.
 - Conductor · Sin viajes alinea su texto con la maqueta: «No tienes viajes asignados. Cuando tu empresa te pase uno, aparece aquí y Booster te avisa.»
 
+### 6. La empresa del alta por enlace nace activa
+
+- **Decisión del PO del 2026-12-02.** La empresa que se crea con el enlace de una solicitud aprobada (`/onboarding-admin`, `authorizedBy = 'admin_provisioned'`) nace `activa`: la aprobación de alguien de Booster es la verificación, como ya pasa con `POST /admin/empresas`. Reemplaza la última frase de `.specs/acceso-usuarios-empresa-panel` SC5 («El alta por enlace sigue naciendo en `pendiente_verificacion`»).
+- Sin esto la empresa nueva no puede crear su primer viaje ni publicar (`empresa_not_active`) hasta que alguien la active a mano en el panel.
+- El autoservicio viejo (apagado por SEC-001) sigue naciendo `pendiente_verificacion`. Sin migración: las empresas existentes no cambian.
+
 ## Criterios de éxito
 
 1. **E2E del recorrido completo** (`apps/web/e2e-conductor/alta-al-primer-viaje.spec.ts`), todo por la interfaz y sin leer ningún enlace ni código del panel: una persona pide acceso como transportista; los administradores reciben el correo de aviso; un administrador aprueba y el panel dice que el enlace fue enviado; la persona abre el enlace del correo, crea su empresa, su RUT y su clave y entra; el Inicio muestra «Tu primer viaje» con los cuatro pasos pendientes; registra un camión y suma a quien conduce; quien conduce pide un código nuevo en `/activar`, activa con el código del correo nuevo (el primero ya no sirve) y entra; la dueña crea un viaje propio y lo asigna; quien conduce retira y entrega; el certificado queda emitido a nombre de la empresa nueva y el Inicio deja de mostrar «Tu primer viaje». Los correos se leen del buzón en disco del API del E2E (`EMAIL_OUTBOX_DIR`).
@@ -66,6 +72,7 @@ Que una empresa nueva pase de pedir acceso a su primer viaje cerrado con certifi
 5. Con prueba de integración del API: `GET /me/primer-viaje` devuelve los pasos correctos para una transportista vacía, una con camión y conductor, una con un viaje entregado sin certificado y una con certificado; y para un generador sin cargas y con una carga entregada y certificada. Con prueba de componente: el Inicio muestra el bloque mientras falte el último paso y no lo muestra después.
 6. Con prueba de componente: `/solicitar-acceso` no envía sin los cinco datos y manda los cinco al API.
 7. `EMAIL_OUTBOX_DIR` queda vetado en producción por `config.ts`, con prueba.
+7b. Con prueba de integración del API y el rojo exhibido: la empresa del alta con token nace `activa` y la del autoservicio viejo, `pendiente_verificacion`.
 8. `pnpm run ci` en verde y el E2E del PR en verde en cada PR.
 
 ## Fuera de alcance
