@@ -22,6 +22,14 @@ const noopLogger = {
   child: () => noopLogger,
 } as unknown as Logger;
 
+function notifierStub() {
+  return {
+    notifyAdminsOfNewRequest: vi.fn(async () => ({ enviados: 0 })),
+    notifyUserOfApproval: vi.fn(async () => ({ enviado: false })),
+    notifyUserOfRejection: vi.fn(async () => undefined),
+  };
+}
+
 interface MakeDbOpts {
   existingUserRows?: Array<{ id: string }>;
   insertedId?: string;
@@ -59,7 +67,12 @@ function makeDb(opts: MakeDbOpts = {}) {
 describe('POST /api/v1/signup-request (SC-1.2.1)', () => {
   it('valid body → 202 {ok:true} + INSERT en solicitudes_registro', async () => {
     const d = makeDb();
-    const app = createSignupRequestRoutes({ db: d.db, logger: noopLogger });
+    const app = createSignupRequestRoutes({
+      db: d.db,
+      logger: noopLogger,
+      notifier: notifierStub(),
+      pisoRespuestaMs: 0,
+    });
 
     const res = await app.request('/', {
       method: 'POST',
@@ -69,7 +82,8 @@ describe('POST /api/v1/signup-request (SC-1.2.1)', () => {
     expect(res.status).toBe(202);
     const json = (await res.json()) as { ok: boolean };
     expect(json.ok).toBe(true);
-    expect(d.spies.select).toHaveBeenCalledTimes(1);
+    // La búsqueda del correo y, ya guardada, la de los destinatarios del aviso.
+    expect(d.spies.select).toHaveBeenCalledTimes(2);
     expect(d.spies.insert).toHaveBeenCalledTimes(1);
     expect(d.spies.insertValues).toHaveBeenCalledWith({
       email: 'felipe@empresa.cl',
@@ -79,7 +93,12 @@ describe('POST /api/v1/signup-request (SC-1.2.1)', () => {
 
   it('shadow path (email ya en users) → 202 idéntico + NO INSERT (SC-1.2.5)', async () => {
     const d = makeDb({ existingUserRows: [{ id: 'user-existing-uuid' }] });
-    const app = createSignupRequestRoutes({ db: d.db, logger: noopLogger });
+    const app = createSignupRequestRoutes({
+      db: d.db,
+      logger: noopLogger,
+      notifier: notifierStub(),
+      pisoRespuestaMs: 0,
+    });
 
     const res = await app.request('/', {
       method: 'POST',
@@ -97,7 +116,12 @@ describe('POST /api/v1/signup-request (SC-1.2.1)', () => {
   // `.specs/correos-solicitudes-panel` SC1: la ruta pasa la lista de `config`.
   it('correo de la lista de respaldo → 202 idéntico, con la misma consulta y sin insertar', async () => {
     const d = makeDb();
-    const app = createSignupRequestRoutes({ db: d.db, logger: noopLogger });
+    const app = createSignupRequestRoutes({
+      db: d.db,
+      logger: noopLogger,
+      notifier: notifierStub(),
+      pisoRespuestaMs: 0,
+    });
 
     const res = await app.request('/', {
       method: 'POST',
@@ -113,7 +137,12 @@ describe('POST /api/v1/signup-request (SC-1.2.1)', () => {
 
   it('correo reservado de una cuenta por RUT → 202 idéntico, con la misma consulta y sin insertar', async () => {
     const d = makeDb();
-    const app = createSignupRequestRoutes({ db: d.db, logger: noopLogger });
+    const app = createSignupRequestRoutes({
+      db: d.db,
+      logger: noopLogger,
+      notifier: notifierStub(),
+      pisoRespuestaMs: 0,
+    });
 
     const res = await app.request('/', {
       method: 'POST',
@@ -132,7 +161,12 @@ describe('POST /api/v1/signup-request (SC-1.2.1)', () => {
 
   it('email lowercase-normalizado antes de SELECT + INSERT', async () => {
     const d = makeDb();
-    const app = createSignupRequestRoutes({ db: d.db, logger: noopLogger });
+    const app = createSignupRequestRoutes({
+      db: d.db,
+      logger: noopLogger,
+      notifier: notifierStub(),
+      pisoRespuestaMs: 0,
+    });
 
     await app.request('/', {
       method: 'POST',
@@ -147,7 +181,12 @@ describe('POST /api/v1/signup-request (SC-1.2.1)', () => {
 
   it('nombreCompleto trimmed', async () => {
     const d = makeDb();
-    const app = createSignupRequestRoutes({ db: d.db, logger: noopLogger });
+    const app = createSignupRequestRoutes({
+      db: d.db,
+      logger: noopLogger,
+      notifier: notifierStub(),
+      pisoRespuestaMs: 0,
+    });
 
     await app.request('/', {
       method: 'POST',
@@ -162,7 +201,12 @@ describe('POST /api/v1/signup-request (SC-1.2.1)', () => {
 
   it('invalid email → 400 (zValidator)', async () => {
     const d = makeDb();
-    const app = createSignupRequestRoutes({ db: d.db, logger: noopLogger });
+    const app = createSignupRequestRoutes({
+      db: d.db,
+      logger: noopLogger,
+      notifier: notifierStub(),
+      pisoRespuestaMs: 0,
+    });
 
     const res = await app.request('/', {
       method: 'POST',
@@ -176,7 +220,12 @@ describe('POST /api/v1/signup-request (SC-1.2.1)', () => {
 
   it('nombreCompleto vacío → 400 (zValidator min(1))', async () => {
     const d = makeDb();
-    const app = createSignupRequestRoutes({ db: d.db, logger: noopLogger });
+    const app = createSignupRequestRoutes({
+      db: d.db,
+      logger: noopLogger,
+      notifier: notifierStub(),
+      pisoRespuestaMs: 0,
+    });
 
     const res = await app.request('/', {
       method: 'POST',
@@ -188,7 +237,12 @@ describe('POST /api/v1/signup-request (SC-1.2.1)', () => {
 
   it('email > 320 chars → 400 (zValidator max(320))', async () => {
     const d = makeDb();
-    const app = createSignupRequestRoutes({ db: d.db, logger: noopLogger });
+    const app = createSignupRequestRoutes({
+      db: d.db,
+      logger: noopLogger,
+      notifier: notifierStub(),
+      pisoRespuestaMs: 0,
+    });
 
     const longLocal = 'a'.repeat(320);
     const res = await app.request('/', {
@@ -201,7 +255,12 @@ describe('POST /api/v1/signup-request (SC-1.2.1)', () => {
 
   it('service throw (DB unreachable) → 503', async () => {
     const d = makeDb({ throwOnSelect: new Error('ECONNREFUSED') });
-    const app = createSignupRequestRoutes({ db: d.db, logger: noopLogger });
+    const app = createSignupRequestRoutes({
+      db: d.db,
+      logger: noopLogger,
+      notifier: notifierStub(),
+      pisoRespuestaMs: 0,
+    });
 
     const res = await app.request('/', {
       method: 'POST',
@@ -217,7 +276,12 @@ describe('POST /api/v1/signup-request (SC-1.2.1)', () => {
     const d = makeDb();
     const infoSpy = vi.fn();
     const logger = { ...noopLogger, info: infoSpy } as unknown as Logger;
-    const app = createSignupRequestRoutes({ db: d.db, logger });
+    const app = createSignupRequestRoutes({
+      db: d.db,
+      logger,
+      notifier: notifierStub(),
+      pisoRespuestaMs: 0,
+    });
 
     await app.request('/', {
       method: 'POST',
@@ -235,7 +299,12 @@ describe('POST /api/v1/signup-request (SC-1.2.1)', () => {
 
   it('sin correlation_id header: genera uuid (no falla)', async () => {
     const d = makeDb();
-    const app = createSignupRequestRoutes({ db: d.db, logger: noopLogger });
+    const app = createSignupRequestRoutes({
+      db: d.db,
+      logger: noopLogger,
+      notifier: notifierStub(),
+      pisoRespuestaMs: 0,
+    });
 
     const res = await app.request('/', {
       method: 'POST',
@@ -243,5 +312,28 @@ describe('POST /api/v1/signup-request (SC-1.2.1)', () => {
       body: JSON.stringify({ email: 'a@b.cl', nombreCompleto: 'X' }),
     });
     expect(res.status).toBe(202);
+  });
+});
+
+describe('POST /api/v1/signup-request — piso de tiempo (frente 4 §2)', () => {
+  it('un correo ya usado responde después del piso, igual que una solicitud nueva', async () => {
+    const piso = 120;
+    for (const existingUserRows of [[{ id: 'u-1' }], []]) {
+      const d = makeDb({ existingUserRows });
+      const app = createSignupRequestRoutes({
+        db: d.db,
+        logger: noopLogger,
+        notifier: notifierStub(),
+        pisoRespuestaMs: piso,
+      });
+      const inicio = Date.now();
+      const res = await app.request('/', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'a@empresa.cl', nombreCompleto: 'Ana Pérez' }),
+      });
+      expect(res.status).toBe(202);
+      expect(Date.now() - inicio).toBeGreaterThanOrEqual(piso - 5);
+    }
   });
 });

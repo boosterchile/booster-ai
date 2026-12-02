@@ -67,8 +67,8 @@ function proveedorDeIdentidad() {
 
 function notificador(): SignupRequestNotifier {
   return {
-    notifyAdminsOfNewRequest: vi.fn(async () => undefined),
-    notifyUserOfApproval: vi.fn(async () => undefined),
+    notifyAdminsOfNewRequest: vi.fn(async () => ({ enviados: 0 })),
+    notifyUserOfApproval: vi.fn(async () => ({ enviado: false })),
     notifyUserOfRejection: vi.fn(async () => undefined),
   };
 }
@@ -417,6 +417,7 @@ describe('integration: el correo de una cuenta nueva (correos-solicitudes-panel)
         { email, nombreCompleto: 'Otra Persona' },
         `corr-submit-${sufijo}`,
         LISTA,
+        notificador(),
       );
       expect(resultado, email).toEqual({ outcome: 'shadowed' });
       const solicitudes = await h.db

@@ -13,7 +13,8 @@ import {
   bootstrapPlatformAdmin,
 } from '../../src/services/bootstrap-platform-admin.js';
 import { verifyClaveNumerica } from '../../src/services/clave-numerica.js';
-import { LoggingSignupRequestNotifier } from '../../src/services/notifications/signup-request-email.js';
+import { LoggingEmailSender } from '../../src/services/notifications/email-sender.js';
+import { EmailSignupRequestNotifier } from '../../src/services/notifications/signup-request-email.js';
 import { resolveUserContext } from '../../src/services/user-context.js';
 import { type TestDbHandle, createTestDb } from '../helpers/test-db.js';
 
@@ -204,7 +205,12 @@ describe('integration: bootstrap-platform-admin (Gap A, spec criterios 1-3)', ()
         db: dbHandle.db,
         logger,
         auth,
-        notifier: new LoggingSignupRequestNotifier(logger),
+        notifier: new EmailSignupRequestNotifier({
+          sender: new LoggingEmailSender(logger),
+          logger,
+          webAppUrl: 'https://app.boosterchile.com',
+          ttlHoras: 72,
+        }),
       }),
     );
 
