@@ -537,6 +537,9 @@ describe('submitSignupRequest — correo ocupado (correos-solicitudes-panel SC1,
     expect(d.values).toHaveBeenCalledWith({
       email: 'nuevo@empresa.cl',
       nombreCompleto: 'Nueva Persona',
+      tipoSolicitante: null,
+      empresaNombre: null,
+      telefono: null,
     });
   });
 

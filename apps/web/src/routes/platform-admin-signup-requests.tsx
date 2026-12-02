@@ -35,9 +35,18 @@ interface SignupRequest {
   id: string;
   email: string;
   nombre_completo: string;
+  /** Frente 4 §1: nulos en las solicitudes anteriores. */
+  tipo_solicitante?: 'envia_carga' | 'transporta_carga' | null;
+  empresa?: string | null;
+  telefono?: string | null;
   estado: 'pendiente_aprobacion' | 'aprobado' | 'rechazado';
   solicitado_en: string;
 }
+
+const TIPO_SOLICITANTE: Record<'envia_carga' | 'transporta_carga', string> = {
+  envia_carga: 'Envía carga',
+  transporta_carga: 'Transporta carga',
+};
 
 interface ListResponse {
   signup_requests: SignupRequest[];
@@ -273,6 +282,9 @@ function PlatformAdminSignupRequestsPage() {
                 <tr>
                   <th className="px-4 py-2 text-left font-medium">Email</th>
                   <th className="px-4 py-2 text-left font-medium">Nombre</th>
+                  <th className="px-4 py-2 text-left font-medium">Empresa</th>
+                  <th className="px-4 py-2 text-left font-medium">Qué hace</th>
+                  <th className="px-4 py-2 text-left font-medium">Teléfono</th>
                   <th className="px-4 py-2 text-left font-medium">Solicitado</th>
                   <th className="px-4 py-2 text-right font-medium">Acciones</th>
                 </tr>
@@ -284,6 +296,11 @@ function PlatformAdminSignupRequestsPage() {
                     <tr key={req.id} className={busy ? 'opacity-50' : undefined}>
                       <td className="px-4 py-2 font-mono text-neutral-900 text-xs">{req.email}</td>
                       <td className="px-4 py-2 text-neutral-900">{req.nombre_completo}</td>
+                      <td className="px-4 py-2 text-neutral-900">{req.empresa ?? '—'}</td>
+                      <td className="px-4 py-2 text-neutral-700">
+                        {req.tipo_solicitante ? TIPO_SOLICITANTE[req.tipo_solicitante] : '—'}
+                      </td>
+                      <td className="px-4 py-2 text-neutral-700">{req.telefono ?? '—'}</td>
                       <td className="px-4 py-2 text-neutral-600">
                         {new Date(req.solicitado_en).toLocaleString('es-CL')}
                       </td>

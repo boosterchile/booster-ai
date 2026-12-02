@@ -343,6 +343,35 @@ describe('PlatformAdminSignupRequestsRoute — W1.4 onboarding_link', () => {
   });
 });
 
+describe('PlatformAdminSignupRequestsRoute — datos de la solicitud (frente 4 §1)', () => {
+  it('muestra empresa, qué hace y teléfono; guion para una solicitud anterior sin ellos', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      signup_requests: [
+        {
+          ...PENDING_REQUEST,
+          tipo_solicitante: 'transporta_carga',
+          empresa: 'Transportes del Sur',
+          telefono: '+56912345678',
+        },
+        {
+          ...PENDING_REQUEST,
+          id: '33333333-3333-4333-8333-333333333333',
+          email: 'anterior@cliente.cl',
+          tipo_solicitante: null,
+          empresa: null,
+          telefono: null,
+        },
+      ],
+    });
+    render(<PlatformAdminSignupRequestsRoute />);
+    await waitFor(() => screen.getByText('Transportes del Sur'));
+    expect(screen.getByText('Transporta carga')).toBeInTheDocument();
+    expect(screen.getByText('+56912345678')).toBeInTheDocument();
+    const filaAnterior = screen.getByText('anterior@cliente.cl').closest('tr');
+    expect(filaAnterior?.textContent).toContain('—');
+  });
+});
+
 describe('PlatformAdminSignupRequestsRoute — enlace enviado por correo (frente 4 §3)', () => {
   it('con enlace_enviado dice a qué correo se envió y deja el enlace de respaldo', async () => {
     vi.spyOn(api, 'get').mockResolvedValue({ signup_requests: [PENDING_REQUEST] });

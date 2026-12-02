@@ -6,7 +6,10 @@ import type { Db } from '../db/client.js';
 import { solicitudesRegistro, users } from '../db/schema.js';
 import { correoOcupado } from './correo-de-cuenta.js';
 import { destinatariosAvisoPanel } from './destinatarios-aviso-panel.js';
-import type { SignupRequestNotifier } from './notifications/signup-request-email.js';
+import type {
+  SignupRequestNotifier,
+  TipoSolicitante,
+} from './notifications/signup-request-email.js';
 import { createOnboardingToken } from './onboarding-token.js';
 
 /**
@@ -36,6 +39,10 @@ import { createOnboardingToken } from './onboarding-token.js';
 export interface SubmitSignupRequestInput {
   email: string;
   nombreCompleto: string;
+  /** Frente 4 §1: opcionales en el contrato, los exige la pantalla. */
+  tipoSolicitante?: TipoSolicitante | undefined;
+  empresa?: string | undefined;
+  telefono?: string | undefined;
 }
 
 export type SubmitSignupRequestOutcome = 'submitted' | 'shadowed';
@@ -66,6 +73,9 @@ export async function submitSignupRequest(
 ): Promise<SubmitSignupRequestResult> {
   const emailLower = input.email.toLowerCase().trim();
   const nombreTrimmed = input.nombreCompleto.trim();
+  const empresa = input.empresa?.trim() || null;
+  const tipoSolicitante = input.tipoSolicitante ?? null;
+  const telefono = input.telefono ?? null;
 
   // Correo de una cuenta, sin distinguir mayúsculas, de la lista de respaldo
   // o reservado (`.specs/correos-solicitudes-panel` SC1 y SC3).
@@ -86,6 +96,9 @@ export async function submitSignupRequest(
     .values({
       email: emailLower,
       nombreCompleto: nombreTrimmed,
+      tipoSolicitante,
+      empresaNombre: empresa,
+      telefono,
     })
     .returning({ id: solicitudesRegistro.id });
 
@@ -108,7 +121,13 @@ export async function submitSignupRequest(
     const destinatarios = await destinatariosAvisoPanel({ db, lista: platformAdminEmails });
     await notifier.notifyAdminsOfNewRequest({
       requestId: id,
-      solicitud: { nombreCompleto: nombreTrimmed, email: emailLower },
+      solicitud: {
+        nombreCompleto: nombreTrimmed,
+        email: emailLower,
+        empresa,
+        tipoSolicitante,
+        telefono,
+      },
       destinatarios,
       correlationId,
     });
@@ -143,6 +162,9 @@ export interface SignupRequestSummary {
   id: string;
   email: string;
   nombreCompleto: string;
+  tipoSolicitante: TipoSolicitante | null;
+  empresa: string | null;
+  telefono: string | null;
   estado: 'pendiente_aprobacion' | 'aprobado' | 'rechazado';
   solicitadoEn: Date;
   aprobadoPor: string | null;
@@ -164,6 +186,9 @@ export async function listPendingSignupRequests(db: Db): Promise<SignupRequestSu
     id: r.id,
     email: r.email,
     nombreCompleto: r.nombreCompleto,
+    tipoSolicitante: r.tipoSolicitante,
+    empresa: r.empresaNombre,
+    telefono: r.telefono,
     estado: r.estado,
     solicitadoEn: r.solicitadoEn,
     aprobadoPor: r.aprobadoPor,

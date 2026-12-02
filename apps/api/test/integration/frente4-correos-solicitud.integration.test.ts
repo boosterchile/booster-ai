@@ -82,12 +82,13 @@ async function solicitar(
   h: TestDbHandle,
   notifier: EmailSignupRequestNotifier,
   email: string,
+  extra: Record<string, string> = {},
 ): Promise<{ status: number; body: unknown }> {
   const app = createSignupRequestRoutes({ db: h.db, logger, notifier, pisoRespuestaMs: 0 });
   const res = await app.request('/', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email, nombreCompleto: 'Ana Pérez' }),
+    body: JSON.stringify({ email, nombreCompleto: 'Ana Pérez', ...extra }),
   });
   return { status: res.status, body: await res.json() };
 }
@@ -191,6 +192,63 @@ describe('frente 4 §2: cada solicitud nueva avisa a los administradores', () =>
       .from(schema.solicitudesRegistro)
       .where(eq(schema.solicitudesRegistro.email, 'frente4-caido@cliente.cl'));
     expect(filas).toHaveLength(1);
+  });
+});
+
+describe('frente 4 §1: qué hace, empresa y teléfono', () => {
+  test('se guardan y llegan en el aviso a los administradores', async () => {
+    const { correos, notifier } = buzon();
+    const r = await solicitar(h, notifier, 'frente4-datos@cliente.cl', {
+      tipoSolicitante: 'transporta_carga',
+      empresa: 'Transportes del Sur',
+      telefono: '+56912345678',
+    });
+    expect(r).toEqual({ status: 202, body: { ok: true } });
+    const [fila] = await h.db
+      .select({
+        tipo: schema.solicitudesRegistro.tipoSolicitante,
+        empresa: schema.solicitudesRegistro.empresaNombre,
+        telefono: schema.solicitudesRegistro.telefono,
+      })
+      .from(schema.solicitudesRegistro)
+      .where(eq(schema.solicitudesRegistro.email, 'frente4-datos@cliente.cl'));
+    expect(fila).toEqual({
+      tipo: 'transporta_carga',
+      empresa: 'Transportes del Sur',
+      telefono: '+56912345678',
+    });
+    const aviso = correos.find((c) => c.to === 'frente4-lista@boosterchile.com');
+    expect(aviso?.subject).toBe('Nueva solicitud de acceso: Ana Pérez (Transportes del Sur)');
+    expect(aviso?.text).toContain('Qué hace: Transporta carga');
+    expect(aviso?.text).toContain('Teléfono: +56912345678');
+  });
+
+  test('sin los tres datos (pantalla vieja) sigue respondiendo 202 y los deja en NULL', async () => {
+    const { notifier } = buzon();
+    const r = await solicitar(h, notifier, 'frente4-vieja@cliente.cl');
+    expect(r).toEqual({ status: 202, body: { ok: true } });
+    const [fila] = await h.db
+      .select({
+        tipo: schema.solicitudesRegistro.tipoSolicitante,
+        empresa: schema.solicitudesRegistro.empresaNombre,
+        telefono: schema.solicitudesRegistro.telefono,
+      })
+      .from(schema.solicitudesRegistro)
+      .where(eq(schema.solicitudesRegistro.email, 'frente4-vieja@cliente.cl'));
+    expect(fila).toEqual({ tipo: null, empresa: null, telefono: null });
+  });
+
+  test('un teléfono o un tipo inválidos → 400, sin guardar', async () => {
+    const { notifier } = buzon();
+    for (const extra of [{ telefono: '12345' }, { tipoSolicitante: 'recibe_carga' }]) {
+      const r = await solicitar(h, notifier, 'frente4-invalida@cliente.cl', extra);
+      expect(r.status).toBe(400);
+    }
+    const filas = await h.db
+      .select()
+      .from(schema.solicitudesRegistro)
+      .where(eq(schema.solicitudesRegistro.email, 'frente4-invalida@cliente.cl'));
+    expect(filas).toHaveLength(0);
   });
 });
 

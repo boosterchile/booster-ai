@@ -17,7 +17,8 @@ import { submitSignupRequest } from '../services/signup-request.js';
  *
  *   1. Rate-limit middleware (5/15min/IP, scope `rl:signup-request:<ip>`,
  *      fail-closed 503 si Redis down) montado upstream en server.ts.
- *   2. zValidator body — valida `{ email, nombreCompleto }`. Invalid → 422.
+ *   2. zValidator body — valida `{ email, nombreCompleto }` y, opcionales,
+ *      `{ tipoSolicitante, empresa, telefono }` (frente 4 §1). Invalid → 422.
  *   3. Service `submitSignupRequest` — INSERT si email no en `users`,
  *      shadow si ya existe o está en la lista de respaldo del panel
  *      (response idéntico). Email enumeration defense. Con INSERT avisa por
@@ -31,7 +32,13 @@ import { submitSignupRequest } from '../services/signup-request.js';
  *   - 503 — Redis down (middleware fail-closed) o DB throw (route catch).
  */
 
-const signupRequestBodySchema = signupRequestSchema.pick({ email: true, nombreCompleto: true });
+const signupRequestBodySchema = signupRequestSchema.pick({
+  email: true,
+  nombreCompleto: true,
+  tipoSolicitante: true,
+  empresa: true,
+  telefono: true,
+});
 
 /**
  * Piso de tiempo de la respuesta 202 (`.specs/frente4-alta-primer-viaje` §2).
