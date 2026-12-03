@@ -6,6 +6,11 @@ import type { MiddlewareHandler } from 'hono';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import * as schema from '../../src/db/schema.js';
 import { hashClaveNumerica } from '../../src/services/clave-numerica.js';
+import type {
+  EmailMessage,
+  EmailSendResult,
+  EmailSender,
+} from '../../src/services/notifications/email-sender.js';
 import type { UserContext } from '../../src/services/user-context.js';
 import { rutAleatorio } from '../helpers/rut-aleatorio.js';
 import { type TestDbHandle, createTestDb } from '../helpers/test-db.js';
@@ -54,18 +59,39 @@ function authEnMemoria() {
   return { auth, revocados };
 }
 
+class BuzonEnMemoria implements EmailSender {
+  readonly enviados: EmailMessage[] = [];
+  async send(msg: EmailMessage): Promise<EmailSendResult> {
+    this.enviados.push(msg);
+    return { enviado: true, id: `msg-${this.enviados.length}` };
+  }
+  para(email: string): EmailMessage[] {
+    return this.enviados.filter((m) => m.to === email);
+  }
+}
+
+function codigoDelCorreo(msg: EmailMessage | undefined): string {
+  const m = msg?.text.match(/Tu código: (\d{6})/);
+  if (!m?.[1]) {
+    throw new Error('el correo no trae un código');
+  }
+  return m[1];
+}
+
 async function cargarRutas() {
   // `config.ts` lee env al importarse: la lista de platform-admin tiene que
   // estar antes del primer import de rutas.
   process.env.BOOSTER_PLATFORM_ADMIN_EMAILS = ADMIN_EMAIL;
-  const [admin, restablecer, universal] = await Promise.all([
+  const [admin, restablecer, codigo, universal] = await Promise.all([
     import('../../src/routes/admin-restablecer-clave.js'),
     import('../../src/routes/auth-restablecer-clave.js'),
+    import('../../src/routes/auth-restablecer-clave-codigo.js'),
     import('../../src/routes/auth-universal.js'),
   ]);
   return {
     createAdminRestablecerClaveRoutes: admin.createAdminRestablecerClaveRoutes,
     createAuthRestablecerClaveRoutes: restablecer.createAuthRestablecerClaveRoutes,
+    createAuthRestablecerClaveCodigoRoutes: codigo.createAuthRestablecerClaveCodigoRoutes,
     createAuthUniversalRoutes: universal.createAuthUniversalRoutes,
   };
 }
@@ -74,6 +100,7 @@ describe('integration: restablecer la clave desde el panel', () => {
   let h: TestDbHandle;
   let rutas: Awaited<ReturnType<typeof cargarRutas>>;
   const firebase = authEnMemoria();
+  const buzon = new BuzonEnMemoria();
 
   function app() {
     const a = new Hono();
@@ -107,6 +134,18 @@ describe('integration: restablecer la clave desde el panel', () => {
     );
     a.route(
       '/auth',
+      rutas.createAuthRestablecerClaveCodigoRoutes({
+        db: h.db,
+        logger,
+        rateLimit: sinRateLimit,
+        emailSender: buzon,
+        webAppUrl: 'https://app.test.invalid',
+        platformAdminEmails: [ADMIN_EMAIL],
+        pisoRespuestaMs: 0,
+      }),
+    );
+    a.route(
+      '/auth',
       rutas.createAuthUniversalRoutes({
         db: h.db,
         firebaseAuth: firebase.auth,
@@ -126,14 +165,15 @@ describe('integration: restablecer la clave desde el panel', () => {
     return { status: res.status, json: (await res.json()) as Record<string, unknown> };
   }
 
-  async function personaActiva() {
+  async function personaActiva(over: { email?: string } = {}) {
     const rut = rutAleatorio();
     const uid = `fb-activa-${randomUUID().slice(0, 8)}`;
+    const email = over.email ?? `persona-${randomUUID().slice(0, 6)}@test.invalid`;
     const [u] = await h.db
       .insert(schema.users)
       .values({
         firebaseUid: uid,
-        email: `persona-${randomUUID().slice(0, 6)}@test.invalid`,
+        email,
         fullName: 'Persona Con Clave Olvidada',
         rut,
         status: 'activo',
@@ -143,7 +183,7 @@ describe('integration: restablecer la clave desde el panel', () => {
     if (!u) {
       throw new Error('fixture: usuario');
     }
-    return { id: u.id, rut, uid };
+    return { id: u.id, rut, uid, email };
   }
 
   async function fila(userId: string) {
@@ -266,5 +306,54 @@ describe('integration: restablecer la clave desde el panel', () => {
     });
     expect(cambio.status).toBe(401);
     expect((await fila(persona.id)).claveNumericaHash).toBe(hashAntes);
+  });
+
+  test('ADR-097: pedir el código por correo → elegir clave nueva → entrar con ella', async () => {
+    const persona = await personaActiva();
+
+    const pedido = await post('/auth/restablecer-clave/codigo', { rut: persona.rut });
+    expect(pedido).toEqual({ status: 202, json: { ok: true } });
+    const correos = buzon.para(persona.email);
+    expect(correos).toHaveLength(1);
+    const codigo = codigoDelCorreo(correos[0]);
+
+    // Pedir el código no cambia la clave, y vence a los 30 minutos.
+    const antes = await fila(persona.id);
+    const vence = antes.recoveryOtpExpiresAt?.getTime() ?? 0;
+    expect(vence).toBeGreaterThan(Date.now() + 29 * 60 * 1000);
+    expect(vence).toBeLessThanOrEqual(Date.now() + 30 * 60 * 1000);
+    const loginAntes = await post('/auth/login-rut', { rut: persona.rut, clave: CLAVE_OLVIDADA });
+    expect(loginAntes.status).toBe(200);
+
+    const cambio = await post('/auth/restablecer-clave', {
+      rut: persona.rut,
+      codigo,
+      clave_numerica: CLAVE_NUEVA,
+    });
+    expect(cambio).toEqual({ status: 200, json: { ok: true } });
+    const conNueva = await post('/auth/login-rut', { rut: persona.rut, clave: CLAVE_NUEVA });
+    expect(conNueva.status).toBe(200);
+    const conAnterior = await post('/auth/login-rut', { rut: persona.rut, clave: CLAVE_OLVIDADA });
+    expect(conAnterior.status).toBe(401);
+  });
+
+  test('ADR-097: misma respuesta sin cuenta, sin correo real o suspendida; ninguna recibe código', async () => {
+    const sinCorreo = await personaActiva({
+      email: `users+${randomUUID().slice(0, 8)}@boosterchile.invalid`,
+    });
+    const suspendida = await personaActiva();
+    await h.db
+      .update(schema.users)
+      .set({ status: 'suspendido' })
+      .where(eq(schema.users.id, suspendida.id));
+    const enviadosAntes = buzon.enviados.length;
+
+    for (const rut of [rutAleatorio(), sinCorreo.rut, suspendida.rut]) {
+      const pedido = await post('/auth/restablecer-clave/codigo', { rut });
+      expect(pedido).toEqual({ status: 202, json: { ok: true } });
+    }
+    expect(buzon.enviados.length).toBe(enviadosAntes);
+    expect((await fila(sinCorreo.id)).recoveryOtpHash).toBeNull();
+    expect((await fila(suspendida.id)).recoveryOtpHash).toBeNull();
   });
 });

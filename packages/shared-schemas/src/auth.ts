@@ -126,6 +126,27 @@ export const restablecerClaveSchema = z.object({
 export type RestablecerClaveInput = z.infer<typeof restablecerClaveSchema>;
 
 /**
+ * Recuperar la clave por correo (ADR-097, `.specs/recuperar-clave-correo`).
+ * Vigencia del código que la persona pide para sí misma.
+ */
+export const RECUPERAR_CLAVE_VIGENCIA_MINUTOS = 30;
+
+/**
+ * Body de `POST /auth/restablecer-clave/codigo`. Solo el RUT: la respuesta es
+ * la misma exista o no la cuenta y tenga o no correo.
+ */
+export const pedirCodigoRecuperacionSchema = z.object({
+  rut: rutSchema,
+});
+export type PedirCodigoRecuperacionInput = z.infer<typeof pedirCodigoRecuperacionSchema>;
+
+/** La respuesta única de `POST /auth/restablecer-clave/codigo` (202). */
+export const pedirCodigoRecuperacionResponseSchema = z.object({
+  ok: z.literal(true),
+});
+export type PedirCodigoRecuperacionResponse = z.infer<typeof pedirCodigoRecuperacionResponseSchema>;
+
+/**
  * Respuesta exitosa del login-rut. El cliente usa el `custom_token`
  * para `signInWithCustomToken`.
  */
