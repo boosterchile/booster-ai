@@ -43,6 +43,7 @@ import { createAdminMatchingBacktestRoutes } from './routes/admin-matching-backt
 import { createAdminObservabilityRoutes } from './routes/admin-observability.js';
 import { createAdminObservatorioRoutes } from './routes/admin-observatorio.js';
 import { createAdminPersonalBoosterRoutes } from './routes/admin-personal-booster.js';
+import { createAdminRestablecerClaveRoutes } from './routes/admin-restablecer-clave.js';
 import { createAdminSignupRequestsRoutes } from './routes/admin-signup-requests.js';
 import { createAdminSolicitudesBoosterRoutes } from './routes/admin-solicitudes-booster.js';
 import { createAdminStakeholderOrgsRoutes } from './routes/admin-stakeholder-orgs.js';
@@ -55,6 +56,7 @@ import { createAuthActivarRoutes } from './routes/auth-activar.js';
 import { createDriverAuthRoutes } from './routes/auth-driver.js';
 import { createAuthImpersonateRoutes } from './routes/auth-impersonate.js';
 import { createAuthInvitarCuentaRoutes } from './routes/auth-invitar-cuenta.js';
+import { createAuthRestablecerClaveRoutes } from './routes/auth-restablecer-clave.js';
 import { createAuthUniversalRoutes } from './routes/auth-universal.js';
 import { createBoosterFleetRoutes } from './routes/booster-fleet.js';
 import { createCertificatesRoutes } from './routes/certificates.js';
@@ -1077,6 +1079,21 @@ export function createServer(opts: CreateServerOptions): Hono {
       }),
     );
 
+    // restablecer-clave-panel — el platform-admin emite un código de un solo
+    // uso para una persona que olvidó su clave (el «reset admin» del ADR-035).
+    // Mismo chain que /admin/empresas; la autorización real la da
+    // `requirePlatformAdmin` dentro del handler.
+    app.use('/admin/usuarios/*', firebaseAuthMiddleware);
+    app.use('/admin/usuarios/*', userContextMiddleware, impersonationWriteGuardMiddleware);
+    app.route(
+      '/admin/usuarios',
+      createAdminRestablecerClaveRoutes({
+        db: opts.db,
+        logger,
+        platformAdminEmails: config.BOOSTER_PLATFORM_ADMIN_EMAILS,
+      }),
+    );
+
     // ADR-039 — Site Settings Runtime Configuration. Admin edita marca
     // y copy desde la PWA; demo/login/onboarding leen la versión
     // publicada via GET /public/site-settings (cache 5min).
@@ -1412,6 +1429,26 @@ export function createServer(opts: CreateServerOptions): Hono {
         logger,
         firebaseAuth: opts.firebaseAuth,
         rateLimitPerRut: rateLimitActivarPorRut,
+      }),
+    );
+
+    // restablecer-clave-panel — POST /auth/restablecer-clave. Pre-auth por
+    // diseño: quien olvidó su clave no tiene sesión. Prueba identidad con el
+    // código que le emitió un platform-admin. Límites de intentos por RUT y
+    // por IP, fail-closed, con cubos que no comparte ningún otro endpoint.
+    app.route(
+      '/auth',
+      createAuthRestablecerClaveRoutes({
+        db: opts.db,
+        logger,
+        firebaseAuth: opts.firebaseAuth,
+        rateLimit: createRateLimitPinMiddleware({
+          redis: redisForRateLimit,
+          logger,
+          keyPrefix: 'rl:restablecer-clave-rut:',
+          ipKeyPrefix: 'rl:restablecer-clave-rut:ip:',
+        }),
+        platformAdminEmails: config.BOOSTER_PLATFORM_ADMIN_EMAILS,
       }),
     );
 
