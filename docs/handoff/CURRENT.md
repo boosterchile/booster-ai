@@ -5,6 +5,18 @@
 **`main`**: prod en `83e3b494` desde el 2026-12-02 22:27Z (Release on request 46959556821, aprobado por el PO; los 8 servicios al 100 % en su última revisión, api `booster-ai-api-00527-khd` sin 5xx). Con eso están en prod las tres entregas de `.specs/combustible-claro/`. «Deploy staging» de `9ade7716` ([46907913866](https://github.com/boosterchile/booster-ai/actions/runs/46907913866)) falló por el mismo 429 y no se relanzó. **`terraform apply` pendiente del PO**: el Scheduler `cierre-plazos-asignacion` (#1160, una alta, sin IAM). El bucket de #1204 está aplicado en prod y staging (2026-12-01).
 **Contrato**: `CLAUDE.md`. Frentes: `docs/frentes-vivos.md`.
 
+## Rediseño, frente 4: del alta al primer viaje
+
+En `main`, **sin desplegar** (goal del PO del 2026-12-02; `.specs/frente4-alta-primer-viaje/`, #1220). Una empresa nueva pasa de la solicitud al primer viaje con certificado sin que nadie de Booster le entregue un código o un enlace:
+
+- **Correos del alta** (#1221): cada solicitud nueva avisa por correo a quien tiene acceso al panel (marcados activos con correo real + lista de respaldo); aprobar o emitir una exención envía el enlace de alta al correo de la solicitud y el panel dice si salió. La respuesta pública tiene un piso común de 1,5 s. `EMAIL_OUTBOX_DIR` (buzón en disco) solo para el E2E, vetado en producción.
+- **Solicitar acceso** (#1231, **migración 0103 expand-only**): pide qué haces, empresa y teléfono, con los textos de la maqueta. **La empresa del alta por enlace nace `activa`** (decisión del PO del 2026-12-02, spec §6): reemplaza la última frase de `acceso-usuarios-empresa-panel` SC5.
+- **Pedir un código nuevo** en `/activar` (#1223): `POST /auth/activar/codigo-nuevo`, siempre 202, límites por RUT e IP; el personal de Booster queda fuera (SC9 de `acceso-panel-plataforma`). Ruta clasificada `INTENTIONAL-OPEN`.
+- **«Tu primer viaje»** en el Inicio (#1222): `GET /me/primer-viaje`; reemplaza el bloque viejo «Dejemos tu empresa lista» (pedido del PO). Conductor sin viajes con el texto de la maqueta.
+- **E2E** `alta-al-primer-viaje.spec.ts` (este PR): de la solicitud al certificado por la interfaz, leyendo los correos del buzón en disco; el job `e2e-conductor-run` enciende el alta (permiso del PO del 2026-12-02).
+- **Fuera**: correo de rechazo; plazo de respuesta en Solicitar acceso (lo fija el PO); entrada pública por código de seguimiento (no existe la pantalla).
+- **Tras desplegar**: la migración 0103 (104 filas en `drizzle.__drizzle_migrations`); una solicitud de prueba debe llegar por correo a los administradores.
+
 ## Combustible: fuente por datos y desviación confiable
 
 - **Desviación confiable** (spec `.specs/desviacion-combustible-confiable/`, D1–D4 del PO; #1129 a #1134, en prod desde el 2026-11-30): paquete `packages/fuel-deviation`, registro de cargas (migración 0093), tabla `analisis_combustible` (0094) con el trabajo `/admin/jobs/analizar-combustible` y su Scheduler cada hora, balance del mes en Booster Fleet y «Revisión de combustible» en `/app/platform-admin/combustible`. Booster Fleet muestra solo lo confirmado por balance.

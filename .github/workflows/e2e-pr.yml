@@ -178,6 +178,16 @@ jobs:
       # pruebas publiquen con la forma (e2e-conductor/elijo-yo.spec.ts y
       # directa.spec.ts). En producción las enciende el PO.
       ASIGNACION_FORMAS_ACTIVAS: elijo_yo,directa
+      # Frente 4 (`.specs/frente4-alta-primer-viaje`, permiso del PO del
+      # 2026-12-02): el alta por solicitud encendida y los correos guardados en
+      # disco, para que `alta-al-primer-viaje.spec.ts` lea el aviso a los
+      # administradores, el enlace de alta y el código del conductor. La clave
+      # de firma es de prueba y no es secreta; EMAIL_OUTBOX_DIR está vetado en
+      # producción por config.ts.
+      SIGNUP_REQUEST_FLOW_ACTIVATED: 'true'
+      ADMIN_PROVISIONED_ONBOARDING_ENABLED: 'true'
+      ONBOARDING_TOKEN_SIGNING_SECRET: eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+      EMAIL_OUTBOX_DIR: /tmp/booster-e2e-correos
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6
