@@ -2,7 +2,7 @@
 
 **Slug:** `informe-combustible-descargable`
 **Pedido:** PO, 2026-12-03. Pidió un informe de un camión de un cliente de Booster Fleet que diga si hubo o no una desviación, para mostrarle al cliente cómo está diseñado, y que «en la eventualidad de que haya una desviación esta desviación pueda ser descargada como informe con un nivel de detalle que permita precisar el porqué se produce una desviación, cuándo y en qué lugar o lugares». Vio la muestra hecha a mano ese día y pidió esta spec. Frente fuera de slot por pedido del PO.
-**Estado:** borrador. Espera las decisiones D1 a D5 del PO.
+**Estado:** aceptada por el PO el 2026-12-03 («Sí, como vienen»): D1 a D5 con la opción recomendada.
 **No cambia:** el método de `packages/fuel-deviation`, lo que cada pantalla dice hoy del combustible (`.specs/combustible-claro`), la huella y los certificados.
 **Se apoya en:** `.specs/desviacion-combustible-confiable` (D1: el cliente ve solo lo confirmado) y `.specs/combustible-claro` (los litros del nivel salen solo de la calibración).
 
@@ -90,7 +90,9 @@ El informe no concluye una causa por sí solo. Dice qué descartan los datos y q
 - Pantallas: botón «Descargar informe» en la ficha de Booster Fleet y en el bloque de la desviación; lista «Desviaciones anteriores» en la ficha; en «Revisión de combustible», descarga y resolución por desviación.
 - Cada ruta con span, métrica (`informes_combustible_descargados_total`, por tipo) y Zod en la entrada. El PDF se genera con `pdf-lib`, que ya usa el repo, en un paquete puro.
 
-## Decisiones para el PO
+## Decisiones del PO (2026-12-03)
+
+Aceptadas las cinco con la opción recomendada: D1 (a), D2 sí, D3 sí, D4 (a) y D5 (a). Se conserva el detalle de cada alternativa.
 
 - **D1. Qué desviaciones puede descargar el cliente.**
   - (a) Solo las confirmadas y las que Booster resolvió. Las «por analizar» las descarga solo Booster, desde el panel. **Recomendada:** mantiene D1 de `desviacion-combustible-confiable`. Un camión sin contador (JLKT54, JWTH77) no confirma por sí solo, así que su cliente recibe un informe de desviación solo después de que Booster la resuelve.
@@ -107,8 +109,8 @@ El informe no concluye una causa por sí solo. Dice qué descartan los datos y q
 ## Entregas (un PR cada una)
 
 1. **Informe del período.** Análisis versión 6 (`resumen`, `movimientos`, `serie_nivel`, `lugares`), clasificación de movimientos en `packages/fuel-deviation`, paquete puro del PDF, `GET /vehiculos/:id/informe-combustible` y el botón en la ficha. Sin migración.
-2. **Desviaciones guardadas e informe de desviación.** Migración de expansión, evidencia escrita por el trabajo, comprobaciones del «por qué», los dos `GET` de desviaciones, el PDF, el botón en el bloque de la desviación y «Desviaciones anteriores». Depende de D3; sin D3, el informe sale de la ventana y no hay lista.
-3. **Resolución.** La ruta de resolución, su formulario en «Revisión de combustible» y la sección «Conclusión de Booster» en el informe. Depende de D2.
+2. **Desviaciones guardadas e informe de desviación.** Migración de expansión, evidencia escrita por el trabajo, comprobaciones del «por qué», los dos `GET` de desviaciones, el PDF, el botón en el bloque de la desviación y «Desviaciones anteriores». Con D3 aceptada, el informe sale de la desviación guardada.
+3. **Resolución.** La ruta de resolución, su formulario en «Revisión de combustible» y la sección «Conclusión de Booster» en el informe.
 
 ## Criterios de éxito
 
@@ -116,8 +118,8 @@ El informe no concluye una causa por sí solo. Dice qué descartan los datos y q
 2. Ese mismo informe no contiene ninguna cifra en litros: el camión no trae contador ni tiene cargas registradas. Lo prueba un test sobre el texto del PDF.
 3. Con una serie con contador y una baja confirmada, el informe del período dice «1 desviación de combustible por analizar» y el de la desviación trae fecha, hora de inicio y fin, coordenadas, litros con su margen y las cinco comprobaciones con su resultado.
 4. El texto de los dos PDF no contiene «robo», «Teltonika», «IO 8» ni «fuente CAN». Lo prueba un test.
-5. El informe de una desviación guardada es idéntico byte a byte, salvo la fecha de emisión, antes y después de que la desviación salga de la ventana de 30 días (con D3).
-6. Un usuario de otra empresa recibe 404 en las tres rutas `GET`. Con D1 (a), un usuario de la empresa recibe 404 en el informe de una desviación «por analizar» sin resolver.
+5. El informe de una desviación guardada es idéntico byte a byte, salvo la fecha de emisión, antes y después de que la desviación salga de la ventana de 30 días.
+6. Un usuario de otra empresa recibe 404 en las tres rutas `GET`. Un usuario de la empresa recibe 404 en el informe de una desviación «por analizar» sin resolver.
 7. Generar un informe no lee `telemetria_puntos`. Lo prueba un test que falla si la ruta consulta esa tabla.
 8. El trabajo con el análisis versión 6 corre sobre los 11 camiones de prod sin superar el tope de memoria del api: medido en local con `--max-old-space-size=512` antes de desplegar.
 9. `pnpm run ci` en verde en cada entrega.
@@ -127,6 +129,6 @@ El informe no concluye una causa por sí solo. Dice qué descartan los datos y q
 - Enviar el informe por correo o WhatsApp, o programarlo. Primero se descarga.
 - Un informe de toda la flota en un solo documento.
 - Cambiar los umbrales o el método de detección.
-- Nombres de calles y mapa real, salvo que D4 sea (b).
-- Mes calendario, salvo que D5 sea (b).
+- Nombres de calles y mapa real (D4).
+- Mes calendario (D5).
 - La muestra del 2026-12-03 no se versiona: tiene datos de un cliente y el repo es público.
