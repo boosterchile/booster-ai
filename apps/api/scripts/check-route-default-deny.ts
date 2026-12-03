@@ -107,6 +107,10 @@ export const ROUTE_CLASSIFICATION: Record<string, RouteClassificationEntry> = {
   // userContext preceden el mount (/admin/personal-booster y /*); gate
   // adicional requirePlatformAdmin en cada handler.
   createAdminPersonalBoosterRoutes: { category: 'ENFORCED', rationale: '' },
+  // restablecer-clave-panel — emisión del código para restablecer la clave.
+  // firebaseAuth + userContext preceden el mount (/admin/usuarios/*); gate
+  // adicional requirePlatformAdmin en el handler.
+  createAdminRestablecerClaveRoutes: { category: 'ENFORCED', rationale: '' },
   createSiteSettingsRoutes: { category: 'ENFORCED', rationale: '' },
   // ADR-079 §3: firebaseAuth + userContext preceden el mount
   // (/admin/configuracion-comercial y /*); gate adicional requirePlatformAdmin.
@@ -240,6 +244,16 @@ export const ROUTE_CLASSIFICATION: Record<string, RouteClassificationEntry> = {
     category: 'INTENTIONAL-OPEN',
     rationale:
       'POST /auth/activar/codigo-nuevo (frente 4 §4): pre-auth POR DISEÑO — lo pide quien no recibió su código de activación o lo dejó vencer, y todavía no tiene credencial. No autentica ni devuelve datos: responde siempre 202 { ok: true } (también para RUT inexistente, cuenta activa, suspendida o sin activación pendiente), con el mismo scrypt en todas las ramas y un piso fijo de duración. Solo emite un código si la cuenta sigue provisoria (sin clave, firebase_uid placeholder, no suspendida ni eliminada) con una invitación pendiente creada junto con la persona o un alta de conductor viva, nunca a una cuenta del personal de Booster (su código sale solo del panel; este emisor deja activacion_vence_en en NULL), y lo envía únicamente al correo real de la cuenta; quien pide nunca ve el código. Límites por RUT (3/h, no se limpian con el 202) y por IP (10/h) con cubos propios y fail-closed.',
+  },
+  createAuthRestablecerClaveRoutes: {
+    category: 'INTENTIONAL-OPEN',
+    rationale:
+      'POST /auth/restablecer-clave (restablecer-clave-panel): pre-auth POR DISEÑO — lo usa quien olvidó su clave y no tiene sesión. No entrega sesión ni datos: con éxito responde { ok: true } y la persona entra por login-rut. Defensas: el código de 6 dígitos lo emite un platform-admin (POST /admin/usuarios/restablecer-clave, 24 horas) o lo pide la propia persona y llega solo a su correo (POST /auth/restablecer-clave/codigo, 30 minutos; ADR-097), se verifica timing-safe contra `recovery_otp_hash`, vence según `recovery_otp_expires_at` y es de un solo uso (la escritura exige que el hash siga siendo el verificado y lo borra). Solo cambia la clave de una cuenta con clave, en estado `activo` y que no es del personal de Booster. Al cambiarla cierra las sesiones abiertas de la cuenta. Respuesta ÚNICA (401) para rut-inexistente / sin-código / código-incorrecto / vencido / cuenta sin clave, no activa o del personal: sin oráculo de enumeración; sin código pendiente se verifica igual contra un hash de relleno. Límites de intentos por RUT e IP fail-closed con cubos propios.',
+  },
+  createAuthRestablecerClaveCodigoRoutes: {
+    category: 'INTENTIONAL-OPEN',
+    rationale:
+      'POST /auth/restablecer-clave/codigo (ADR-097, recuperar-clave-correo): pre-auth POR DISEÑO — lo pide quien olvidó su clave y no tiene sesión. No autentica ni devuelve datos: responde siempre 202 { ok: true } (también para RUT inexistente, cuenta sin clave, no activa, del personal de Booster o sin correo real), con el mismo scrypt en todas las ramas y un piso fijo de duración. Solo emite un código a una cuenta con clave, `activo`, con correo real y que no es del personal; lo guarda como hash en `recovery_otp_hash` con 30 minutos de vigencia y lo envía únicamente al correo de la cuenta: quien pide nunca ve el código. No toca la clave actual. Límites por RUT (3/h, no se limpian con el 202) y por IP (10/h) con cubos propios y fail-closed.',
   },
   createAuthInvitarCuentaRoutes: {
     category: 'INTENTIONAL-OPEN',

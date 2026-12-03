@@ -549,6 +549,20 @@ function FormView(props: FormViewProps) {
             </span>
           </label>
 
+          {/* `.specs/restablecer-clave-panel`: quien olvidó su clave la cambia
+              con un código que le llega al correo (ADR-097). Lleva el RUT ya tecleado. */}
+          <p className="text-neutral-600 text-sm">
+            ¿Olvidaste tu clave?{' '}
+            <a
+              href={hrefRestablecerClave(props.rut)}
+              className="font-medium text-primary-700 underline"
+              data-testid="login-link-restablecer-clave"
+            >
+              Recupérala con un código en tu correo
+            </a>
+            .
+          </p>
+
           {/* La activación tiene que ser ENCONTRABLE desde el flujo principal.
               `/login/conductor` existía en producción pero solo se alcanzaba
               sabiendo la URL, desde la pantalla legacy, o fallando un login
@@ -637,6 +651,14 @@ function FormView(props: FormViewProps) {
 // alguien que Booster o su empresa dio de alta con un código (`/activar`). Se
 // decide con el tipo que eligió la persona y siempre se ofrece el otro camino.
 // ---------------------------------------------------------------------------
+
+/** `/restablecer-clave` con el RUT ya tecleado, solo si es un RUT válido. */
+function hrefRestablecerClave(rut: string): string {
+  const parsed = rutSchema.safeParse(ensureRutHasDash(rut.replace(/\./g, '').trim()));
+  return parsed.success
+    ? `/restablecer-clave?rut=${encodeURIComponent(parsed.data)}`
+    : '/restablecer-clave';
+}
 
 function conRut(path: '/login/conductor' | '/activar', rut: string): string {
   return rut ? `${path}?rut=${encodeURIComponent(rut)}` : path;

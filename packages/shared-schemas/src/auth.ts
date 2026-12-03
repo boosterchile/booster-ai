@@ -88,6 +88,65 @@ export const verifyRecoveryOtpSchema = z.object({
 export type VerifyRecoveryOtpInput = z.infer<typeof verifyRecoveryOtpSchema>;
 
 /**
+ * Restablecer la clave desde el panel (`.specs/restablecer-clave-panel`).
+ * Vigencia del código que emite un platform-admin.
+ */
+export const RESTABLECER_CLAVE_VIGENCIA_HORAS = 24;
+
+/** Body de `POST /admin/usuarios/restablecer-clave`. */
+export const emitirRestablecimientoClaveSchema = z.object({
+  rut: rutSchema,
+});
+export type EmitirRestablecimientoClaveInput = z.infer<typeof emitirRestablecimientoClaveSchema>;
+
+/**
+ * Respuesta de la emisión. El código en claro vive solo acá: en la base
+ * queda su hash.
+ */
+export const emitirRestablecimientoClaveResponseSchema = z.object({
+  codigo: z.string().regex(/^\d{6}$/),
+  expira_en: z.string().datetime(),
+  user_id: z.string().uuid(),
+  nombre: z.string(),
+  rut: z.string(),
+});
+export type EmitirRestablecimientoClaveResponse = z.infer<
+  typeof emitirRestablecimientoClaveResponseSchema
+>;
+
+/**
+ * Body de `POST /auth/restablecer-clave`: la persona prueba identidad con el
+ * código que le entregó Booster y elige su clave nueva.
+ */
+export const restablecerClaveSchema = z.object({
+  rut: rutSchema,
+  codigo: codigoSeisSchema,
+  clave_numerica: claveNumericaSchema,
+});
+export type RestablecerClaveInput = z.infer<typeof restablecerClaveSchema>;
+
+/**
+ * Recuperar la clave por correo (ADR-097, `.specs/recuperar-clave-correo`).
+ * Vigencia del código que la persona pide para sí misma.
+ */
+export const RECUPERAR_CLAVE_VIGENCIA_MINUTOS = 30;
+
+/**
+ * Body de `POST /auth/restablecer-clave/codigo`. Solo el RUT: la respuesta es
+ * la misma exista o no la cuenta y tenga o no correo.
+ */
+export const pedirCodigoRecuperacionSchema = z.object({
+  rut: rutSchema,
+});
+export type PedirCodigoRecuperacionInput = z.infer<typeof pedirCodigoRecuperacionSchema>;
+
+/** La respuesta única de `POST /auth/restablecer-clave/codigo` (202). */
+export const pedirCodigoRecuperacionResponseSchema = z.object({
+  ok: z.literal(true),
+});
+export type PedirCodigoRecuperacionResponse = z.infer<typeof pedirCodigoRecuperacionResponseSchema>;
+
+/**
  * Respuesta exitosa del login-rut. El cliente usa el `custom_token`
  * para `signInWithCustomToken`.
  */

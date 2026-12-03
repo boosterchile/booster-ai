@@ -426,3 +426,40 @@ describe('LoginUniversal — aviso del código de activación en el formulario (
     expect(screen.queryByTestId('login-link-activar-codigo')).not.toBeInTheDocument();
   });
 });
+
+/**
+ * restablecer-clave-panel — quien olvidó su clave encuentra el camino en el
+ * formulario de RUT y clave, con el RUT que ya tecleó.
+ */
+describe('LoginUniversal — «¿Olvidaste tu clave?»', () => {
+  it.each(['carga', 'transporte', 'conductor'])(
+    'tipo %s → enlaza a /restablecer-clave',
+    async (tipo) => {
+      render(<LoginUniversal />);
+      await userEvent.click(screen.getByTestId(`login-tipo-${tipo}`));
+
+      expect(screen.getByText(/¿Olvidaste tu clave\?/)).toBeInTheDocument();
+      const link = screen.getByTestId('login-link-restablecer-clave');
+      expect(link).toHaveAttribute('href', '/restablecer-clave');
+      expect(link).toHaveTextContent('Recupérala con un código en tu correo');
+    },
+  );
+
+  it('lleva el RUT ya tecleado si es válido', async () => {
+    render(<LoginUniversal />);
+    await userEvent.click(screen.getByTestId('login-tipo-transporte'));
+    await userEvent.type(screen.getByTestId('login-rut-input'), '12.345.678-5');
+
+    expect(screen.getByTestId('login-link-restablecer-clave')).toHaveAttribute(
+      'href',
+      '/restablecer-clave?rut=12345678-5',
+    );
+  });
+
+  it.each(['booster', 'stakeholder'])('tipo %s (correo y clave) → no lo muestra', async (tipo) => {
+    render(<LoginUniversal />);
+    await userEvent.click(screen.getByTestId(`login-tipo-${tipo}`));
+
+    expect(screen.queryByTestId('login-link-restablecer-clave')).not.toBeInTheDocument();
+  });
+});

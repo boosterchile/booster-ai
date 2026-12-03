@@ -294,6 +294,17 @@ const activarRoute = createRoute({
   component: lazyRouteComponent(() => import('./routes/activar.js'), 'ActivarRoute'),
 });
 
+// /restablecer-clave — pública por diseño: la usa quien olvidó su clave y no
+// tiene sesión. Llega con el código que le emitió Booster desde el panel.
+const restablecerClaveRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/restablecer-clave',
+  component: lazyRouteComponent(
+    () => import('./routes/restablecer-clave.js'),
+    'RestablecerClaveRoute',
+  ),
+});
+
 // ADR-093 — /crear-cuenta: invitación por correo → consignar datos + clave
 // Firebase (personal Booster / stakeholder). Pública por token.
 const crearCuentaRoute = createRoute({
@@ -804,6 +815,7 @@ const routeTree = rootRoute.addChildren([
   equipoRoute,
   zonasMatchingRoute,
   activarRoute,
+  restablecerClaveRoute,
   crearCuentaRoute,
   conductoresListRoute,
   conductoresNuevoRoute,
