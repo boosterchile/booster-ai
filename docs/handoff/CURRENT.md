@@ -5,6 +5,16 @@
 **`main`**: `71107b5e`, un commit sobre prod: #1240 (ver «Posición en el detalle de la asignación» en «Combustible»). Queda una corrida vieja de «Release on request» en espera ([47555388824](https://github.com/boosterchile/booster-ai/actions/runs/47555388824), solicitud #1239, commit `d1630723`, que ya no es la punta de `main`): la cierra el PO. Con un release en espera no se fusiona nada a `main`: cada fusión lo vence (pasó dos veces el 2026-12-05). **`terraform apply` pendiente del PO**: el Scheduler `cierre-plazos-asignacion` (#1160, una alta, sin IAM). El bucket de #1204 está aplicado en prod y staging (2026-12-01).
 **Contrato**: `CLAUDE.md`. Frentes: `docs/frentes-vivos.md`.
 
+## Restablecer la clave desde el panel
+
+En PR, **sin fusionar ni desplegar** (pedido del PO del 2026-12-03, `.specs/restablecer-clave-panel/`; fuera de slot). Una persona con la cuenta activa que olvidó su clave no tenía cómo volver a entrar: la recuperación por WhatsApp del ADR-035 no está construida y el panel solo reemitía códigos de invitaciones pendientes.
+
+- **Panel** (Empresas → «Restablecer clave»): `POST /admin/usuarios/restablecer-clave` con el RUT emite un código de un solo uso, vigente 24 horas. No toca la clave actual. No se emite a cuentas sin clave, no activas ni del personal de Booster.
+- **Persona** (`/restablecer-clave`, enlazada desde `/login`): `POST /auth/restablecer-clave` con RUT, código y clave nueva. Un solo 401 para todo rechazo, límites por RUT e IP, cierra las sesiones abiertas y no entrega sesión. Ruta clasificada `INTENTIONAL-OPEN`.
+- Sin migración: usa `recovery_otp_hash` y `recovery_otp_expires_at`, que existían sin uso.
+- **Caso que lo originó**: una usuaria de TransJavier sin acceso. Tras desplegar, emitirle el código desde el panel.
+- **Fuera**: recuperación de autoservicio (WhatsApp o correo) y listar miembros activos en el panel.
+
 ## Rediseño, frente 4: del alta al primer viaje
 
 En prod desde el 2026-12-05 (`55117759`), **sin ver** (goal del PO del 2026-12-02; `.specs/frente4-alta-primer-viaje/`, #1220). Una empresa nueva pasa de la solicitud al primer viaje con certificado sin que nadie de Booster le entregue un código o un enlace:
