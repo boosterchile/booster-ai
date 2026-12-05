@@ -216,6 +216,18 @@ describe('POST /auth/activar', () => {
     expect(u.status).toBe('activo');
   });
 
+  it('registra el último ingreso: la activación abre sesión sin pasar por login-rut', async () => {
+    const d = makeDb();
+    const a = makeAuth();
+    const antes = Date.now();
+    await activar(buildApp(d.db, a.auth));
+
+    const u = d.userUpdates[0] as Record<string, unknown>;
+    expect(u.lastLoginAt).toBeInstanceOf(Date);
+    expect((u.lastLoginAt as Date).getTime()).toBeGreaterThanOrEqual(antes);
+    expect((u.lastLoginAt as Date).getTime()).toBeLessThanOrEqual(Date.now());
+  });
+
   it('NO toca el email real de la persona', async () => {
     const d = makeDb();
     const a = makeAuth();
