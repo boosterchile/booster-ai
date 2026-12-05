@@ -550,7 +550,7 @@ function FormView(props: FormViewProps) {
           </label>
 
           {/* `.specs/restablecer-clave-panel`: quien olvidó su clave la cambia
-              con un código que le entrega Booster. Lleva el RUT ya tecleado. */}
+              con un código que le llega al correo (ADR-097). Lleva el RUT ya tecleado. */}
           <p className="text-neutral-600 text-sm">
             ¿Olvidaste tu clave?{' '}
             <a
@@ -558,7 +558,7 @@ function FormView(props: FormViewProps) {
               className="font-medium text-primary-700 underline"
               data-testid="login-link-restablecer-clave"
             >
-              Restablécela con un código de Booster
+              Recupérala con un código en tu correo
             </a>
             .
           </p>
