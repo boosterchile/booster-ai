@@ -54,6 +54,39 @@ gcloud iam service-accounts keys create ~/Desktop/claude-cloud-readonly.json --i
 
 Si el formulario no ofrece el tipo «GCP access token», lo tiene que agregar un Owner de la organización en claude.ai.
 
+### 4.1 Otro binding de facturación fuera de Terraform: export de precios a BigQuery
+
+La transferencia «Pricing BigQuery Transfer» (`projects/469283083998/locations/us/transferConfigs/019461-C73CDE-DCE377`) llena `billing_export.cloud_pricing_export` una vez al día y corre como `billing-export-sa@booster-ai-494222.iam.gserviceaccount.com`. La transferencia se configuró por consola el 2026-05-13 y ni ella ni el SA están en Terraform. El export de costos (`gcp_billing_export_v1_*`, el que lee el panel de Costos) es otro mecanismo y no depende de esto.
+
+Desde el 2026-11-24 Google exige que el SA tenga `billing.accounts.getPricing` en la cuenta de facturación. Sin ese permiso las corridas quedan en `FAILED` y la tabla deja de recibir datos. Se reparó el 2026-12-04 con estos tres pasos:
+
+```bash
+SA=billing-export-sa@booster-ai-494222.iam.gserviceaccount.com
+TC=projects/469283083998/locations/us/transferConfigs/019461-C73CDE-DCE377
+
+# 1. Permiso mínimo en la cuenta de facturación
+gcloud billing accounts add-iam-policy-binding 019461-C73CDE-DCE377 \
+  --member=serviceAccount:$SA --role=roles/billing.viewer
+
+# 2. Renovar las credenciales de la transferencia (obligatorio aunque el rol ya esté)
+bq update --transfer_config --update_credentials --service_account_name=$SA $TC
+
+# 3. Recargar los días perdidos, desde el primer día sin datos hasta hoy
+#    (Google los guarda por tiempo limitado). Fechas usadas el 2026-12-04:
+bq mk --transfer_run --start_time='2026-11-24T00:00:00Z' --end_time='2026-12-05T00:00:00Z' $TC
+```
+
+Comprobación: `bq ls --transfer_run --max_results=5 $TC` muestra `SUCCEEDED`, y la tabla tiene filas para cada día:
+
+```sql
+SELECT DATE(export_time) AS dia, COUNT(*) AS filas
+FROM `booster-ai-494222.billing_export.cloud_pricing_export`
+WHERE export_time > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 14 DAY)
+GROUP BY dia ORDER BY dia
+```
+
+El agente de transferencias del proyecto (`service-469283083998@gcp-sa-bigquerydatatransfer.iam.gserviceaccount.com`) tiene que conservar `roles/bigquerydatatransfer.serviceAgent`. Si se quita a `billing-export-sa` el rol `billing.viewer`, el export de precios vuelve a fallar.
+
 ## 5. Rotación y revocación
 
 - Rotación anual: `gcloud iam service-accounts keys create` → reemplazar el Network secret → `gcloud iam service-accounts keys delete <id-viejo>`.
