@@ -4,6 +4,7 @@ import { ActivarEmpresa } from '../components/admin/ActivarEmpresa.js';
 import { CrearEmpresa } from '../components/admin/CrearEmpresa.js';
 import { InvitarMiembroEmpresa } from '../components/admin/InvitarMiembroEmpresa.js';
 import { PlatformAdminFrame } from '../components/admin/PlatformAdminFrame.js';
+import { RestablecerClave } from '../components/admin/RestablecerClave.js';
 
 export function PlatformAdminEmpresasRoute() {
   return (
@@ -36,6 +37,7 @@ function PlatformAdminEmpresasPage() {
         preferEmpresaId={empresaCreadaId}
         onInvitado={() => setInvitacionesVersion((v) => v + 1)}
       />
+      <RestablecerClave />
     </PlatformAdminFrame>
   );
 }
