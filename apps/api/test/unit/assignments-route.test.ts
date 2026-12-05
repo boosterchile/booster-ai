@@ -490,6 +490,49 @@ describe('GET /assignments/:id', () => {
     expect(body.assignment.ubicacion_actual?.speed_kmh).toBe(85);
     expect((body.assignment as { vehicle_status?: string | null }).vehicle_status).toBe('activo');
   });
+
+  // .specs/posicion-detalle-asignacion-por-estado
+  const PUNTO = {
+    timestampDevice: new Date('2026-05-10T10:30:00Z'),
+    latitude: '-33.45',
+    longitude: '-70.65',
+    speedKmh: 85,
+    angleDeg: 180,
+  };
+
+  it.each(['entregado', 'cancelado'])(
+    'viaje %s: ubicacion_actual es null y la telemetría no se consulta',
+    async (tripStatus) => {
+      // Si el handler leyera la telemetría, tomaría PUNTO del segundo select.
+      const db = makeDb({ selects: [[{ ...ASSIGNMENT_DETAIL_ROW, tripStatus }], [PUNTO]] });
+      const app = await buildApp({ db });
+      const res = await app.request(`/assignments/${ASSIGNMENT_ID}`, {
+        headers: { 'x-test-userctx': VALID_CTX },
+      });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        trip_request: { status: string };
+        assignment: { ubicacion_actual: unknown; vehicle_plate: string | null };
+      };
+      expect(body.trip_request.status).toBe(tripStatus);
+      expect(body.assignment.ubicacion_actual).toBeNull();
+      expect(db.select).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('viaje en_proceso: ubicacion_actual trae el último punto', async () => {
+    const db = makeDb({
+      selects: [[{ ...ASSIGNMENT_DETAIL_ROW, tripStatus: 'en_proceso' }], [PUNTO]],
+    });
+    const app = await buildApp({ db });
+    const res = await app.request(`/assignments/${ASSIGNMENT_ID}`, {
+      headers: { 'x-test-userctx': VALID_CTX },
+    });
+    const body = (await res.json()) as {
+      assignment: { ubicacion_actual: { latitude: number } | null };
+    };
+    expect(body.assignment.ubicacion_actual?.latitude).toBeCloseTo(-33.45);
+  });
 });
 
 describe('PATCH /assignments/:id/confirmar-entrega', () => {
