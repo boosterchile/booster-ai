@@ -1,4 +1,5 @@
 import { SeriesBuilder, honestCycles } from '@booster-ai/fuel-deviation/fixture';
+import { levelOnlyTruckPoints } from '@booster-ai/fuel-deviation/fixture-level-only';
 import {
   type AnalisisCombustible,
   type DeteccionFuente,
@@ -18,6 +19,7 @@ import {
   filaASerie,
   inicioMesSantiago,
   nivelesSinCalibrarDe,
+  nombrarLugares,
 } from './analisis-combustible.js';
 
 /** Un camión que manda contador y nivel en todos sus puntos. */
@@ -249,8 +251,150 @@ describe('consumo por nivel en el análisis (plan 3c)', () => {
     expect(armar(camion().drive(60, 60, 20)).consumo_nivel).toBeNull();
   });
 
-  it('la versión del método es la 5: la fuente se detecta en las lecturas recientes', () => {
-    expect(VERSION_METODO_COMBUSTIBLE).toBe(5);
+  it('la versión del método es la 6: guarda lo que muestra el informe del período', () => {
+    expect(VERSION_METODO_COMBUSTIBLE).toBe(6);
+  });
+});
+
+describe('informe del período en el análisis (.specs/informe-combustible-descargable)', () => {
+  const DETECCION_NIVEL: DeteccionFuente = {
+    ...DETECCION,
+    fuente: 'nivel',
+    contador: {
+      detectado: false,
+      porcentaje_recientes: 0,
+      ultima_lectura_en: null,
+      avance_l: null,
+    },
+  };
+  const puntos = levelOnlyTruckPoints();
+  const desde = new Date('2026-11-03T03:00:00Z');
+  const hasta = new Date('2026-12-03T12:00:00Z');
+  const analisis = armarAnalisisCombustible({
+    puntos,
+    capacidadDeclaradaL: 760,
+    fuenteCombustibleCan: 'sin_sensor',
+    deteccion: DETECCION_NIVEL,
+    cargas: [],
+    desde,
+    hasta,
+    ahora: hasta,
+  });
+
+  it('un mes real de un camión solo con nivel: 74 de 106 detenciones y 13 movimientos', () => {
+    expect(analisisCombustibleSchema.safeParse(analisis).success).toBe(true);
+    expect(analisis.desviaciones).toEqual([]);
+    expect(analisis.resumen).toMatchObject({
+      dias_con_reporte: 24,
+      dias_con_lectura: 17,
+      detenciones_detectadas: 106,
+      detenciones_evaluadas: 74,
+      umbral_puntos: 5,
+    });
+    const cuenta = (lectura: string) =>
+      analisis.movimientos.filter((m) => m.lectura === lectura).length;
+    expect(analisis.movimientos).toHaveLength(13);
+    expect(cuenta('carga')).toBe(2);
+    expect(cuenta('subida_nivel')).toBe(6);
+    expect(cuenta('no_se_evalua')).toBe(4);
+    expect(cuenta('sin_desviacion')).toBe(1);
+    expect(cuenta('desviacion')).toBe(0);
+  });
+
+  it('guarda la serie del nivel, los tramos sin dato y los lugares con nombre', () => {
+    expect(analisis.serie_nivel.paso_min).toBe(30);
+    expect(analisis.serie_nivel.desde).not.toBeNull();
+    expect(analisis.serie_nivel.valores.length).toBeLessThanOrEqual(1500);
+    expect(analisis.resumen.tramos_sin_dato[0]?.km).toBeGreaterThan(2000);
+    const nombres = analisis.lugares.map((l) => l.nombre);
+    expect(nombres).toContain('Base habitual');
+    expect(nombres).toContain('Lugar de carga 1');
+    expect(nombres).toContain('Lugar de carga 2');
+    expect(analisis.resumen.tramos_sin_dato).toHaveLength(1);
+    expect(nombres).toContain('Lugar A');
+    expect(new Set(nombres).size).toBe(nombres.length);
+    for (const m of analisis.movimientos) {
+      expect(analisis.lugares[m.lugar]).toBeDefined();
+    }
+  });
+
+  it('el JSON guardado pesa menos de 100 KB', () => {
+    expect(JSON.stringify(analisis).length).toBeLessThan(100_000);
+  });
+
+  it('una sucursal a menos de 300 m le da su nombre al lugar', () => {
+    const base = analisis.lugares.find((l) => l.tipo === 'base');
+    const conSucursal = armarAnalisisCombustible({
+      puntos,
+      capacidadDeclaradaL: 760,
+      fuenteCombustibleCan: 'sin_sensor',
+      deteccion: DETECCION_NIVEL,
+      cargas: [],
+      lugaresConNombre: [
+        { nombre: 'Patio Norte', lat: (base?.lat ?? 0) + 0.001, lng: base?.lng ?? 0 },
+        { nombre: 'Lejos', lat: 0, lng: 0 },
+      ],
+      desde,
+      hasta,
+      ahora: hasta,
+    });
+    const nombres = conSucursal.lugares.map((l) => l.nombre);
+    expect(nombres).toContain('Patio Norte');
+    expect(nombres).not.toContain('Base habitual');
+    expect(nombres).not.toContain('Lejos');
+    expect(conSucursal.lugares.find((l) => l.nombre === 'Patio Norte')?.tipo).toBe('sucursal');
+  });
+
+  it('una baja confirmada queda como movimiento con lectura desviación y su estado', () => {
+    const s = honestCycles(camion(), 4);
+    s.refuel(560).drive(240, 70, 32).stop(40, { extractL: 60 }).drive(240, 70, 32);
+    honestCycles(s, 1);
+    const a = armar(s);
+    const m = a.movimientos.find((x) => x.lectura === 'desviacion');
+    expect(m).toMatchObject({ motivo: 'no_se_recupera', estado_desviacion: 'confirmada' });
+    expect(m?.cambio_puntos).toBeLessThan(0);
+    expect(a.movimientos.filter((x) => x.lectura === 'carga').length).toBeGreaterThan(3);
+  });
+
+  it('sin puntos: resumen en cero, sin movimientos, serie ni lugares', () => {
+    const vacio = armarAnalisisCombustible({
+      puntos: [],
+      capacidadDeclaradaL: null,
+      fuenteCombustibleCan: null,
+      deteccion: DETECCION,
+      cargas: [],
+      desde,
+      hasta,
+      ahora: hasta,
+    });
+    expect(vacio.resumen).toMatchObject({ km: 0, detenciones_detectadas: 0, tramos_sin_dato: [] });
+    expect(vacio.movimientos).toEqual([]);
+    expect(vacio.lugares).toEqual([]);
+    expect(vacio.serie_nivel).toEqual({ desde: null, paso_min: 30, valores: [] });
+  });
+});
+
+describe('nombrarLugares', () => {
+  const lugar = (kind: 'base' | 'refuel' | 'other', movements: number, lat: number) => ({
+    lat,
+    lng: 10,
+    kind,
+    movements,
+  });
+
+  it('numera los lugares de carga si hay más de uno y ordena las letras por repetición', () => {
+    const nombres = nombrarLugares(
+      [lugar('other', 1, 1), lugar('refuel', 1, 2), lugar('other', 4, 3), lugar('refuel', 2, 4)],
+      [],
+    ).map((l) => l.nombre);
+    expect(nombres).toEqual(['Lugar B', 'Lugar de carga 1', 'Lugar A', 'Lugar de carga 2']);
+  });
+
+  it('después de la Z sigue con A2', () => {
+    const muchos = Array.from({ length: 27 }, (_, i) => lugar('other', 1, i));
+    const nombres = nombrarLugares(muchos, []).map((l) => l.nombre);
+    expect(nombres[25]).toBe('Lugar Z');
+    expect(nombres[26]).toBe('Lugar A2');
   });
 });
 
@@ -392,6 +536,30 @@ describe('analizarCombustibleFlota', () => {
     });
     expect(guardar.mock.calls.map((c) => c[0].vehiculoId)).toEqual(['v-1', 'v-3']);
     expect(logger.error).toHaveBeenCalledTimes(1);
+  });
+
+  it('lee las sucursales una vez por empresa y nombra con ellas los lugares', async () => {
+    const serie = honestCycles(camion(), 3).points;
+    const parada = serie.find((p) => p.speedKmh === 0);
+    const leerLugaresConNombre = vi
+      .fn()
+      .mockResolvedValue([{ nombre: 'Bodega Sur', lat: parada?.lat ?? 0, lng: parada?.lng ?? 0 }]);
+    const guardar = vi.fn().mockResolvedValue(undefined);
+    await analizarCombustibleFlota({
+      ahora: new Date('2026-11-29T12:00:00Z'),
+      logger,
+      deps: {
+        listarVehiculos: async () => vehiculos,
+        leerCenso: async () => CENSO_CONTADOR_Y_NIVEL,
+        leerSerie: async () => serie,
+        leerCargas: async () => [],
+        leerLugaresConNombre,
+        guardar,
+      },
+    });
+    expect(leerLugaresConNombre.mock.calls.map((c) => c[0])).toEqual(['e-1', 'e-2']);
+    const lugares = guardar.mock.calls[0]?.[0].analisis.lugares as { nombre: string }[];
+    expect(lugares.map((l) => l.nombre)).toContain('Bodega Sur');
   });
 
   it('pasa la ventana de 30 días y la capacidad de cada camión', async () => {
@@ -955,5 +1123,44 @@ describe('consumosNivelDe (plan 3c, D1 de fuente-combustible-por-datos)', () => 
 
   it('el análisis guarda la fuente con que se calculó', () => {
     expect(con('89', null).fuente_combustible_can).toBe('89');
+  });
+});
+
+describe('análisis de prueba del informe de combustible', () => {
+  it('es el que el servicio arma hoy con la serie de solo nivel', async () => {
+    const { levelOnlyTruckPoints } = await import('@booster-ai/fuel-deviation/fixture-level-only');
+    const { default: guardado } = await import(
+      '@booster-ai/fuel-report/fixture-analisis-solo-nivel'
+    );
+    const hasta = new Date('2026-12-03T12:00:00Z');
+    const analisis = armarAnalisisCombustible({
+      puntos: levelOnlyTruckPoints(),
+      capacidadDeclaradaL: 760,
+      fuenteCombustibleCan: 'sin_sensor',
+      deteccion: {
+        fuente: 'nivel',
+        lecturas_recientes: 500,
+        en_movimiento: true,
+        dejo_de_enviar_en: null,
+        contador: {
+          detectado: false,
+          porcentaje_recientes: 0,
+          ultima_lectura_en: null,
+          avance_l: null,
+        },
+        nivel: {
+          detectado: true,
+          porcentaje_recientes: 100,
+          ultima_lectura_en: '2026-12-01T19:05:00.000Z',
+          valores_distintos: 95,
+        },
+      },
+      cargas: [],
+      desde: new Date('2026-11-03T03:00:00Z'),
+      hasta,
+      ahora: hasta,
+    });
+    // Si el método cambia, se regenera el archivo del paquete del informe.
+    expect(JSON.parse(JSON.stringify(analisis))).toEqual(guardado);
   });
 });

@@ -1,3 +1,4 @@
+import { informePeriodoPdf } from '@booster-ai/fuel-report';
 import type { Logger } from '@booster-ai/logger';
 import {
   AVL_ID_CAN,
@@ -46,7 +47,9 @@ import {
 import { zValidator } from '../lib/validation.js';
 import { getBusinessCounter } from '../observability/business-metrics.js';
 import { setResultAttributes, withBusinessSpan } from '../observability/business-span.js';
+import { disposicionAdjunto } from '../services/almacen-documentos-flota.js';
 import {
+  analisisVigenteDeVehiculo,
   combustibleDeVehiculo,
   fuenteDetectadaDe,
   fuenteDetectadaSql,
@@ -430,6 +433,7 @@ const vehiculoIdSchema = z.string().uuid();
 const cargaCombustibleRegistradaCounter = getBusinessCounter('carga_combustible_registrada_total');
 const cargaCombustibleAnuladaCounter = getBusinessCounter('carga_combustible_anulada_total');
 const LIMITE_CARGAS_COMBUSTIBLE = 100;
+const informesCombustibleCounter = getBusinessCounter('informes_combustible_descargados_total');
 
 /** El índice único compara al minuto: la misma carga con otros segundos es la misma. */
 function truncarAlMinuto(fecha: Date): Date {
@@ -1013,6 +1017,65 @@ export function createVehiculosRoutes(opts: {
         cargaCombustibleAnuladaCounter.add(1);
         opts.logger.info({ cargaId, vehiculoId, empresaId }, 'carga de combustible anulada');
         return c.json({ carga: cargaCombustibleJson(carga) });
+      },
+    );
+  });
+
+  // ---------------------------------------------------------------------
+  // GET /:id/informe-combustible — el informe del período en PDF
+  // (`.specs/informe-combustible-descargable`). Mismo acceso que el detalle.
+  // Sale del análisis guardado: no lee la telemetría.
+  // ---------------------------------------------------------------------
+  app.get('/:id/informe-combustible', async (c) => {
+    const auth = requireAuth(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const id = vehiculoIdSchema.safeParse(c.req.param('id'));
+    if (!id.success) {
+      return vehiculoNoEncontrado(c);
+    }
+    const vehiculoId = id.data;
+    const empresa = auth.activeMembership.empresa;
+    return withBusinessSpan(
+      { name: 'informe_combustible.periodo', attributes: { 'booster.vehicle_id': vehiculoId } },
+      async (span) => {
+        const [vehiculo] = await opts.db
+          .select({ id: vehicles.id, patente: vehicles.plate })
+          .from(vehicles)
+          .where(and(eq(vehicles.id, vehiculoId), eq(vehicles.empresaId, empresa.id)))
+          .limit(1);
+        if (!vehiculo) {
+          informesCombustibleCounter.add(1, { tipo: 'periodo', resultado: 'no_encontrado' });
+          return vehiculoNoEncontrado(c);
+        }
+        const analisis = await analisisVigenteDeVehiculo(opts.db, vehiculo.id);
+        if (!analisis) {
+          informesCombustibleCounter.add(1, { tipo: 'periodo', resultado: 'sin_analisis' });
+          setResultAttributes(span, { 'booster.informe_combustible.resultado': 'sin_analisis' });
+          return c.json({ error: 'informe_no_disponible', code: 'informe_no_disponible' }, 409);
+        }
+        const emitidoEn = new Date();
+        const pdf = await informePeriodoPdf({
+          patente: vehiculo.patente,
+          empresa: empresa.legalName,
+          analisis,
+          emitidoEn,
+        });
+        informesCombustibleCounter.add(1, { tipo: 'periodo', resultado: 'descargado' });
+        setResultAttributes(span, {
+          'booster.informe_combustible.resultado': 'descargado',
+          'booster.informe_combustible.bytes': pdf.byteLength,
+        });
+        const dia = emitidoEn.toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+        return c.body(new Uint8Array(pdf), 200, {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': disposicionAdjunto(
+            `informe-combustible-${vehiculo.patente}-${dia}.pdf`,
+          ),
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'private, no-store',
+        });
       },
     );
   });
