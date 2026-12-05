@@ -101,6 +101,7 @@ import type { EmailSender } from '../services/notifications/email-sender.js';
 import { notifyCambioCarga } from '../services/notify-cambio-carga.js';
 import type { NotifyOfferDeps } from '../services/notify-offer.js';
 import { obtenerTrazaCarga } from '../services/obtener-traza-carga.js';
+import { POSITION_VISIBLE_STATUSES } from '../services/posicion-en-vivo.js';
 import { precioOfertaTransportista } from '../services/precio-oferta.js';
 import { presentacionDesdeMetricas } from '../services/presentacion-huella.js';
 import { INCIDENT_TYPES, reportarIncidente } from '../services/reportar-incidente.js';
@@ -899,6 +900,8 @@ export function createAssignmentsRoutes(opts: {
       : null;
 
     // Última ubicación del vehículo asignado (si tiene Teltonika emitiendo).
+    // Solo con el viaje en curso: fuera de eso no se lee la telemetría
+    // (.specs/posicion-detalle-asignacion-por-estado).
     let ubicacionActual: {
       timestamp_device: string;
       latitude: number | null;
@@ -906,7 +909,7 @@ export function createAssignmentsRoutes(opts: {
       speed_kmh: number | null;
       angle_deg: number | null;
     } | null = null;
-    if (row.vehicleId) {
+    if (row.vehicleId && POSITION_VISIBLE_STATUSES.has(row.tripStatus)) {
       const [last] = await opts.db
         .select({
           timestampDevice: telemetryPoints.timestampDevice,
