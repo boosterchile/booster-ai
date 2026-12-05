@@ -147,19 +147,13 @@ export function rutaArchivo(de: DuenoDocumento, documentoId: string): string {
   return `/documentos/${de}-doc/${documentoId}/archivo`;
 }
 
-/** Descarga el archivo de un documento con la sesión y lo entrega al navegador. */
-export async function descargarArchivoDocumento(opts: {
-  de: DuenoDocumento;
-  documentoId: string;
-  nombre: string;
-  obtener: (ruta: string) => Promise<Blob>;
-}): Promise<void> {
-  const blob = await opts.obtener(rutaArchivo(opts.de, opts.documentoId));
+/** Entrega un archivo ya descargado al navegador, con su nombre. */
+export function entregarAlNavegador(blob: Blob, nombre: string): void {
   const url = URL.createObjectURL(blob);
   try {
     const enlace = document.createElement('a');
     enlace.href = url;
-    enlace.download = opts.nombre;
+    enlace.download = nombre;
     enlace.rel = 'noopener';
     document.body.appendChild(enlace);
     enlace.click();
@@ -167,6 +161,16 @@ export async function descargarArchivoDocumento(opts: {
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+/** Descarga el archivo de un documento con la sesión y lo entrega al navegador. */
+export async function descargarArchivoDocumento(opts: {
+  de: DuenoDocumento;
+  documentoId: string;
+  nombre: string;
+  obtener: (ruta: string) => Promise<Blob>;
+}): Promise<void> {
+  entregarAlNavegador(await opts.obtener(rutaArchivo(opts.de, opts.documentoId)), opts.nombre);
 }
 
 /** El texto que se muestra cuando el API rechaza la subida del archivo. */

@@ -42,6 +42,9 @@ COPY packages/carbon-calculator/package.json ./packages/carbon-calculator/
 #       matching-algorithm desde packages/route-planner. Igual que los de arriba.
 COPY packages/route-planner/package.json ./packages/route-planner/
 COPY packages/matching-algorithm/package.json ./packages/matching-algorithm/
+# Informe de combustible — apps/api importa @booster-ai/fuel-report, que usa
+#       pdf-lib y las fuentes de certificate-generator. Igual que los de arriba.
+COPY packages/fuel-report/package.json ./packages/fuel-report/
 RUN pnpm install --frozen-lockfile
 
 # --- build stage ---
