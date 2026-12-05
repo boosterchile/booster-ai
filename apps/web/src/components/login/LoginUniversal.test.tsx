@@ -439,10 +439,9 @@ describe('LoginUniversal — «¿Olvidaste tu clave?»', () => {
       await userEvent.click(screen.getByTestId(`login-tipo-${tipo}`));
 
       expect(screen.getByText(/¿Olvidaste tu clave\?/)).toBeInTheDocument();
-      expect(screen.getByTestId('login-link-restablecer-clave')).toHaveAttribute(
-        'href',
-        '/restablecer-clave',
-      );
+      const link = screen.getByTestId('login-link-restablecer-clave');
+      expect(link).toHaveAttribute('href', '/restablecer-clave');
+      expect(link).toHaveTextContent('Recupérala con un código en tu correo');
     },
   );
 
