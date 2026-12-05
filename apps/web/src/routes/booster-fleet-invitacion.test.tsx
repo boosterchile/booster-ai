@@ -27,7 +27,7 @@ vi.mock('../components/retornos/RetornosDelMes.js', async (original) => ({
 }));
 // La pantalla Flota tiene sus propias pruebas; aquí solo interesa la invitación.
 vi.mock('./flota.js', () => ({
-  PantallaFlota: ({ cabecera }: { cabecera?: ReactNode }) => <div>{cabecera}</div>,
+  PantallaFlota: ({ pie }: { pie?: ReactNode }) => <div>{pie}</div>,
 }));
 
 const { BoosterFleetRoute, InvitacionSpot } = await import('./booster-fleet.js');
@@ -70,11 +70,11 @@ function dueno(recibeOfertas: boolean): MeOnboarded {
   } as MeOnboarded;
 }
 
-describe('Inicio de Booster Fleet solo: «Tu primer viaje» (.specs/frente4-alta-primer-viaje §5)', () => {
-  it('monta el bloque arriba de la pantalla Flota', () => {
+describe('Inicio de Booster Fleet solo: sin «Tu primer viaje» (.specs/primer-viaje-no-en-booster-fleet)', () => {
+  it('muestra la pantalla Flota sin el bloque', () => {
     me = dueno(false);
     render(<BoosterFleetRoute />);
-    expect(screen.getByTestId('primer-viaje-montado')).toHaveAttribute('data-habilitado', 'true');
+    expect(screen.queryByTestId('primer-viaje-montado')).not.toBeInTheDocument();
   });
 
   it('con el servicio completo la dirección lleva a Flota, sin el bloque', () => {
