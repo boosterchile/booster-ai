@@ -56,6 +56,10 @@ import { createAuthActivarRoutes } from './routes/auth-activar.js';
 import { createDriverAuthRoutes } from './routes/auth-driver.js';
 import { createAuthImpersonateRoutes } from './routes/auth-impersonate.js';
 import { createAuthInvitarCuentaRoutes } from './routes/auth-invitar-cuenta.js';
+import {
+  LIMITES_CODIGO_RECUPERACION,
+  createAuthRestablecerClaveCodigoRoutes,
+} from './routes/auth-restablecer-clave-codigo.js';
 import { createAuthRestablecerClaveRoutes } from './routes/auth-restablecer-clave.js';
 import { createAuthUniversalRoutes } from './routes/auth-universal.js';
 import { createBoosterFleetRoutes } from './routes/booster-fleet.js';
@@ -1448,6 +1452,28 @@ export function createServer(opts: CreateServerOptions): Hono {
           keyPrefix: 'rl:restablecer-clave-rut:',
           ipKeyPrefix: 'rl:restablecer-clave-rut:ip:',
         }),
+        platformAdminEmails: config.BOOSTER_PLATFORM_ADMIN_EMAILS,
+      }),
+    );
+
+    // ADR-097 — POST /auth/restablecer-clave/codigo. Pre-auth: lo pide quien
+    // olvidó su clave. Responde siempre 202 y el código viaja al correo de la
+    // cuenta; los cubos por RUT y por IP son propios, fail-closed, y el del
+    // RUT no se limpia con ese 202 (`LIMITES_CODIGO_RECUPERACION`).
+    app.route(
+      '/auth',
+      createAuthRestablecerClaveCodigoRoutes({
+        db: opts.db,
+        logger,
+        rateLimit: createRateLimitPinMiddleware({
+          redis: redisForRateLimit,
+          logger,
+          ...LIMITES_CODIGO_RECUPERACION,
+          keyPrefix: 'rl:restablecer-clave-codigo-rut:',
+          ipKeyPrefix: 'rl:restablecer-clave-codigo-rut:ip:',
+        }),
+        emailSender,
+        webAppUrl: config.WEB_APP_URL,
         platformAdminEmails: config.BOOSTER_PLATFORM_ADMIN_EMAILS,
       }),
     );
