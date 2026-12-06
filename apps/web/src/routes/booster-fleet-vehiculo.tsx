@@ -1,4 +1,8 @@
-import type { PanelBoosterFleet } from '@booster-ai/shared-schemas';
+import {
+  type DesviacionListada,
+  type PanelBoosterFleet,
+  listaDesviacionesVehiculoSchema,
+} from '@booster-ai/shared-schemas';
 import { Button, Modal } from '@booster-ai/ui-components';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Navigate, useParams } from '@tanstack/react-router';
@@ -143,6 +147,39 @@ function Contenido({
       setDescargando(false);
     }
   }
+  const [descargandoDesviacion, setDescargandoDesviacion] = useState<string | null>(null);
+  const [errorDesviacion, setErrorDesviacion] = useState<string | null>(null);
+  /** Las desviaciones guardadas que la empresa puede ver (Entrega 2 de la misma spec). */
+  const guardadasQ = useQuery({
+    queryKey: scope.key('booster-fleet', 'desviaciones', vehiculo.vehiculo_id),
+    retry: false,
+    queryFn: async () => {
+      const respuesta = await api.get<unknown>(
+        `/vehiculos/${encodeURIComponent(vehiculo.vehiculo_id)}/desviaciones`,
+        scope.init,
+      );
+      return listaDesviacionesVehiculoSchema.parse(respuesta).desviaciones;
+    },
+  });
+  const guardadas = guardadasQ.data ?? [];
+  const delBloque = desviacionDelBloque(vehiculo, guardadas);
+  const anteriores = guardadas.filter((d) => d.id !== delBloque?.id);
+  async function descargarInformeDesviacion(d: DesviacionListada) {
+    setErrorDesviacion(null);
+    setDescargandoDesviacion(d.id);
+    try {
+      const pdf = await api.getBlob(
+        `/vehiculos/${encodeURIComponent(vehiculo.vehiculo_id)}/desviaciones/${encodeURIComponent(d.id)}/informe`,
+        scope.init,
+      );
+      const dia = new Date(d.desde).toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+      entregarAlNavegador(pdf, `informe-desviacion-${vehiculo.patente}-${dia}.pdf`);
+    } catch {
+      setErrorDesviacion('No se pudo descargar el informe de la desviación. Inténtalo de nuevo.');
+    } finally {
+      setDescargandoDesviacion(null);
+    }
+  }
   const q = useQuery({
     queryKey: scope.key('booster-fleet', 'trayectos', vehiculo.vehiculo_id, desde, hasta),
     retry: false,
@@ -219,7 +256,30 @@ function Contenido({
         </p>
       ) : null}
 
-      {vehiculo.desviacion ? <BloqueDesviacion vehiculo={vehiculo} /> : null}
+      {vehiculo.desviacion ? (
+        <BloqueDesviacion
+          vehiculo={vehiculo}
+          descargando={delBloque != null && descargandoDesviacion === delBloque.id}
+          onDescargar={delBloque ? () => void descargarInformeDesviacion(delBloque) : null}
+        />
+      ) : null}
+      {errorDesviacion ? (
+        <p role="alert" className="mt-2 text-danger-700 text-sm">
+          {errorDesviacion}
+        </p>
+      ) : null}
+      {guardadasQ.error ? (
+        <p className="mt-2 text-neutral-600 text-sm">
+          No se pudieron cargar las desviaciones guardadas.
+        </p>
+      ) : null}
+      {anteriores.length > 0 ? (
+        <DesviacionesAnteriores
+          desviaciones={anteriores}
+          descargandoId={descargandoDesviacion}
+          onDescargar={(d) => void descargarInformeDesviacion(d)}
+        />
+      ) : null}
 
       <div className="mt-6">
         {q.error ? (
@@ -510,8 +570,94 @@ function eventosConfirmados(vehiculo: VehiculoFlota): EventoSemana[] {
   return cuando ? [{ id: `desviacion-${cuando}`, cuando, litros: d.litros }] : [];
 }
 
+/**
+ * La desviación guardada que corresponde al bloque: la baja en una detención
+ * que empieza en el mismo instante. Una pérdida acumulada no tiene informe.
+ */
+function desviacionDelBloque(
+  vehiculo: VehiculoFlota,
+  guardadas: DesviacionListada[],
+): DesviacionListada | null {
+  const d = vehiculo.desviacion;
+  if (!d || d.tipo !== 'golpe' || d.desde == null) {
+    return null;
+  }
+  const desde = new Date(d.desde).getTime();
+  return guardadas.find((g) => new Date(g.desde).getTime() === desde) ?? null;
+}
+
+const ETIQUETA_ESTADO_DESVIACION: Record<DesviacionListada['estado'], string> = {
+  confirmada: 'Confirmada',
+  por_analizar: 'Por analizar',
+  explicada: 'Explicada',
+};
+
+/** Las desviaciones guardadas que ya no están en el bloque, con su informe. */
+function DesviacionesAnteriores({
+  desviaciones,
+  descargandoId,
+  onDescargar,
+}: {
+  desviaciones: DesviacionListada[];
+  descargandoId: string | null;
+  onDescargar: (d: DesviacionListada) => void;
+}) {
+  return (
+    <section aria-labelledby="desviaciones-anteriores-titulo" className={`mt-5 ${PANEL}`}>
+      <h2
+        id="desviaciones-anteriores-titulo"
+        className="border-neutral-200 border-b px-4 py-3 font-semibold text-neutral-900 text-sm"
+      >
+        Desviaciones anteriores
+      </h2>
+      <ul className="divide-y divide-neutral-200">
+        {desviaciones.map((d) => {
+          const cuando = formatoFechaHora(d.desde) ?? 'Fecha sin dato';
+          const lugar = d.lugar ?? formatoCoordenadas(d.lat, d.lng) ?? 'Lugar sin dato';
+          const cuanto =
+            d.faltante_l != null
+              ? `Faltan ${formatoNumero(d.faltante_l)} L${
+                  d.tolerancia_l != null ? ` (± ${formatoNumero(d.tolerancia_l)} L)` : ''
+                }`
+              : `Bajó ${Math.round(d.baja_puntos)} puntos`;
+          return (
+            <li key={d.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div className="text-sm">
+                <p className="font-semibold text-neutral-900">
+                  {cuando} · {lugar}
+                </p>
+                <p className="text-neutral-700">
+                  {cuanto} · {ETIQUETA_ESTADO_DESVIACION[d.estado]}
+                </p>
+              </div>
+              <Button
+                variant="secondary"
+                disabled={descargandoId === d.id}
+                onClick={() => onDescargar(d)}
+                aria-label={`Descargar informe de la desviación del ${cuando}`}
+              >
+                <Download className="h-4 w-4" aria-hidden />{' '}
+                {descargandoId === d.id ? 'Preparando el informe…' : 'Descargar informe'}
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 /** La desviación con sus cuatro datos, siempre en el mismo orden. Lo que falta se dice. */
-function BloqueDesviacion({ vehiculo }: { vehiculo: VehiculoFlota }) {
+function BloqueDesviacion({
+  vehiculo,
+  descargando,
+  onDescargar,
+}: {
+  vehiculo: VehiculoFlota;
+  descargando: boolean;
+  /** Null si la desviación del bloque todavía no tiene informe guardado. */
+  onDescargar: (() => void) | null;
+}) {
   const desviacion = vehiculo.desviacion;
   if (!desviacion) {
     return null;
@@ -533,13 +679,26 @@ function BloqueDesviacion({ vehiculo }: { vehiculo: VehiculoFlota }) {
             ? 'Desviación gradual de combustible por analizar'
             : 'Desviación de combustible por analizar'}
         </h2>
-        <Link
-          to="/app/vehiculos/$id/trayectos"
-          params={{ id: vehiculo.vehiculo_id }}
-          className="inline-flex rounded-md bg-danger-600 px-3 py-1.5 font-medium text-sm text-white hover:bg-danger-700"
-        >
-          Ver trayectos
-        </Link>
+        <div className="flex flex-wrap items-center gap-3">
+          {onDescargar ? (
+            <Button
+              variant="secondary"
+              disabled={descargando}
+              onClick={onDescargar}
+              data-testid="descargar-informe-desviacion"
+            >
+              <Download className="h-4 w-4" aria-hidden />{' '}
+              {descargando ? 'Preparando el informe…' : 'Descargar informe de la desviación'}
+            </Button>
+          ) : null}
+          <Link
+            to="/app/vehiculos/$id/trayectos"
+            params={{ id: vehiculo.vehiculo_id }}
+            className="inline-flex rounded-md bg-danger-600 px-3 py-1.5 font-medium text-sm text-white hover:bg-danger-700"
+          >
+            Ver trayectos
+          </Link>
+        </div>
       </div>
       <dl className="mt-3 flex flex-wrap gap-x-8 gap-y-3">
         {desviacion.tipo === 'hormiga' ? (

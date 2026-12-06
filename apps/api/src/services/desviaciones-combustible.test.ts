@@ -1,0 +1,453 @@
+import { SeriesBuilder, honestCycles } from '@booster-ai/fuel-deviation/fixture';
+import {
+  type DeteccionFuente,
+  datosDesviacionSchema,
+  evidenciaDesviacionSchema,
+} from '@booster-ai/shared-schemas';
+import { describe, expect, it, vi } from 'vitest';
+import { desviacionesCombustible } from '../db/schema.js';
+import {
+  analizarCombustibleFlota,
+  armarAnalisisCombustible,
+  armarAnalisisYDesviaciones,
+  filaASerie,
+} from './analisis-combustible.js';
+import {
+  desviacionDeVehiculo,
+  desviacionGuardadaDeFila,
+  guardarDesviaciones,
+  listarDesviacionesDeVehiculo,
+} from './desviaciones-combustible.js';
+
+const DETECCION: DeteccionFuente = {
+  fuente: 'contador_y_nivel',
+  lecturas_recientes: 500,
+  en_movimiento: true,
+  dejo_de_enviar_en: null,
+  contador: {
+    detectado: true,
+    porcentaje_recientes: 100,
+    ultima_lectura_en: '2026-11-29T11:59:00.000Z',
+    avance_l: 900,
+  },
+  nivel: {
+    detectado: true,
+    porcentaje_recientes: 100,
+    ultima_lectura_en: '2026-11-29T11:59:00.000Z',
+    valores_distintos: 80,
+  },
+};
+
+const MIN = 60_000;
+const HORA = 60 * MIN;
+
+/** Cuatro ciclos honestos y después salen 60 L en una detención de 40 minutos. */
+function conExtraccion(opts: { motor?: boolean; despuesMin?: number } = {}) {
+  const s = honestCycles(
+    new SeriesBuilder({
+      capacityL: 560,
+      startLiters: 200,
+      withEngineCounter: opts.motor ?? true,
+      withIgnition: true,
+    }),
+    4,
+  );
+  s.refuel(560).drive(240, 70, 32);
+  const inicioMs = s.nowMs + MIN;
+  s.stop(40, { extractL: 60, ignitionOff: [10, 30] }).drive(opts.despuesMin ?? 240, 70, 32);
+  return { s, inicioMs };
+}
+
+function armar(s: SeriesBuilder, extra: { sucursal?: { lat: number; lng: number } } = {}) {
+  const ahora = new Date(s.nowMs);
+  return armarAnalisisYDesviaciones({
+    puntos: s.points,
+    capacidadDeclaradaL: 560,
+    fuenteCombustibleCan: '83',
+    deteccion: DETECCION,
+    cargas: [],
+    lugaresConNombre: extra.sucursal ? [{ nombre: 'Bodega Norte', ...extra.sucursal }] : [],
+    desde: new Date(s.points[0]?.tMs ?? 0),
+    hasta: ahora,
+    ahora,
+  });
+}
+
+describe('armarAnalisisYDesviaciones', () => {
+  it('una baja confirmada sale con su evidencia, válida y completa', () => {
+    const { s, inicioMs } = conExtraccion();
+    const { analisis, desviaciones } = armar(s);
+    expect(analisis.desviaciones.filter((d) => d.estado === 'confirmada')).toHaveLength(1);
+    expect(desviaciones).toHaveLength(1);
+    const [d] = desviaciones;
+    expect(d?.inicio.getTime()).toBe(inicioMs);
+    expect(d?.fin.getTime()).toBe(inicioMs + 39 * MIN);
+    expect(d?.estado).toBe('confirmada');
+    expect(d?.evidenciaCompleta).toBe(true);
+    expect(datosDesviacionSchema.parse(d?.datos)).toEqual(d?.datos);
+    expect(evidenciaDesviacionSchema.parse(d?.evidencia)).toEqual(d?.evidencia);
+    expect(d?.datos.detalle).toEqual(analisis.desviaciones.find((x) => x.estado === 'confirmada'));
+    expect(d?.datos.tiene_contador_motor).toBe(true);
+    expect(d?.datos.umbral_puntos).toBe(analisis.resumen.umbral_puntos);
+    expect(d?.datos.analisis_calculado_en).toBe(analisis.calculado_en);
+  });
+
+  it('la evidencia trae el nivel del día en hora de Chile, el recorrido y las cinco comprobaciones', () => {
+    const { s, inicioMs } = conExtraccion();
+    const [d] = armar(s).desviaciones;
+    const e = d?.evidencia;
+    // El nivel parte a las 00:00 de Santiago del día de la desviación.
+    const inicioNivel = new Date(e?.nivel.desde ?? 0);
+    expect(
+      inicioNivel.toLocaleTimeString('en-GB', { timeZone: 'America/Santiago', hour12: false }),
+    ).toBe('00:00:00');
+    expect(inicioNivel.getTime()).toBeLessThanOrEqual(inicioMs);
+    expect(inicioMs - inicioNivel.getTime()).toBeLessThan(24 * HORA);
+    expect(e?.nivel.paso_min).toBe(5);
+    expect(e?.nivel.valores).toHaveLength(288);
+    expect(new Date(e?.ventana_desde ?? 0).getTime()).toBe(inicioMs - 3 * HORA);
+    expect(e?.recorrido.length).toBeGreaterThan(20);
+    expect(e?.detenciones.filter((x) => x.es_desviacion)).toHaveLength(1);
+    expect(e?.cronologia.map((x) => x.tipo)).toEqual(['marcha', 'detencion', 'marcha']);
+    expect(e?.tiene_contacto).toBe(true);
+    expect(e?.cortes_contacto).toHaveLength(1);
+    expect(e?.comprobaciones.consumo_motor.resultado).toBe('no_lo_explica');
+    expect(e?.comprobaciones.carga_cercana.resultado).toBe('sin_cargas');
+    expect(e?.comprobaciones.recuperacion.resultado).toBe('no_se_recupera');
+    expect(e?.comprobaciones.contacto.resultado).toBe('cambia_al_dar_contacto');
+    expect(e?.comprobaciones.balance.resultado).toBe('faltan_litros');
+    expect(e?.comprobaciones.balance.faltante_l).toBe(d?.datos.detalle.faltante_l);
+  });
+
+  it('sin contador del motor queda sin confirmar y el balance no se puede calcular', () => {
+    const { s } = conExtraccion({ motor: false });
+    const [d] = armar(s).desviaciones;
+    expect(d?.estado).toBe('sin_confirmar');
+    expect(d?.evidencia.comprobaciones.balance).toEqual({
+      resultado: 'no_se_puede_calcular',
+      faltante_l: null,
+      tolerancia_l: null,
+      motivo: 'sin_contador_motor',
+    });
+  });
+
+  it('con menos de 3 horas de datos después, la evidencia todavía no está completa', () => {
+    const { s } = conExtraccion({ despuesMin: 60 });
+    const [d] = armar(s).desviaciones;
+    expect(d?.evidenciaCompleta).toBe(false);
+  });
+
+  it('una sucursal a menos de 300 m le da su nombre al lugar de la desviación', () => {
+    const { s, inicioMs } = conExtraccion();
+    const parada = s.points.find((p) => p.tMs === inicioMs);
+    const [d] = armar(s, {
+      sucursal: { lat: parada?.lat ?? 0, lng: parada?.lng ?? 0 },
+    }).desviaciones;
+    expect(d?.datos.lugar).toBe('Bodega Norte');
+    expect(d?.evidencia.detenciones.find((x) => x.es_desviacion)?.lugar).toBe('Bodega Norte');
+  });
+
+  it('un mes honesto no guarda nada, y el análisis es el mismo de siempre', () => {
+    const s = honestCycles(new SeriesBuilder({ capacityL: 560, startLiters: 200 }), 5);
+    const opts = {
+      puntos: s.points,
+      capacidadDeclaradaL: 560,
+      fuenteCombustibleCan: '83',
+      deteccion: DETECCION,
+      cargas: [],
+      desde: new Date(s.points[0]?.tMs ?? 0),
+      hasta: new Date(s.nowMs),
+      ahora: new Date(s.nowMs),
+    };
+    const { analisis, desviaciones } = armarAnalisisYDesviaciones(opts);
+    expect(desviaciones).toEqual([]);
+    expect(armarAnalisisCombustible(opts)).toEqual(analisis);
+  });
+});
+
+describe('filaASerie con la llave de contacto', () => {
+  const base = { t: new Date('2026-11-20T10:00:00Z'), lat: '-33.45', lng: '-70.6', v: 0 };
+  it('lee el contacto del 239', () => {
+    expect(filaASerie({ ...base, n89: '45', c83: null, k239: '1' }).ignition).toBe(true);
+    expect(filaASerie({ ...base, n89: '45', c83: null, k239: 0 }).ignition).toBe(false);
+  });
+  it('sin el 239, o con otro valor, el punto no trae contacto', () => {
+    expect('ignition' in filaASerie({ ...base, n89: '45', c83: null })).toBe(false);
+    expect('ignition' in filaASerie({ ...base, n89: '45', c83: null, k239: 'x' })).toBe(false);
+  });
+});
+
+describe('analizarCombustibleFlota guarda las desviaciones', () => {
+  const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+  const vehiculos = [
+    { id: 'v-1', empresaId: 'e-1', capacidadEstanqueL: 560, fuenteCombustibleCan: '83' },
+  ];
+  const censo = {
+    recentReadings: 500,
+    recentWhileMoving: true,
+    recentCounterReadings: 500,
+    recentLevelReadings: 500,
+    counterLastMs: 0,
+    counterAdvanceL: 3000,
+    levelLastMs: 0,
+    levelDistinct: 90,
+  };
+
+  it('después de guardar el análisis, guarda las desviaciones del camión', async () => {
+    const { s } = conExtraccion();
+    const orden: string[] = [];
+    const guardarDesviaciones = vi.fn(async () => {
+      orden.push('desviaciones');
+      return 1;
+    });
+    const resultado = await analizarCombustibleFlota({
+      ahora: new Date(s.nowMs),
+      logger,
+      deps: {
+        listarVehiculos: async () => vehiculos,
+        leerCenso: async () => censo,
+        leerSerie: async () => s.points,
+        leerCargas: async () => [],
+        guardar: async () => {
+          orden.push('analisis');
+        },
+        guardarDesviaciones,
+      },
+    });
+    expect(orden).toEqual(['analisis', 'desviaciones']);
+    expect(resultado.desviacionesGuardadas).toBe(1);
+    const [llamada] = guardarDesviaciones.mock.calls[0] as unknown as [
+      { vehiculoId: string; empresaId: string; desviaciones: unknown[] },
+    ];
+    expect(llamada.vehiculoId).toBe('v-1');
+    expect(llamada.empresaId).toBe('e-1');
+    expect(llamada.desviaciones).toHaveLength(1);
+  });
+
+  it('si guardar las desviaciones falla, el análisis queda guardado y el error se registra', async () => {
+    const { s } = conExtraccion();
+    const error = vi.fn();
+    const resultado = await analizarCombustibleFlota({
+      ahora: new Date(s.nowMs),
+      logger: { ...logger, error },
+      deps: {
+        listarVehiculos: async () => vehiculos,
+        leerCenso: async () => censo,
+        leerSerie: async () => s.points,
+        leerCargas: async () => [],
+        guardar: async () => undefined,
+        guardarDesviaciones: async () => {
+          throw new Error('la tabla no responde');
+        },
+      },
+    });
+    expect(resultado.analizados).toBe(1);
+    expect(resultado.fallidos).toBe(0);
+    expect(resultado.desviacionesGuardadas).toBe(0);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error.mock.calls[0]?.[1]).toMatch(/desviaciones/);
+  });
+});
+
+const VEHICULO = '22222222-2222-4222-8222-222222222222';
+const EMPRESA = '11111111-1111-4111-8111-111111111111';
+
+function desviacionesDePrueba() {
+  const { s } = conExtraccion();
+  return armar(s).desviaciones;
+}
+
+describe('guardarDesviaciones', () => {
+  function dbDe() {
+    const inserciones: { valores: Record<string, unknown>; conflicto: Record<string, unknown> }[] =
+      [];
+    const actualizaciones: Record<string, unknown>[] = [];
+    const db = {
+      insert: (tabla: unknown) => {
+        expect(tabla).toBe(desviacionesCombustible);
+        return {
+          values: (valores: Record<string, unknown>) => ({
+            onConflictDoUpdate: async (conflicto: Record<string, unknown>) => {
+              inserciones.push({ valores, conflicto });
+            },
+          }),
+        };
+      },
+      update: (tabla: unknown) => {
+        expect(tabla).toBe(desviacionesCombustible);
+        return {
+          set: (valores: Record<string, unknown>) => ({
+            where: async () => {
+              actualizaciones.push(valores);
+            },
+          }),
+        };
+      },
+    };
+    return { db: db as never, inserciones, actualizaciones };
+  }
+  const ahora = new Date('2026-12-06T12:00:00Z');
+
+  it('una confirmada con la evidencia completa se inserta y queda congelada', async () => {
+    const { db, inserciones } = dbDe();
+    const [d] = desviacionesDePrueba();
+    const n = await guardarDesviaciones(db, {
+      vehiculoId: VEHICULO,
+      empresaId: EMPRESA,
+      desviaciones: d ? [d] : [],
+      ahora,
+    });
+    expect(n).toBe(1);
+    expect(inserciones).toHaveLength(1);
+    const { valores, conflicto } = inserciones[0] as (typeof inserciones)[number];
+    expect(valores).toMatchObject({
+      vehiculoId: VEHICULO,
+      empresaId: EMPRESA,
+      inicio: d?.inicio,
+      fin: d?.fin,
+      estado: 'confirmada',
+      congeladaEn: ahora,
+    });
+    // Una fila congelada o resuelta no se vuelve a escribir.
+    expect(conflicto.setWhere).toBeDefined();
+    expect(conflicto.set).not.toHaveProperty('creadaEn');
+  });
+
+  it('una sin confirmar, o con la evidencia incompleta, no se congela', async () => {
+    const { db, inserciones } = dbDe();
+    const [d] = desviacionesDePrueba();
+    if (!d) {
+      throw new Error('sin desviación de prueba');
+    }
+    await guardarDesviaciones(db, {
+      vehiculoId: VEHICULO,
+      empresaId: EMPRESA,
+      desviaciones: [
+        { ...d, estado: 'sin_confirmar' },
+        { ...d, evidenciaCompleta: false },
+      ],
+      ahora,
+    });
+    expect(inserciones.map((i) => i.valores.congeladaEn)).toEqual([null, null]);
+  });
+
+  it('una que el balance descartó no se crea: solo actualiza la fila que ya existía', async () => {
+    const { db, inserciones, actualizaciones } = dbDe();
+    const [d] = desviacionesDePrueba();
+    if (!d) {
+      throw new Error('sin desviación de prueba');
+    }
+    const n = await guardarDesviaciones(db, {
+      vehiculoId: VEHICULO,
+      empresaId: EMPRESA,
+      desviaciones: [{ ...d, estado: 'descartada' }],
+      ahora,
+    });
+    expect(n).toBe(0);
+    expect(inserciones).toEqual([]);
+    expect(actualizaciones).toHaveLength(1);
+    expect(actualizaciones[0]).toMatchObject({ estado: 'descartada', actualizadaEn: ahora });
+  });
+
+  it('datos que no validan no se guardan', async () => {
+    const { db } = dbDe();
+    const [d] = desviacionesDePrueba();
+    if (!d) {
+      throw new Error('sin desviación de prueba');
+    }
+    await expect(
+      guardarDesviaciones(db, {
+        vehiculoId: VEHICULO,
+        empresaId: EMPRESA,
+        desviaciones: [{ ...d, evidencia: { ...d.evidencia, km: -1 } }],
+        ahora,
+      }),
+    ).rejects.toThrow();
+  });
+});
+
+describe('leer desviaciones guardadas', () => {
+  function fila(extra: Record<string, unknown> = {}) {
+    const [d] = desviacionesDePrueba();
+    if (!d) {
+      throw new Error('sin desviación de prueba');
+    }
+    return {
+      id: '33333333-3333-4333-8333-333333333333',
+      vehiculoId: VEHICULO,
+      inicio: d.inicio,
+      fin: d.fin,
+      estado: d.estado,
+      datos: d.datos,
+      evidencia: d.evidencia,
+      resolucion: null,
+      causa: null,
+      resueltaEn: null,
+      resueltaPorNombre: null,
+      ...extra,
+    };
+  }
+
+  it('una fila válida se lee como desviación guardada', () => {
+    const d = desviacionGuardadaDeFila(fila());
+    expect(d?.id).toBe('33333333-3333-4333-8333-333333333333');
+    expect(d?.estado).toBe('confirmada');
+    expect(d?.resolucion).toBeNull();
+  });
+
+  it('con resolución, trae la causa y quién la resolvió', () => {
+    const d = desviacionGuardadaDeFila(
+      fila({
+        resolucion: 'explicada',
+        causa: 'Lectura alta después de una carga parcial.',
+        resueltaEn: new Date('2026-12-05T15:00:00Z'),
+        resueltaPorNombre: 'Persona de Booster',
+      }),
+    );
+    expect(d?.resolucion).toEqual({
+      tipo: 'explicada',
+      causa: 'Lectura alta después de una carga parcial.',
+      resuelta_en: '2026-12-05T15:00:00.000Z',
+      resuelta_por: 'Persona de Booster',
+    });
+  });
+
+  it('una evidencia de otra versión o con otra forma se trata como ausente', () => {
+    expect(desviacionGuardadaDeFila(fila({ evidencia: { version: 99 } }))).toBeNull();
+    expect(desviacionGuardadaDeFila(fila({ datos: {} }))).toBeNull();
+    expect(desviacionGuardadaDeFila(fila({ estado: 'otra' }))).toBeNull();
+  });
+
+  function dbLectura(filas: unknown[]) {
+    const tablas: unknown[] = [];
+    const cadena = {
+      leftJoin: () => cadena,
+      where: () => cadena,
+      orderBy: async () => filas,
+      limit: async () => filas,
+    };
+    const db = {
+      select: () => ({
+        from: (tabla: unknown) => {
+          tablas.push(tabla);
+          return cadena;
+        },
+      }),
+    };
+    return { db: db as never, tablas };
+  }
+
+  it('lista las del vehículo, sin las que no validan', async () => {
+    const { db, tablas } = dbLectura([fila(), fila({ datos: {} })]);
+    const lista = await listarDesviacionesDeVehiculo(db, VEHICULO);
+    expect(lista).toHaveLength(1);
+    expect(tablas).toEqual([desviacionesCombustible]);
+  });
+
+  it('lee una por su id; null si no existe', async () => {
+    expect((await desviacionDeVehiculo(dbLectura([fila()]).db, VEHICULO, 'x'))?.vehiculo_id).toBe(
+      VEHICULO,
+    );
+    expect(await desviacionDeVehiculo(dbLectura([]).db, VEHICULO, 'x')).toBeNull();
+  });
+});

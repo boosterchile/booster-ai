@@ -9,6 +9,8 @@ export interface SeriesOptions {
   startMs?: number;
   withEngineCounter?: boolean;
   withLevel?: boolean;
+  /** Send the ignition key in every point. */
+  withIgnition?: boolean;
 }
 
 /**
@@ -47,7 +49,13 @@ export class SeriesBuilder {
 
   stop(
     minutes: number,
-    opts: { extractL?: number; idleLitersPerHour?: number; noise?: number[] } = {},
+    opts: {
+      extractL?: number;
+      idleLitersPerHour?: number;
+      noise?: number[];
+      /** Minutes of the stop, `[from, to)`, with the ignition key off. */
+      ignitionOff?: readonly [number, number];
+    } = {},
   ): this {
     const extractAt = Math.floor(minutes / 2);
     for (let i = 0; i < minutes; i++) {
@@ -55,7 +63,8 @@ export class SeriesBuilder {
         this.liters = Math.max(0, this.liters - opts.extractL);
       }
       this.burn((opts.idleLitersPerHour ?? 0) / 60);
-      this.push(0, opts.noise?.[i] ?? 0);
+      const off = opts.ignitionOff != null && i >= opts.ignitionOff[0] && i < opts.ignitionOff[1];
+      this.push(0, opts.noise?.[i] ?? 0, !off);
     }
     return this;
   }
@@ -87,7 +96,7 @@ export class SeriesBuilder {
     this.burned += liters;
   }
 
-  private push(speedKmh: number, noisePts = 0): void {
+  private push(speedKmh: number, noisePts = 0, ignitionOn = true): void {
     this.tMs += MIN;
     const real = (this.liters / this.opts.capacityL) * 100;
     const level = Math.min(100, Math.max(0, Math.round(real + this.offsetPts + noisePts)));
@@ -104,6 +113,7 @@ export class SeriesBuilder {
         this.opts.withEngineCounter === false
           ? null
           : Math.round((100_000 + this.burned) * 10) / 10,
+      ...(this.opts.withIgnition ? { ignition: ignitionOn } : {}),
     });
   }
 }

@@ -105,8 +105,8 @@ describe('PlatformAdminSignupRequestsRoute — W1.4 onboarding_link', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Aprobar/ }));
 
-    // Los dos links: sin el de acceso el aprobado no tiene contraseña ni email
-    // verificado, y el de onboarding le devuelve 403 email_not_verified.
+    // Los dos links. El de acceso es opcional: el alta con el enlace de
+    // onboarding no pide sesión ni correo verificado (alta-cliente-autocontenida §8).
     await waitFor(() =>
       expect(
         screen.getByText('https://app.boosterchile.com/onboarding-admin?token=abc.def'),
@@ -118,6 +118,11 @@ describe('PlatformAdminSignupRequestsRoute — W1.4 onboarding_link', () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Copiar enlace de acceso/ })).toBeInTheDocument();
+    // panel-solicitudes-textos-alta criterio 1
+    expect(screen.getByText('Enlace para definir contraseña (opcional)')).toBeInTheDocument();
+    expect(screen.getByText(/No hace falta para el alta/)).toBeInTheDocument();
+    expect(screen.queryByText(/Paso 1/)).toBeNull();
+    expect(screen.queryByText(/Envíale primero/)).toBeNull();
   });
 
   it('T2.0 — approve sin access_link (Firebase falló) → el panel sigue mostrando el de alta', async () => {
@@ -427,6 +432,16 @@ describe('PlatformAdminSignupRequestsRoute — enlace enviado por correo (frente
 });
 
 describe('PlatformAdminSignupRequestsRoute — alta por exención', () => {
+  it('dice que la empresa queda activa al completar el alta (frente 4 §6)', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({ signup_requests: [] });
+
+    render(<PlatformAdminSignupRequestsRoute />);
+    await waitFor(() => screen.getByRole('button', { name: /Emitir enlace de alta/ }));
+
+    expect(screen.getByText(/La empresa queda activa al completar el alta\./)).toBeInTheDocument();
+    expect(screen.queryByText(/pendiente de verificación/)).toBeNull();
+  });
+
   it('emite el enlace y lo muestra copiable', async () => {
     vi.spyOn(api, 'get').mockResolvedValue({ signup_requests: [] });
     const post = vi.spyOn(api, 'post').mockResolvedValue({
