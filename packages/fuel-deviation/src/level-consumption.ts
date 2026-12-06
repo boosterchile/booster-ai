@@ -143,7 +143,7 @@ function hasFix(p: FuelPoint): p is FuelPoint & { lat: number; lng: number } {
 }
 
 /** Km and engine litres between two instants, from the raw points. */
-function measureSpan(
+export function measureSpan(
   points: readonly FuelPoint[],
   startMs: number,
   endMs: number,

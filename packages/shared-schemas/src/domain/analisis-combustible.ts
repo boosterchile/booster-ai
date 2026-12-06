@@ -9,7 +9,7 @@ import { z } from 'zod';
  */
 
 /** Sube cuando cambia el método: un análisis de otra versión se trata como ausente. */
-export const VERSION_METODO_COMBUSTIBLE = 5;
+export const VERSION_METODO_COMBUSTIBLE = 6;
 
 /** Días de telemetría que mira el análisis. */
 export const DIAS_ANALISIS_COMBUSTIBLE = 30;
@@ -79,6 +79,92 @@ export const deteccionFuenteSchema = z.object({
 });
 export type DeteccionFuente = z.infer<typeof deteccionFuenteSchema>;
 
+/**
+ * Lo que el informe del período muestra además de las desviaciones
+ * (`.specs/informe-combustible-descargable`, entrega 1). Lo calcula el mismo
+ * trabajo, de la misma serie, y queda guardado: el informe no relee la
+ * telemetría.
+ */
+export const lecturaMovimientoSchema = z.enum([
+  'carga',
+  'sin_desviacion',
+  'subida_nivel',
+  'no_se_evalua',
+  'desviacion',
+]);
+export type LecturaMovimiento = z.infer<typeof lecturaMovimientoSchema>;
+
+export const motivoMovimientoSchema = z.enum([
+  'carga',
+  'nivel_bajo',
+  'subida_sin_lectura_en_marcha',
+  'subida_no_se_mantiene',
+  'asentando',
+  'subida_menor',
+  'se_recupera',
+  'no_se_recupera',
+]);
+export type MotivoMovimiento = z.infer<typeof motivoMovimientoSchema>;
+
+/** Una detención en que el nivel cambió el umbral o más, con cómo se lee. */
+export const movimientoNivelSchema = z.object({
+  desde: z.string(),
+  hasta: z.string(),
+  lat: z.number(),
+  lng: z.number(),
+  nivel_inicio_pct: z.number(),
+  nivel_fin_pct: z.number(),
+  /** Positivo si el nivel subió. */
+  cambio_puntos: z.number(),
+  /** Nivel al retomar la marcha (10 a 30 minutos después). */
+  nivel_en_marcha_pct: z.number().nullable(),
+  lectura: lecturaMovimientoSchema,
+  motivo: motivoMovimientoSchema,
+  /** Con `asentando`: cuándo empezó la subida de la que el nivel se asentaba. */
+  asentando_desde: z.string().nullable(),
+  /** Con `desviacion`: lo que dice el balance. El cliente ve solo `confirmada` (D1). */
+  estado_desviacion: estadoDesviacionSchema.nullable(),
+  /** Índice en `lugares`. */
+  lugar: z.number().int().min(0),
+});
+export type MovimientoNivel = z.infer<typeof movimientoNivelSchema>;
+
+export const lugarCombustibleSchema = z.object({
+  lat: z.number(),
+  lng: z.number(),
+  tipo: z.enum(['base', 'carga', 'sucursal', 'otro']),
+  nombre: z.string(),
+  movimientos: z.number().int().min(0),
+});
+export type LugarCombustible = z.infer<typeof lugarCombustibleSchema>;
+
+export const resumenPeriodoSchema = z.object({
+  km: z.number().min(0),
+  dias_con_reporte: z.number().int().min(0),
+  dias_con_lectura: z.number().int().min(0),
+  detenciones_detectadas: z.number().int().min(0),
+  detenciones_evaluadas: z.number().int().min(0),
+  /** Una baja de estos puntos o más, sin recuperación, es candidata. */
+  umbral_puntos: z.number(),
+  /** Puntos que bajó el nivel en sus bajadas sostenidas en marcha, y los km de esas bajadas. */
+  baja_nivel_puntos: z.number().min(0),
+  baja_nivel_km: z.number().min(0),
+  /** Tramos con reporte del equipo y sin lectura del nivel. */
+  tramos_sin_dato: z.array(z.object({ desde: z.string(), hasta: z.string(), km: z.number() })),
+});
+export type ResumenPeriodo = z.infer<typeof resumenPeriodoSchema>;
+
+/** Mediana del nivel por ventana: 30 días a 30 minutos son 1.440 valores. */
+export const MAX_VALORES_SERIE_NIVEL = 1_500;
+
+export const serieNivelSchema = z.object({
+  /** Inicio de la primera ventana. Null si el camión no manda el nivel. */
+  desde: z.string().nullable(),
+  paso_min: z.number().int().min(1),
+  valores: z.array(z.number().min(0).max(100).nullable()).max(MAX_VALORES_SERIE_NIVEL),
+});
+export type SerieNivel = z.infer<typeof serieNivelSchema>;
+
 export const analisisCombustibleSchema = z.object({
   version_metodo: z.number().int(),
   calculado_en: z.string(),
@@ -146,6 +232,10 @@ export const analisisCombustibleSchema = z.object({
       motor_l: z.number().nullable(),
     })
     .nullable(),
+  resumen: resumenPeriodoSchema,
+  movimientos: z.array(movimientoNivelSchema),
+  serie_nivel: serieNivelSchema,
+  lugares: z.array(lugarCombustibleSchema),
   cargas: z.array(
     z.object({
       carga_id: z.string(),

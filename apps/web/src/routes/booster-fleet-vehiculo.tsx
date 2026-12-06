@@ -2,7 +2,7 @@ import type { PanelBoosterFleet } from '@booster-ai/shared-schemas';
 import { Button, Modal } from '@booster-ai/ui-components';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Navigate, useParams } from '@tanstack/react-router';
-import { FileText, Fuel, Plus } from 'lucide-react';
+import { Download, FileText, Fuel, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { z } from 'zod';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
@@ -26,8 +26,9 @@ import {
 import { type EventoSemana, SemanaVehiculo } from '../components/booster-fleet/semana-vehiculo.js';
 import { usePanelBoosterFleet } from '../components/booster-fleet/use-panel.js';
 import { EventoCombustibleMap } from '../components/map/EventoCombustibleMap.js';
-import { api } from '../lib/api-client.js';
+import { ApiError, api } from '../lib/api-client.js';
 import { useEmpresaScope } from '../lib/empresa-activa.js';
+import { entregarAlNavegador } from '../lib/subir-documento.js';
 
 const trayectoSchema = z.object({
   id: z.string(),
@@ -119,7 +120,29 @@ function Contenido({
 }) {
   const scope = useEmpresaScope();
   const [programando, setProgramando] = useState(false);
+  const [descargando, setDescargando] = useState(false);
+  const [errorInforme, setErrorInforme] = useState<string | null>(null);
   const { desde, hasta } = panel.combustible;
+  /** El informe de combustible del período (`.specs/informe-combustible-descargable`). */
+  async function descargarInforme() {
+    setErrorInforme(null);
+    setDescargando(true);
+    try {
+      const pdf = await api.getBlob(
+        `/vehiculos/${encodeURIComponent(vehiculo.vehiculo_id)}/informe-combustible`,
+        scope.init,
+      );
+      entregarAlNavegador(pdf, `informe-combustible-${vehiculo.patente}.pdf`);
+    } catch (error) {
+      setErrorInforme(
+        error instanceof ApiError && error.code === 'informe_no_disponible'
+          ? 'El informe de este camión todavía no está listo. Inténtalo de nuevo en una hora.'
+          : 'No se pudo descargar el informe. Inténtalo de nuevo.',
+      );
+    } finally {
+      setDescargando(false);
+    }
+  }
   const q = useQuery({
     queryKey: scope.key('booster-fleet', 'trayectos', vehiculo.vehiculo_id, desde, hasta),
     retry: false,
@@ -176,11 +199,25 @@ function Contenido({
           </EtiquetaSeveridad>
         </div>
         <div className="flex flex-wrap items-center gap-3">
+          <Button
+            variant="secondary"
+            disabled={descargando}
+            onClick={() => void descargarInforme()}
+            data-testid="descargar-informe-combustible"
+          >
+            <Download className="h-4 w-4" aria-hidden />{' '}
+            {descargando ? 'Preparando el informe…' : 'Descargar informe'}
+          </Button>
           <Button onClick={() => setProgramando(true)}>
             <Plus className="h-4 w-4" aria-hidden /> Programar inspección
           </Button>
         </div>
       </div>
+      {errorInforme ? (
+        <p role="alert" className="mt-2 text-danger-700 text-sm">
+          {errorInforme}
+        </p>
+      ) : null}
 
       {vehiculo.desviacion ? <BloqueDesviacion vehiculo={vehiculo} /> : null}
 

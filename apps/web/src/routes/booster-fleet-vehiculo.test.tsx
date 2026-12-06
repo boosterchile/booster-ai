@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { posicionEnVentana, tramosDeNivel } from '../components/booster-fleet/semana-vehiculo.js';
 import type { MeResponse } from '../hooks/use-me.js';
-import { api } from '../lib/api-client.js';
+import { ApiError, api } from '../lib/api-client.js';
 
 type MeOnboarded = Extract<MeResponse, { needs_onboarding: false }>;
 type Ctx = { kind: 'onboarded'; me: MeOnboarded } | { kind: 'unmanaged' };
@@ -581,6 +581,48 @@ describe('sección de Booster Fleet en la ficha del camión', () => {
       </QueryClientProvider>,
     );
     expect(await screen.findByText('falló el panel')).toBeInTheDocument();
+  });
+
+  it('descarga el informe de combustible del período con el nombre del camión', async () => {
+    const pdf = new Blob(['%PDF-1.7'], { type: 'application/pdf' });
+    const getBlob = vi.spyOn(api, 'getBlob').mockResolvedValue(pdf);
+    const crear = vi.fn(() => 'blob:informe');
+    const revocar = vi.fn();
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: crear, revokeObjectURL: revocar }));
+    let nombre = '';
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      nombre = this.download;
+    });
+    entrar();
+    await userEvent.click(await screen.findByRole('button', { name: 'Descargar informe' }));
+    await waitFor(() => expect(click).toHaveBeenCalled());
+    expect(getBlob.mock.calls[0]?.[0]).toBe(`/vehiculos/${VEHICULO}/informe-combustible`);
+    expect(crear).toHaveBeenCalledWith(pdf);
+    expect(nombre).toMatch(/^informe-combustible-.+\.pdf$/);
+    expect(revocar).toHaveBeenCalledWith('blob:informe');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('si el informe todavía no está listo o falla, lo dice', async () => {
+    const getBlob = vi
+      .spyOn(api, 'getBlob')
+      .mockRejectedValueOnce(new ApiError(409, 'informe_no_disponible', null))
+      .mockRejectedValueOnce(new Error('sin red'));
+    entrar();
+    const boton = await screen.findByRole('button', { name: 'Descargar informe' });
+    await userEvent.click(boton);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'El informe de este camión todavía no está listo. Inténtalo de nuevo en una hora.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Descargar informe' }));
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'No se pudo descargar el informe. Inténtalo de nuevo.',
+      ),
+    );
+    expect(getBlob).toHaveBeenCalledTimes(2);
   });
 
   it('el detalle no tiene violaciones de accesibilidad', async () => {

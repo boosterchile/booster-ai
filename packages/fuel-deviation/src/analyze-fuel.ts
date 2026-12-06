@@ -203,6 +203,11 @@ function confirm(
   };
 }
 
+/** A drop of this many points at a stop, not recovered, is a candidate. */
+export function candidateThresholdPts(stopNoisePts: number): number {
+  return Math.max(CANDIDATE_MIN_PTS, CANDIDATE_NOISE_FACTOR * stopNoisePts);
+}
+
 function round1(v: number): number {
   return Math.round(v * 10) / 10;
 }
@@ -220,7 +225,7 @@ export function analyzeFuel(points: readonly FuelPoint[], opts: AnalyzeFuelOptio
 
   const usable = stops.filter((s) => evaluable(s, refuels));
   const stopNoisePts = robustSigma(usable.map((s) => netPts(s, lpp)));
-  const threshold = Math.max(CANDIDATE_MIN_PTS, CANDIDATE_NOISE_FACTOR * stopNoisePts);
+  const threshold = candidateThresholdPts(stopNoisePts);
   const candidates = usable.filter((s) => s.dropPts >= threshold && !recovers(s));
   const deviations = candidates.map((s) => confirm(points, s, refuels, lpp, hasEngineCounter));
 
