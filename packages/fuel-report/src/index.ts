@@ -7,7 +7,8 @@ import { type EntradaInformePeriodo, modeloInformePeriodo } from './modelo-infor
 import { generarPdfInformePeriodo } from './pdf-informe-periodo.js';
 
 export * from './modelo-informe-periodo.js';
-export { generarPdfInformePeriodo, partirEnLineas } from './pdf-informe-periodo.js';
+export { partirEnLineas } from './lienzo.js';
+export { generarPdfInformePeriodo } from './pdf-informe-periodo.js';
 
 /** El PDF del informe del período de un camión. */
 export function informePeriodoPdf(entrada: EntradaInformePeriodo): Promise<Uint8Array> {

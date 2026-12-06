@@ -532,6 +532,7 @@ describe('analizarCombustibleFlota', () => {
       analizados: 2,
       fallidos: 1,
       confirmadas: 0,
+      desviacionesGuardadas: 0,
       detectadas: { contador_y_nivel: 3, contador: 0, nivel: 0, ninguna: 0 },
     });
     expect(guardar.mock.calls.map((c) => c[0].vehiculoId)).toEqual(['v-1', 'v-3']);

@@ -10,6 +10,8 @@ export interface FuelPoint {
   speedKmh: number | null;
   levelPct: number | null;
   engineFuelL: number | null;
+  /** AVL 239: the ignition key. Missing when the reader does not bring it. */
+  ignition?: boolean | null;
 }
 
 /** A fuel load registered by the company or by Booster (D4). */

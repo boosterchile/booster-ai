@@ -1,6 +1,8 @@
 import {
+  type DeviationEvidence,
   type DeviationReason,
   type DeviationStatus,
+  EVIDENCE_AROUND_MS,
   type FuelPoint,
   MOVING_SPEED_KMH,
   type MovementReading,
@@ -11,6 +13,7 @@ import {
   type SourceCensus,
   analyzeFuel,
   detectFuelSource,
+  deviationEvidence,
   levelConsumption,
   periodReport,
   reconcilePeriod,
@@ -24,9 +27,11 @@ import {
   type CombustibleVehiculo,
   type ConsumoNivelEntrada,
   DIAS_ANALISIS_COMBUSTIBLE,
+  type DatosDesviacion,
   type DesviacionConfirmadaEntrada,
   type DeteccionFuente,
   type EstadoDesviacion,
+  type EvidenciaDesviacion,
   type FuenteDetectada,
   type LecturaMovimiento,
   type LugarCombustible,
@@ -34,6 +39,7 @@ import {
   type MotivoDesviacion,
   type MotivoMovimiento,
   type NivelSinCalibrarEntrada,
+  VERSION_EVIDENCIA_DESVIACION,
   VERSION_METODO_COMBUSTIBLE,
   analisisCombustibleSchema,
   fuenteDetectadaSchema,
@@ -51,6 +57,7 @@ import {
   telemetryPoints,
   vehicles,
 } from '../db/schema.js';
+import { guardarDesviaciones } from './desviaciones-combustible.js';
 
 /**
  * Análisis de combustible por camión (`.specs/desviacion-combustible-confiable`,
@@ -110,6 +117,8 @@ const TIPO_LUGAR: Record<PlaceKind, LugarCombustible['tipo']> = {
 
 /** Una sucursal de la empresa a menos de esto le da su nombre al lugar. */
 export const RADIO_SUCURSAL_M = 300;
+/** Una detención a menos de esto de un lugar del informe del período es ese lugar. */
+const RADIO_LUGAR_M = 400;
 
 const ORIGEN = {
   truck: 'camion',
@@ -154,6 +163,21 @@ export function inicioMesSantiago(ahora: Date): Date {
   return new Date(instante);
 }
 
+/** Las 00:00 de Santiago del día de ese instante. */
+export function inicioDiaSantiago(instante: Date): Date {
+  const local = new Date(instante.getTime() + desfaseSantiagoMin(instante) * 60_000);
+  const medianocheComoUtc = Date.UTC(
+    local.getUTCFullYear(),
+    local.getUTCMonth(),
+    local.getUTCDate(),
+  );
+  let ms = medianocheComoUtc;
+  for (let i = 0; i < 2; i++) {
+    ms = medianocheComoUtc - desfaseSantiagoMin(new Date(ms)) * 60_000;
+  }
+  return new Date(ms);
+}
+
 const filaSerieSchema = z.object({
   t: z.coerce.date(),
   lat: z.union([z.string(), z.number()]).nullable(),
@@ -161,6 +185,8 @@ const filaSerieSchema = z.object({
   v: z.union([z.string(), z.number()]).nullable(),
   n89: z.union([z.string(), z.number()]).nullable(),
   c83: z.union([z.string(), z.number()]).nullable(),
+  /** IO 239, la llave de contacto: 1 puesta, 0 cortada. */
+  k239: z.union([z.string(), z.number()]).nullable().optional(),
 });
 export type FilaSerie = z.input<typeof filaSerieSchema>;
 
@@ -177,6 +203,7 @@ export function filaASerie(fila: FilaSerie): FuelPoint {
   const f = filaSerieSchema.parse(fila);
   const nivel = numero(f.n89);
   const contador = numero(f.c83);
+  const llave = numero(f.k239 ?? null);
   return {
     tMs: f.t.getTime(),
     lat: numero(f.lat),
@@ -184,6 +211,8 @@ export function filaASerie(fila: FilaSerie): FuelPoint {
     speedKmh: numero(f.v),
     levelPct: nivel != null && nivel >= 0 && nivel <= 100 ? nivel : null,
     engineFuelL: contador != null && contador > 0 ? contador / 10 : null,
+    // Solo si el equipo la manda: la evidencia de una desviación la usa.
+    ...(llave === 0 || llave === 1 ? { ignition: llave === 1 } : {}),
   };
 }
 
@@ -214,7 +243,8 @@ export async function leerSerieCombustible(
         ${t.longitude} AS lng,
         ${t.speedKmh} AS v,
         ${t.ioData} ->> '89' AS n89,
-        ${t.ioData} ->> '83' AS c83
+        ${t.ioData} ->> '83' AS c83,
+        ${t.ioData} ->> '239' AS k239
       FROM ${t}
       WHERE ${t.vehicleId} = ${vehiculoId}
         AND ${t.timestampDevice} >= ${desde}
@@ -437,8 +467,140 @@ function redondear1(v: number): number {
   return Math.round(v * 10) / 10;
 }
 
-/** El análisis de un camión a partir de su serie y sus cargas registradas. Puro. */
-export function armarAnalisisCombustible(opts: {
+/**
+ * Una desviación como la guarda el trabajo (`.specs/informe-combustible-descargable`,
+ * entrega 2): su estado, lo que se sabía del camión y la evidencia del informe.
+ */
+export interface DesviacionParaGuardar {
+  inicio: Date;
+  fin: Date;
+  estado: EstadoDesviacion;
+  datos: DatosDesviacion;
+  evidencia: EvidenciaDesviacion;
+  /** Si la serie ya cubre las 3 horas posteriores: antes de eso la evidencia puede crecer. */
+  evidenciaCompleta: boolean;
+}
+
+const RESULTADO_MOTOR = {
+  explains: 'lo_explica',
+  does_not_explain: 'no_lo_explica',
+  unknown: 'sin_dato',
+} as const;
+const RESULTADO_RECUPERACION = {
+  recovers: 'se_recupera',
+  does_not_recover: 'no_se_recupera',
+  unknown: 'sin_dato',
+} as const;
+const RESULTADO_CONTACTO = {
+  changes_with_ignition: 'cambia_al_dar_contacto',
+  drops_with_ignition_on: 'baja_con_contacto',
+  unknown: 'sin_dato',
+} as const;
+const RESULTADO_BALANCE = {
+  missing: 'faltan_litros',
+  ok: 'cuadra',
+  not_computable: 'no_se_puede_calcular',
+} as const;
+
+/** El nombre del lugar más cercano del informe del período, si está a menos de 400 m. */
+function nombreDeLugar(
+  lugares: readonly LugarCombustible[],
+  punto: { lat: number; lng: number },
+): string | null {
+  let mejor: { nombre: string; metros: number } | null = null;
+  for (const lugar of lugares) {
+    const metros = metrosEntre(lugar, punto);
+    if (metros < RADIO_LUGAR_M && (!mejor || metros < mejor.metros)) {
+      mejor = { nombre: lugar.nombre, metros };
+    }
+  }
+  return mejor?.nombre ?? null;
+}
+
+function evidenciaGuardable(
+  e: DeviationEvidence,
+  lugares: readonly LugarCombustible[],
+): EvidenciaDesviacion {
+  const c = e.checks;
+  return {
+    version: VERSION_EVIDENCIA_DESVIACION,
+    ventana_desde: new Date(e.windowStartMs).toISOString(),
+    ventana_hasta: new Date(e.windowEndMs).toISOString(),
+    km: e.km,
+    nivel: {
+      desde: new Date(e.level.startMs).toISOString(),
+      paso_min: e.level.stepMs / 60_000,
+      valores: e.level.values,
+    },
+    recorrido: e.track.map((p) => ({ t: new Date(p.tMs).toISOString(), lat: p.lat, lng: p.lng })),
+    detenciones: e.stops.map((d) => ({
+      numero: d.number,
+      desde: new Date(d.startMs).toISOString(),
+      hasta: new Date(d.endMs).toISOString(),
+      lat: d.lat,
+      lng: d.lng,
+      nivel_inicio_pct: d.levelStartPct,
+      nivel_fin_pct: d.levelEndPct,
+      tipo: d.kind === 'refuel' ? ('carga' as const) : ('normal' as const),
+      es_desviacion: d.isDeviation,
+      lugar: nombreDeLugar(lugares, d),
+    })),
+    cronologia: e.timeline.map((t) => ({
+      tipo: t.kind === 'drive' ? ('marcha' as const) : ('detencion' as const),
+      desde: new Date(t.startMs).toISOString(),
+      hasta: new Date(t.endMs).toISOString(),
+      km: t.km,
+      nivel_inicio_pct: t.levelStartPct,
+      nivel_fin_pct: t.levelEndPct,
+      motor_l: t.engineL,
+      detencion: t.stop,
+    })),
+    tiene_contacto: e.hasIgnition,
+    cortes_contacto: e.ignitionCuts.map((k) => ({
+      apagado_en: new Date(k.offMs).toISOString(),
+      encendido_en: iso(k.onMs),
+      nivel_antes_pct: k.levelBeforePct,
+      nivel_despues_pct: k.levelAfterPct,
+    })),
+    cargas_cercanas: e.nearbyRefuels.map((r) => ({
+      en: new Date(r.tMs).toISOString(),
+      origen: r.source === 'detected' ? ('detectada' as const) : ('registrada' as const),
+      litros: r.liters,
+      subida_puntos: r.risePts,
+    })),
+    comprobaciones: {
+      consumo_motor: {
+        resultado: RESULTADO_MOTOR[c.engine.result],
+        km: c.engine.km,
+        motor_l: c.engine.engineL,
+        baja_esperada_puntos: c.engine.expectedDropPts,
+        baja_puntos: c.engine.dropPts,
+      },
+      carga_cercana: {
+        resultado: c.refuel.result === 'refuel_nearby' ? 'hay_carga' : 'sin_cargas',
+        minutos_antes: c.refuel.minutesBefore,
+        minutos_despues: c.refuel.minutesAfter,
+      },
+      recuperacion: {
+        resultado: RESULTADO_RECUPERACION[c.recovery.result],
+        nivel_fin_pct: c.recovery.levelEndPct,
+        nivel_en_marcha_pct: c.recovery.levelAfterPct,
+      },
+      contacto: {
+        resultado: RESULTADO_CONTACTO[c.ignition.result],
+        baja_en_cortes_puntos: c.ignition.dropAcrossCutsPts,
+      },
+      balance: {
+        resultado: RESULTADO_BALANCE[c.balance.result],
+        faltante_l: c.balance.missingL,
+        tolerancia_l: c.balance.toleranceL,
+        motivo: MOTIVO[c.balance.reason],
+      },
+    },
+  };
+}
+
+interface OpcionesAnalisis {
   puntos: readonly FuelPoint[];
   capacidadDeclaradaL: number | null;
   /** La fuente CAN provisionada del camión; null se guarda como `sin_sensor`. */
@@ -451,7 +613,22 @@ export function armarAnalisisCombustible(opts: {
   desde: Date;
   hasta: Date;
   ahora: Date;
-}): AnalisisCombustible {
+}
+
+/** El análisis de un camión a partir de su serie y sus cargas registradas. Puro. */
+export function armarAnalisisCombustible(opts: OpcionesAnalisis): AnalisisCombustible {
+  return armarAnalisisYDesviaciones(opts).analisis;
+}
+
+/**
+ * El análisis y, de la misma serie, cada desviación con la evidencia de su
+ * informe. Puro. La serie sale de la ventana a los 30 días: la evidencia se
+ * arma acá, mientras está en memoria.
+ */
+export function armarAnalisisYDesviaciones(opts: OpcionesAnalisis): {
+  analisis: AnalisisCombustible;
+  desviaciones: DesviacionParaGuardar[];
+} {
   const registros = opts.cargas.map((c) => ({ tMs: c.cargadaEn.getTime(), liters: c.litros }));
   // Sin contador del motor, las cargas registradas calibran los litros por punto (plan 3d).
   const analisis = analyzeFuel(opts.puntos, {
@@ -524,7 +701,7 @@ export function armarAnalisisCombustible(opts: {
   const r = informe.summary;
 
   const b = analisis.stopBalance;
-  return {
+  const resultado: AnalisisCombustible = {
     version_metodo: VERSION_METODO_COMBUSTIBLE,
     calculado_en: opts.ahora.toISOString(),
     desde: opts.desde.toISOString(),
@@ -631,6 +808,39 @@ export function armarAnalisisCombustible(opts: {
       };
     }),
   };
+
+  const ptsPor100Km = r.levelDropKm > 0 ? (100 * r.levelDropPts) / r.levelDropKm : null;
+  const desviaciones: DesviacionParaGuardar[] = analisis.deviations.map((d, i) => {
+    const detalle = resultado.desviaciones[i] as AnalisisCombustible['desviaciones'][number];
+    const movimiento = resultado.movimientos.find((m) => m.desde === detalle.desde);
+    const evidencia = deviationEvidence(opts.puntos, analisis, d, {
+      dayStartMs: inicioDiaSantiago(new Date(d.startMs)).getTime(),
+      // Hasta las 00:00 del día siguiente al del fin.
+      dayEndMs: inicioDiaSantiago(
+        new Date(inicioDiaSantiago(new Date(d.endMs)).getTime() + 26 * 3_600_000),
+      ).getTime(),
+      records: registros,
+      periodPtsPer100Km: ptsPor100Km,
+    });
+    return {
+      inicio: new Date(d.startMs),
+      fin: new Date(d.endMs),
+      estado: detalle.estado,
+      datos: {
+        detalle,
+        lugar: movimiento
+          ? (resultado.lugares[movimiento.lugar]?.nombre ?? null)
+          : nombreDeLugar(resultado.lugares, d),
+        umbral_puntos: resultado.resumen.umbral_puntos,
+        tiene_contador_motor: tieneContador,
+        origen_calibracion: resultado.calibracion.origen,
+        analisis_calculado_en: resultado.calculado_en,
+      },
+      evidencia: evidenciaGuardable(evidencia, resultado.lugares),
+      evidenciaCompleta: opts.hasta.getTime() >= d.endMs + EVIDENCE_AROUND_MS,
+    };
+  });
+  return { analisis: resultado, desviaciones };
 }
 
 export interface VehiculoParaAnalisis {
@@ -652,6 +862,13 @@ export interface DepsAnalisisFlota {
     empresaId: string;
     analisis: AnalisisCombustible;
   }) => Promise<void>;
+  /** Guarda las desviaciones del camión con su evidencia. Devuelve cuántas quedaron escritas. */
+  guardarDesviaciones?: (fila: {
+    vehiculoId: string;
+    empresaId: string;
+    desviaciones: DesviacionParaGuardar[];
+    ahora: Date;
+  }) => Promise<number>;
 }
 
 interface LoggerMinimo {
@@ -671,6 +888,8 @@ export async function analizarCombustibleFlota(opts: {
   analizados: number;
   fallidos: number;
   confirmadas: number;
+  /** Desviaciones escritas en `desviaciones_combustible` en esta corrida. */
+  desviacionesGuardadas: number;
   detectadas: Record<FuenteDetectada, number>;
 }> {
   const hasta = opts.ahora;
@@ -678,6 +897,7 @@ export async function analizarCombustibleFlota(opts: {
   let analizados = 0;
   let fallidos = 0;
   let confirmadas = 0;
+  let desviacionesGuardadas = 0;
   const detectadas: Record<FuenteDetectada, number> = {
     contador_y_nivel: 0,
     contador: 0,
@@ -702,7 +922,7 @@ export async function analizarCombustibleFlota(opts: {
         lugaresConNombre = (await opts.deps.leerLugaresConNombre?.(vehiculo.empresaId)) ?? [];
         lugaresPorEmpresa.set(vehiculo.empresaId, lugaresConNombre);
       }
-      const analisis = armarAnalisisCombustible({
+      const { analisis, desviaciones } = armarAnalisisYDesviaciones({
         puntos,
         capacidadDeclaradaL: vehiculo.capacidadEstanqueL,
         fuenteCombustibleCan: vehiculo.fuenteCombustibleCan,
@@ -716,6 +936,23 @@ export async function analizarCombustibleFlota(opts: {
       await opts.deps.guardar({ vehiculoId: vehiculo.id, empresaId: vehiculo.empresaId, analisis });
       analizados += 1;
       confirmadas += analisis.desviaciones.filter((d) => d.estado === 'confirmada').length;
+      if (opts.deps.guardarDesviaciones && desviaciones.length > 0) {
+        // El análisis ya quedó guardado: si esto falla, la corrida siguiente
+        // vuelve a encontrar la desviación mientras siga en la ventana.
+        try {
+          desviacionesGuardadas += await opts.deps.guardarDesviaciones({
+            vehiculoId: vehiculo.id,
+            empresaId: vehiculo.empresaId,
+            desviaciones,
+            ahora: opts.ahora,
+          });
+        } catch (err) {
+          opts.logger.error(
+            { err, vehiculoId: vehiculo.id, desviaciones: desviaciones.length },
+            'guardar las desviaciones de combustible falló para un camión',
+          );
+        }
+      }
     } catch (err) {
       fallidos += 1;
       opts.logger.error(
@@ -725,10 +962,10 @@ export async function analizarCombustibleFlota(opts: {
     }
   }
   opts.logger.info(
-    { analizados, fallidos, confirmadas, detectadas },
+    { analizados, fallidos, confirmadas, desviacionesGuardadas, detectadas },
     'análisis de combustible de la flota listo',
   );
-  return { analizados, fallidos, confirmadas, detectadas };
+  return { analizados, fallidos, confirmadas, desviacionesGuardadas, detectadas };
 }
 
 /** Las dependencias reales del trabajo, contra la base. */
@@ -797,6 +1034,7 @@ export function depsAnalisisDb(db: Db): DepsAnalisisFlota {
       return filas.map((f) => ({ nombre: f.nombre, lat: Number(f.lat), lng: Number(f.lng) }));
     },
     guardar: (fila) => guardarAnalisisCombustible(db, fila),
+    guardarDesviaciones: (fila) => guardarDesviaciones(db, fila),
   };
 }
 

@@ -1,5 +1,20 @@
-import { type FuentesCert, embeberFuentes } from '@booster-ai/certificate-generator/fuentes';
-import { type Color, PDFDocument, type PDFFont, type PDFPage, PDFString, rgb } from 'pdf-lib';
+import type { Color } from 'pdf-lib';
+import { rgb } from 'pdf-lib';
+import {
+  AMBAR,
+  ANCHO,
+  FONDO,
+  GRIS,
+  LINEA,
+  type Lienzo,
+  MARGEN,
+  SOMBRA,
+  UTIL,
+  VERDE,
+  abrirLienzo,
+  dibujarPies,
+  partirEnLineas,
+} from './lienzo.js';
 import type {
   FilaRespaldo,
   GraficoNivel,
@@ -12,20 +27,6 @@ import type {
  * viene resuelto en el modelo.
  */
 
-const ANCHO = 612;
-const ALTO = 792;
-const MARGEN = 48;
-const UTIL = ANCHO - 2 * MARGEN;
-const PIE_ALTO = 34;
-
-const VERDE = rgb(0x16 / 255, 0x80 / 255, 0x47 / 255);
-const AMBAR = rgb(0xb4 / 255, 0x53 / 255, 0x09 / 255);
-const TINTA = rgb(0.13, 0.15, 0.17);
-const GRIS = rgb(0.42, 0.45, 0.48);
-const LINEA = rgb(0.86, 0.88, 0.9);
-const FONDO = rgb(0.96, 0.97, 0.97);
-const SOMBRA = rgb(0.93, 0.93, 0.9);
-
 const COLOR_RESULTADO: Record<TipoResultado, Color> = {
   sin_desviacion: VERDE,
   con_desviacion: AMBAR,
@@ -37,102 +38,6 @@ const COLOR_TONO: Record<FilaRespaldo['tono'], Color> = {
   neutro: GRIS,
   alerta: AMBAR,
 };
-
-/** Parte un texto en líneas que caben en `ancho`. Una palabra más ancha queda sola. */
-export function partirEnLineas(
-  texto: string,
-  fuente: Pick<PDFFont, 'widthOfTextAtSize'>,
-  tamano: number,
-  ancho: number,
-): string[] {
-  const lineas: string[] = [];
-  let actual = '';
-  for (const palabra of texto.split(/\s+/).filter((p) => p !== '')) {
-    const candidata = actual === '' ? palabra : `${actual} ${palabra}`;
-    if (actual !== '' && fuente.widthOfTextAtSize(candidata, tamano) > ancho) {
-      lineas.push(actual);
-      actual = palabra;
-    } else {
-      actual = candidata;
-    }
-  }
-  if (actual !== '') {
-    lineas.push(actual);
-  }
-  return lineas;
-}
-
-class Lienzo {
-  pagina: PDFPage;
-  /** Borde superior libre, en puntos desde abajo. */
-  y = ALTO - MARGEN;
-
-  constructor(
-    readonly doc: PDFDocument,
-    readonly fuentes: FuentesCert,
-  ) {
-    this.pagina = doc.addPage([ANCHO, ALTO]);
-  }
-
-  /** Abre una página si no quedan `alto` puntos. Devuelve si la abrió. */
-  asegurar(alto: number): boolean {
-    if (this.y - alto >= MARGEN + PIE_ALTO) {
-      return false;
-    }
-    this.pagina = this.doc.addPage([ANCHO, ALTO]);
-    this.y = ALTO - MARGEN;
-    return true;
-  }
-
-  texto(
-    texto: string,
-    x: number,
-    y: number,
-    tamano: number,
-    fuente: PDFFont = this.fuentes.regular,
-    color: Color = TINTA,
-  ): void {
-    this.pagina.drawText(texto, { x, y, size: tamano, font: fuente, color });
-  }
-
-  textoDerecha(texto: string, xDerecha: number, y: number, tamano: number, fuente: PDFFont): void {
-    this.texto(texto, xDerecha - fuente.widthOfTextAtSize(texto, tamano), y, tamano, fuente);
-  }
-
-  /** Un párrafo desde `this.y` hacia abajo. Avanza `this.y`. */
-  parrafo(
-    texto: string,
-    opts: { x?: number; ancho?: number; tamano?: number; fuente?: PDFFont; color?: Color } = {},
-  ): void {
-    const tamano = opts.tamano ?? 9.5;
-    const fuente = opts.fuente ?? this.fuentes.regular;
-    const x = opts.x ?? MARGEN;
-    const interlinea = tamano * 1.4;
-    for (const linea of partirEnLineas(texto, fuente, tamano, opts.ancho ?? UTIL - (x - MARGEN))) {
-      this.asegurar(interlinea);
-      this.texto(linea, x, this.y - tamano, tamano, fuente, opts.color ?? TINTA);
-      this.y -= interlinea;
-    }
-  }
-
-  titulo(texto: string): void {
-    this.asegurar(60);
-    this.y -= 10;
-    this.texto(texto, MARGEN, this.y - 11, 11, this.fuentes.bold);
-    this.y -= 20;
-  }
-
-  enlace(x: number, y: number, ancho: number, alto: number, url: string): void {
-    const anotacion = this.doc.context.obj({
-      Type: 'Annot',
-      Subtype: 'Link',
-      Rect: [x, y, x + ancho, y + alto],
-      Border: [0, 0, 0],
-      A: { Type: 'Action', S: 'URI', URI: PDFString.of(url) },
-    });
-    this.pagina.node.addAnnot(this.doc.context.register(anotacion));
-  }
-}
 
 function dibujarEncabezado(l: Lienzo, m: ModeloInformePeriodo): void {
   l.texto(m.titulo, MARGEN, l.y - 18, 18, l.fuentes.bold);
@@ -379,40 +284,11 @@ function dibujarRespaldo(l: Lienzo, m: ModeloInformePeriodo): void {
   }
 }
 
-function dibujarPies(l: Lienzo, pie: string): void {
-  const paginas = l.doc.getPages();
-  paginas.forEach((pagina, i) => {
-    pagina.drawLine({
-      start: { x: MARGEN, y: MARGEN + 14 },
-      end: { x: ANCHO - MARGEN, y: MARGEN + 14 },
-      thickness: 0.5,
-      color: LINEA,
-    });
-    pagina.drawText(pie, { x: MARGEN, y: MARGEN, size: 7.5, font: l.fuentes.regular, color: GRIS });
-    const numero = `Página ${i + 1} de ${paginas.length}`;
-    pagina.drawText(numero, {
-      x: ANCHO - MARGEN - l.fuentes.regular.widthOfTextAtSize(numero, 7.5),
-      y: MARGEN,
-      size: 7.5,
-      font: l.fuentes.regular,
-      color: GRIS,
-    });
-  });
-}
-
 export async function generarPdfInformePeriodo(
   modelo: ModeloInformePeriodo,
   emitidoEn: Date,
 ): Promise<Uint8Array> {
-  const doc = await PDFDocument.create();
-  doc.setTitle(modelo.titulo);
-  doc.setAuthor('Booster');
-  doc.setCreator('Booster Fleet');
-  doc.setProducer('Booster Fleet');
-  doc.setLanguage('es-CL');
-  doc.setCreationDate(emitidoEn);
-  doc.setModificationDate(emitidoEn);
-  const l = new Lienzo(doc, await embeberFuentes(doc));
+  const l = await abrirLienzo(modelo.titulo, emitidoEn);
 
   dibujarEncabezado(l, modelo);
   dibujarResultado(l, modelo);
@@ -465,5 +341,5 @@ export async function generarPdfInformePeriodo(
   }
 
   dibujarPies(l, modelo.pie);
-  return doc.save();
+  return l.doc.save();
 }
