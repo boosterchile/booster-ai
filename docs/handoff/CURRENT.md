@@ -2,7 +2,7 @@
 
 **Última actualización**: 2026-12-06 · America/Santiago (release del 2026-12-05 con recuperar la clave, #1240 y la entrega 1 del informe de combustible).
 **Prod**: `769b8afa` (Release on request [47577839083](https://github.com/boosterchile/booster-ai/actions/runs/47577839083), terminado con éxito el 2026-12-06 01:54Z, solicitud #1249). Lleva restablecer y recuperar la clave (#1236, #1237), #1240, #1248 y la entrega 1 del informe de combustible (#1246, análisis versión 6); sin migraciones. De esa corrida esta nota solo comprobó el resultado en GitHub: revisiones, tráfico y los pasos «Tras desplegar» quedan por anotar. Antes: `55117759` (2026-12-05 21:32Z, frente 4 con la migración 0103) y `83e3b494` (2026-12-02 22:27Z).
-**`main`**: `b70db12a`, un commit de documentación sobre prod (#1245). Sin corridas de «Release on request» en espera (la de la solicitud #1239 quedó cancelada). Con un release en espera no se fusiona nada a `main`: cada fusión lo vence (pasó dos veces el 2026-12-05). **`terraform apply` pendiente del PO**: el Scheduler `cierre-plazos-asignacion` (#1160, una alta, sin IAM). El bucket de #1204 está aplicado en prod y staging (2026-12-01).
+**`main`**: `f1b3f6da`, dos commits sobre prod: #1245 (documentación) y #1247 (textos del panel de Solicitudes, sin desplegar). Sin corridas de «Release on request» en espera (la de la solicitud #1239 quedó cancelada). Con un release en espera no se fusiona nada a `main`: cada fusión lo vence (pasó dos veces el 2026-12-05). **`terraform apply` pendiente del PO**: el Scheduler `cierre-plazos-asignacion` (#1160, una alta, sin IAM). El bucket de #1204 está aplicado en prod y staging (2026-12-01).
 **Contrato**: `CLAUDE.md`. Frentes: `docs/frentes-vivos.md`.
 
 ## Restablecer la clave desde el panel
