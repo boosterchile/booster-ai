@@ -431,7 +431,7 @@ function AltaExencionForm({
       <p className="mt-1 max-w-3xl text-neutral-600 text-sm">
         Emite el enlace para un cliente que no pasa por caja: piloto, camión exento o factura por
         transferencia. La persona completa su empresa, su RUT y elige su clave de 6 dígitos. La
-        empresa queda pendiente de verificación hasta que la actives.
+        empresa queda activa al completar el alta.
       </p>
       <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">
         <label className="flex flex-1 flex-col gap-1 text-neutral-700 text-sm">
@@ -568,18 +568,17 @@ function OnboardingLinkPanel({
         </Button>
       </div>
 
-      {/* T2.0 — link de acceso. Va segundo porque el orden de uso es: primero
-          define su contraseña (esto verifica su email), después abre el alta.
-          Sin él, el aprobado no tiene forma de autenticarse y el link de
-          arriba le devuelve 403 `email_not_verified`. */}
+      {/* T2.0 — link de acceso (define una contraseña de Firebase). Opcional:
+          desde alta-cliente-autocontenida §8 el alta con el link de arriba no
+          pide sesión ni correo verificado. */}
       {info.accessLink && (
         <div className="mt-4 border-amber-200 border-t pt-3">
           <div className="font-medium text-amber-900 text-sm">
-            Paso 1 — enlace de acceso (define su contraseña)
+            Enlace para definir contraseña (opcional)
           </div>
           <p className="mt-0.5 text-amber-800 text-xs">
-            Envíale primero este enlace: al usarlo define su contraseña y queda verificado su
-            correo. Recién después podrá abrir el enlace de alta de arriba.
+            No hace falta para el alta: con el enlace de arriba la persona crea su empresa, su RUT y
+            su clave de 6 dígitos.
           </p>
           <div className="mt-2 flex items-center gap-2">
             {accessClipboardFailed ? (
