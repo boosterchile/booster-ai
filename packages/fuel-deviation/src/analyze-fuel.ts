@@ -33,7 +33,7 @@ export const CONFIRM_MIN_L = 30;
 export const CONFIRM_MIN_SHARE_OF_ENGINE = 0.25;
 /** The balance window: settled level 2 to 2.5 h before and after the stop. */
 const BALANCE_NEAR_MS = 120 * MINUTE_MS;
-const BALANCE_FAR_MS = 150 * MINUTE_MS;
+export const BALANCE_FAR_MS = 150 * MINUTE_MS;
 export const CALIBRATION_MIN_CYCLES = 3;
 const CYCLE_MIN_DROP_PTS = 10;
 const CYCLE_EDGE_MS = 10 * MINUTE_MS;
@@ -55,7 +55,8 @@ function isPartial(refuel: Stop): boolean {
   return refuel.levelEndPct < FULL_TANK_PCT;
 }
 
-function settleMs(refuel: Stop): number {
+/** How long the reading takes to settle after this refuel. */
+export function settleMs(refuel: Stop): number {
   return isPartial(refuel) ? SETTLE_AFTER_PARTIAL_MS : SETTLE_AFTER_FULL_MS;
 }
 
@@ -141,7 +142,7 @@ function netPts(stop: Stop, lpp: number | null): number {
   return stop.dropPts - (stop.engineL != null && lpp ? stop.engineL / lpp : 0);
 }
 
-function recovers(stop: Stop): boolean {
+export function recovers(stop: Stop): boolean {
   return stop.levelAfterPct != null && stop.levelAfterPct - stop.levelEndPct >= stop.dropPts / 2;
 }
 

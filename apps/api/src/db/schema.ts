@@ -3932,3 +3932,54 @@ export const analisisCombustible = pgTable(
   }),
 );
 export type AnalisisCombustibleRow = typeof analisisCombustible.$inferSelect;
+
+/**
+ * Desviaciones de combustible guardadas (entrega 2 de
+ * `.specs/informe-combustible-descargable`, D3). El trabajo del análisis crea
+ * una fila por desviación la primera vez que la encuentra y la refresca hasta
+ * que queda confirmada con su ventana de evidencia completa (`congelada_en`)
+ * o sale de la ventana de 30 días. `datos` y `evidencia` se validan con
+ * `datosDesviacionSchema` y `evidenciaDesviacionSchema`. La resolución (D2)
+ * la escribe Booster.
+ */
+export const desviacionesCombustible = pgTable(
+  'desviaciones_combustible',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    vehiculoId: uuid('vehiculo_id')
+      .notNull()
+      .references(() => vehicles.id, { onDelete: 'cascade' }),
+    empresaId: uuid('empresa_id')
+      .notNull()
+      .references(() => empresas.id, { onDelete: 'cascade' }),
+    inicio: timestamp('inicio', { withTimezone: true }).notNull(),
+    fin: timestamp('fin', { withTimezone: true }).notNull(),
+    estado: text('estado').notNull(),
+    datos: jsonb('datos').notNull(),
+    evidencia: jsonb('evidencia').notNull(),
+    creadaEn: timestamp('creada_en', { withTimezone: true }).notNull().defaultNow(),
+    actualizadaEn: timestamp('actualizada_en', { withTimezone: true }).notNull().defaultNow(),
+    congeladaEn: timestamp('congelada_en', { withTimezone: true }),
+    resolucion: text('resolucion'),
+    causa: text('causa'),
+    resueltaEn: timestamp('resuelta_en', { withTimezone: true }),
+    resueltaPor: uuid('resuelta_por').references(() => users.id, { onDelete: 'set null' }),
+  },
+  (table) => ({
+    vehiculoInicioUq: uniqueIndex('uq_desviaciones_combustible_vehiculo_inicio').on(
+      table.vehiculoId,
+      table.inicio,
+    ),
+    empresaIdx: index('idx_desviaciones_combustible_empresa').on(table.empresaId),
+    estadoCheck: check(
+      'chk_desviaciones_combustible_estado',
+      sql`${table.estado} IN ('confirmada', 'sin_confirmar', 'descartada')`,
+    ),
+    resolucionCheck: check(
+      'chk_desviaciones_combustible_resolucion',
+      sql`(${table.resolucion} IS NULL AND ${table.causa} IS NULL AND ${table.resueltaEn} IS NULL)
+        OR (${table.resolucion} IN ('confirmada', 'explicada') AND ${table.causa} IS NOT NULL AND ${table.resueltaEn} IS NOT NULL)`,
+    ),
+  }),
+);
+export type DesviacionCombustibleRow = typeof desviacionesCombustible.$inferSelect;
