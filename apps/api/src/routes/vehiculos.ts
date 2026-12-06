@@ -1,4 +1,4 @@
-import { informePeriodoPdf } from '@booster-ai/fuel-report';
+import { informeDesviacionPdf, informePeriodoPdf } from '@booster-ai/fuel-report';
 import type { Logger } from '@booster-ai/logger';
 import {
   AVL_ID_CAN,
@@ -14,8 +14,11 @@ import {
   chileanPlateSchema,
   crearCargaCombustibleBodySchema,
   derivarUnidadDesdeTipoLegacy,
+  desviacionVisibleParaCliente,
+  estadoInformeDe,
   interpretCanLvcan,
   interpretDallasTemperature,
+  listaDesviacionesVehiculoSchema,
   pedirABoosterBodySchema,
   resolverEstadoMotor,
   teltonikaImeiSchema,
@@ -61,6 +64,10 @@ import {
   registrarCargaCombustible,
 } from '../services/cargas-combustible.js';
 import { obtenerTemperaturaAmbiente } from '../services/clima-ambiente-cache.js';
+import {
+  desviacionDeVehiculo,
+  listarDesviacionesDeVehiculo,
+} from '../services/desviaciones-combustible.js';
 import { obtenerTrazaVehiculo } from '../services/obtener-traza-vehiculo.js';
 import { pedirABooster } from '../services/solicitudes-booster.js';
 import { queryUltimaPosicionGpsValida } from '../services/ultima-posicion-gps.js';
@@ -434,6 +441,7 @@ const cargaCombustibleRegistradaCounter = getBusinessCounter('carga_combustible_
 const cargaCombustibleAnuladaCounter = getBusinessCounter('carga_combustible_anulada_total');
 const LIMITE_CARGAS_COMBUSTIBLE = 100;
 const informesCombustibleCounter = getBusinessCounter('informes_combustible_descargados_total');
+const desviacionesListadasCounter = getBusinessCounter('desviaciones_combustible_listadas_total');
 
 /** El índice único compara al minuto: la misma carga con otros segundos es la misma. */
 function truncarAlMinuto(fecha: Date): Date {
@@ -1072,6 +1080,133 @@ export function createVehiculosRoutes(opts: {
           'Content-Type': 'application/pdf',
           'Content-Disposition': disposicionAdjunto(
             `informe-combustible-${vehiculo.patente}-${dia}.pdf`,
+          ),
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'private, no-store',
+        });
+      },
+    );
+  });
+
+  // ---------------------------------------------------------------------
+  // Desviaciones guardadas (`.specs/informe-combustible-descargable`,
+  // Entrega 2). La empresa ve las confirmadas y las que Booster resolvió
+  // (D1); cualquier otra responde 404, igual que una que no existe. Salen
+  // de la desviación guardada: no leen el análisis ni la telemetría.
+  // ---------------------------------------------------------------------
+  const desviacionNoEncontrada = (c: Context) =>
+    c.json({ error: 'desviacion_no_encontrada', code: 'desviacion_no_encontrada' }, 404);
+
+  async function vehiculoConPatente(vehiculoId: string, empresaId: string) {
+    const [vehiculo] = await opts.db
+      .select({ id: vehicles.id, patente: vehicles.plate })
+      .from(vehicles)
+      .where(and(eq(vehicles.id, vehiculoId), eq(vehicles.empresaId, empresaId)))
+      .limit(1);
+    return vehiculo ?? null;
+  }
+
+  app.get('/:id/desviaciones', async (c) => {
+    const auth = requireAuth(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const id = vehiculoIdSchema.safeParse(c.req.param('id'));
+    if (!id.success) {
+      return vehiculoNoEncontrado(c);
+    }
+    const vehiculoId = id.data;
+    const empresaId = auth.activeMembership.empresa.id;
+    return withBusinessSpan(
+      { name: 'desviaciones_combustible.listar', attributes: { 'booster.vehicle_id': vehiculoId } },
+      async (span) => {
+        if (!(await vehiculoConPatente(vehiculoId, empresaId))) {
+          return vehiculoNoEncontrado(c);
+        }
+        const guardadas = await listarDesviacionesDeVehiculo(opts.db, vehiculoId);
+        const desviaciones = guardadas
+          .map((d) => ({ d, resolucion: d.resolucion?.tipo ?? null }))
+          .filter(({ d, resolucion }) =>
+            desviacionVisibleParaCliente({ estado: d.estado, resolucion }),
+          )
+          .map(({ d, resolucion }) => ({
+            id: d.id,
+            desde: d.desde,
+            hasta: d.hasta,
+            lat: d.datos.detalle.lat,
+            lng: d.datos.detalle.lng,
+            lugar: d.datos.lugar,
+            baja_puntos: d.datos.detalle.baja_puntos,
+            faltante_l: d.datos.detalle.faltante_l,
+            tolerancia_l: d.datos.detalle.tolerancia_l,
+            estado: estadoInformeDe({ estado: d.estado, resolucion }),
+          }));
+        desviacionesListadasCounter.add(1);
+        setResultAttributes(span, {
+          'booster.desviaciones_combustible.total': desviaciones.length,
+        });
+        return c.json(listaDesviacionesVehiculoSchema.parse({ desviaciones }));
+      },
+    );
+  });
+
+  app.get('/:id/desviaciones/:desviacionId/informe', async (c) => {
+    const auth = requireAuth(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const id = vehiculoIdSchema.safeParse(c.req.param('id'));
+    const desviacionIdLeido = vehiculoIdSchema.safeParse(c.req.param('desviacionId'));
+    if (!id.success) {
+      return vehiculoNoEncontrado(c);
+    }
+    if (!desviacionIdLeido.success) {
+      return desviacionNoEncontrada(c);
+    }
+    const vehiculoId = id.data;
+    const desviacionId = desviacionIdLeido.data;
+    const empresa = auth.activeMembership.empresa;
+    return withBusinessSpan(
+      {
+        name: 'informe_combustible.desviacion',
+        attributes: { 'booster.vehicle_id': vehiculoId, 'booster.desviacion_id': desviacionId },
+      },
+      async (span) => {
+        const vehiculo = await vehiculoConPatente(vehiculoId, empresa.id);
+        if (!vehiculo) {
+          informesCombustibleCounter.add(1, { tipo: 'desviacion', resultado: 'no_encontrado' });
+          return vehiculoNoEncontrado(c);
+        }
+        const desviacion = await desviacionDeVehiculo(opts.db, vehiculo.id, desviacionId);
+        if (
+          !desviacion ||
+          !desviacionVisibleParaCliente({
+            estado: desviacion.estado,
+            resolucion: desviacion.resolucion?.tipo ?? null,
+          })
+        ) {
+          informesCombustibleCounter.add(1, { tipo: 'desviacion', resultado: 'no_encontrado' });
+          setResultAttributes(span, { 'booster.informe_combustible.resultado': 'no_encontrado' });
+          return desviacionNoEncontrada(c);
+        }
+        const pdf = await informeDesviacionPdf({
+          patente: vehiculo.patente,
+          empresa: empresa.legalName,
+          desviacion,
+          emitidoEn: new Date(),
+        });
+        informesCombustibleCounter.add(1, { tipo: 'desviacion', resultado: 'descargado' });
+        setResultAttributes(span, {
+          'booster.informe_combustible.resultado': 'descargado',
+          'booster.informe_combustible.bytes': pdf.byteLength,
+        });
+        const dia = new Date(desviacion.desde).toLocaleDateString('en-CA', {
+          timeZone: 'America/Santiago',
+        });
+        return c.body(new Uint8Array(pdf), 200, {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': disposicionAdjunto(
+            `informe-desviacion-${vehiculo.patente}-${dia}.pdf`,
           ),
           'X-Content-Type-Options': 'nosniff',
           'Cache-Control': 'private, no-store',

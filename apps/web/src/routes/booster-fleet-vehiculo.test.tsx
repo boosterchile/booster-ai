@@ -228,8 +228,15 @@ function entrar(
   datos: PanelBoosterFleet = panel(),
   lista: unknown = trayectos(),
   sinDato: unknown = { trayectos: [] },
+  desviaciones: unknown = { desviaciones: [] },
 ) {
   const get = vi.spyOn(api, 'get').mockImplementation(async (url: string) => {
+    if (url.endsWith('/desviaciones')) {
+      if (desviaciones instanceof Error) {
+        throw desviaciones;
+      }
+      return desviaciones as never;
+    }
     if (url.startsWith('/trayectos-teltonika')) {
       return (url.includes('combustible=sin_dato') ? sinDato : lista) as never;
     }
@@ -623,6 +630,140 @@ describe('sección de Booster Fleet en la ficha del camión', () => {
       ),
     );
     expect(getBlob).toHaveBeenCalledTimes(2);
+  });
+
+  describe('informe de desviación', () => {
+    const ACTUAL = '33333333-3333-4333-8333-333333333333';
+    const ANTERIOR = '44444444-4444-4444-8444-444444444444';
+    function guardadas(desdeActual: string) {
+      return {
+        desviaciones: [
+          {
+            id: ACTUAL,
+            desde: desdeActual,
+            hasta: '2026-11-13T06:16:00.000Z',
+            lat: -33.4,
+            lng: -70.6,
+            lugar: null,
+            baja_puntos: 15,
+            faltante_l: 62,
+            tolerancia_l: 9.5,
+            estado: 'confirmada',
+          },
+          {
+            id: ANTERIOR,
+            desde: '2026-10-20T14:05:00.000Z',
+            hasta: '2026-10-20T15:10:00.000Z',
+            lat: -33.5,
+            lng: -70.7,
+            lugar: 'Bodega Norte',
+            baja_puntos: 12,
+            faltante_l: null,
+            tolerancia_l: null,
+            estado: 'explicada',
+          },
+        ],
+      };
+    }
+    function conDesviaciones(lista: unknown) {
+      const datos = panel();
+      const desde = datos.combustible.vehiculos[0]?.desviacion?.desde ?? '';
+      return {
+        desde,
+        ...entrar(
+          datos,
+          trayectos(),
+          { trayectos: [] },
+          lista === 'guardadas' ? guardadas(desde) : lista,
+        ),
+      };
+    }
+
+    it('el bloque de la desviación descarga el informe de la desviación guardada', async () => {
+      const pdf = new Blob(['%PDF-1.7'], { type: 'application/pdf' });
+      const getBlob = vi.spyOn(api, 'getBlob').mockResolvedValue(pdf);
+      vi.stubGlobal(
+        'URL',
+        Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:d'), revokeObjectURL: vi.fn() }),
+      );
+      let nombre = '';
+      const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+        this: HTMLAnchorElement,
+      ) {
+        nombre = this.download;
+      });
+      const { get } = conDesviaciones('guardadas');
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Descargar informe de la desviación' }),
+      );
+      await waitFor(() => expect(click).toHaveBeenCalled());
+      expect(get.mock.calls.map((c) => c[0])).toContain(`/vehiculos/${VEHICULO}/desviaciones`);
+      expect(getBlob.mock.calls[0]?.[0]).toBe(
+        `/vehiculos/${VEHICULO}/desviaciones/${ACTUAL}/informe`,
+      );
+      expect(nombre).toMatch(/^informe-desviacion-.+-2026-11-13\.pdf$/);
+    });
+
+    it('lista las desviaciones anteriores, sin repetir la del bloque, y descarga cada una', async () => {
+      const getBlob = vi.spyOn(api, 'getBlob').mockResolvedValue(new Blob(['%PDF-1.7']));
+      vi.stubGlobal(
+        'URL',
+        Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:d'), revokeObjectURL: vi.fn() }),
+      );
+      const click = vi
+        .spyOn(HTMLAnchorElement.prototype, 'click')
+        .mockImplementation(() => undefined);
+      conDesviaciones('guardadas');
+      const seccion = await screen.findByRole('region', { name: 'Desviaciones anteriores' });
+      const filas = within(seccion).getAllByRole('listitem');
+      expect(filas).toHaveLength(1);
+      expect(filas[0]).toHaveTextContent('Bodega Norte');
+      expect(filas[0]).toHaveTextContent('Explicada');
+      expect(filas[0]).toHaveTextContent('Bajó 12 puntos');
+      await userEvent.click(within(seccion).getByRole('button', { name: /Descargar informe/ }));
+      await waitFor(() => expect(click).toHaveBeenCalled());
+      expect(getBlob.mock.calls[0]?.[0]).toBe(
+        `/vehiculos/${VEHICULO}/desviaciones/${ANTERIOR}/informe`,
+      );
+    });
+
+    it('sin desviación guardada no hay botón en el bloque ni lista', async () => {
+      conDesviaciones({ desviaciones: [] });
+      await screen.findByText('2 trayectos');
+      expect(
+        screen.queryByRole('button', { name: 'Descargar informe de la desviación' }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('region', { name: 'Desviaciones anteriores' }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('si la lista falla o no tiene la forma esperada, lo dice y la ficha sigue', async () => {
+      conDesviaciones(new Error('sin red'));
+      expect(
+        await screen.findByText('No se pudieron cargar las desviaciones guardadas.'),
+      ).toBeInTheDocument();
+      expect(screen.getByText('2 trayectos')).toBeInTheDocument();
+    });
+
+    it('si la descarga falla, lo dice', async () => {
+      vi.spyOn(api, 'getBlob').mockRejectedValue(
+        new ApiError(404, 'desviacion_no_encontrada', null),
+      );
+      conDesviaciones('guardadas');
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Descargar informe de la desviación' }),
+      );
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'No se pudo descargar el informe de la desviación. Inténtalo de nuevo.',
+      );
+    });
+
+    it('con desviaciones guardadas no hay violaciones de accesibilidad', async () => {
+      const { container } = conDesviaciones('guardadas');
+      await screen.findByRole('region', { name: 'Desviaciones anteriores' });
+      expect((await axe(container)).violations).toEqual([]);
+    });
   });
 
   it('el detalle no tiene violaciones de accesibilidad', async () => {
