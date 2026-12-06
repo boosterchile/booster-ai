@@ -68,6 +68,20 @@ function analisisConConfirmada(): AnalisisCombustible {
     },
     balance_mes: null,
     consumo_nivel: null,
+    resumen: {
+      km: 0,
+      dias_con_reporte: 0,
+      dias_con_lectura: 0,
+      detenciones_detectadas: 0,
+      detenciones_evaluadas: 0,
+      umbral_puntos: 5,
+      baja_nivel_puntos: 0,
+      baja_nivel_km: 0,
+      tramos_sin_dato: [],
+    },
+    movimientos: [],
+    serie_nivel: { desde: null, paso_min: 30, valores: [] },
+    lugares: [],
     cargas: [],
   };
 }

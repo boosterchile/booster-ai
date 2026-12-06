@@ -3,11 +3,16 @@ import {
   type DeviationStatus,
   type FuelPoint,
   MOVING_SPEED_KMH,
+  type MovementReading,
+  type MovementReason,
+  type PeriodReport,
+  type PlaceKind,
   RECENT_READINGS,
   type SourceCensus,
   analyzeFuel,
   detectFuelSource,
   levelConsumption,
+  periodReport,
   reconcilePeriod,
   reconcileRefuels,
   stoppedSendingAtMs,
@@ -23,7 +28,11 @@ import {
   type DeteccionFuente,
   type EstadoDesviacion,
   type FuenteDetectada,
+  type LecturaMovimiento,
+  type LugarCombustible,
+  MAX_VALORES_SERIE_NIVEL,
   type MotivoDesviacion,
+  type MotivoMovimiento,
   type NivelSinCalibrarEntrada,
   VERSION_METODO_COMBUSTIBLE,
   analisisCombustibleSchema,
@@ -38,6 +47,7 @@ import {
   cargasCombustible,
   empresas,
   solicitudesBooster,
+  sucursalesEmpresa,
   telemetryPoints,
   vehicles,
 } from '../db/schema.js';
@@ -72,6 +82,34 @@ const MOTIVO: Record<DeviationReason, MotivoDesviacion> = {
   no_data: 'sin_datos',
   refuel_nearby: 'carga_cercana',
 };
+
+const LECTURA: Record<MovementReading, LecturaMovimiento> = {
+  refuel: 'carga',
+  no_deviation: 'sin_desviacion',
+  level_rise: 'subida_nivel',
+  not_evaluated: 'no_se_evalua',
+  deviation: 'desviacion',
+};
+
+const MOTIVO_MOVIMIENTO: Record<MovementReason, MotivoMovimiento> = {
+  refuel: 'carga',
+  low_level: 'nivel_bajo',
+  rise_without_reading_after: 'subida_sin_lectura_en_marcha',
+  rise_not_held: 'subida_no_se_mantiene',
+  settling: 'asentando',
+  small_rise: 'subida_menor',
+  recovers: 'se_recupera',
+  not_recovered: 'no_se_recupera',
+};
+
+const TIPO_LUGAR: Record<PlaceKind, LugarCombustible['tipo']> = {
+  base: 'base',
+  refuel: 'carga',
+  other: 'otro',
+};
+
+/** Una sucursal de la empresa a menos de esto le da su nombre al lugar. */
+export const RADIO_SUCURSAL_M = 300;
 
 const ORIGEN = {
   truck: 'camion',
@@ -332,6 +370,63 @@ export function deteccionDesdeCenso(censo: SourceCensus): DeteccionFuente {
   };
 }
 
+/** Un lugar con nombre de la empresa: una sucursal con coordenadas. */
+export interface LugarConNombre {
+  nombre: string;
+  lat: number;
+  lng: number;
+}
+
+function metrosEntre(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const dy = (a.lat - b.lat) * 111_320;
+  const dx = (a.lng - b.lng) * 111_320 * Math.cos((a.lat * Math.PI) / 180);
+  return Math.hypot(dx, dy);
+}
+
+/**
+ * Los lugares del informe con su nombre: el de la sucursal si hay una a menos
+ * de 300 m; si no, «Base habitual» (donde el camión más pernocta), «Lugar de
+ * carga» y «Lugar A», «Lugar B»… por repetición.
+ */
+export function nombrarLugares(
+  lugares: PeriodReport['places'],
+  conNombre: readonly LugarConNombre[],
+): LugarCombustible[] {
+  const cargas = lugares.filter((l) => l.kind === 'refuel').length;
+  let carga = 0;
+  const porRepeticion = lugares
+    .map((l, i) => ({ l, i }))
+    .filter(({ l }) => l.kind === 'other')
+    .sort((a, b) => b.l.movements - a.l.movements || a.i - b.i)
+    .map(({ i }) => i);
+  return lugares.map((l, i) => {
+    const base = { lat: l.lat, lng: l.lng, movimientos: l.movements };
+    const sucursal = conNombre.find((s) => metrosEntre(s, l) < RADIO_SUCURSAL_M);
+    if (sucursal) {
+      return { ...base, tipo: 'sucursal' as const, nombre: sucursal.nombre };
+    }
+    if (l.kind === 'base') {
+      return { ...base, tipo: TIPO_LUGAR.base, nombre: 'Base habitual' };
+    }
+    if (l.kind === 'refuel') {
+      carga += 1;
+      return {
+        ...base,
+        tipo: TIPO_LUGAR.refuel,
+        nombre: cargas > 1 ? `Lugar de carga ${carga}` : 'Lugar de carga',
+      };
+    }
+    const orden = porRepeticion.indexOf(i);
+    const letra = String.fromCharCode(65 + (orden % 26));
+    const vuelta = Math.floor(orden / 26);
+    return {
+      ...base,
+      tipo: TIPO_LUGAR.other,
+      nombre: `Lugar ${letra}${vuelta > 0 ? vuelta + 1 : ''}`,
+    };
+  });
+}
+
 export interface CargaParaAnalisis {
   id: string;
   cargadaEn: Date;
@@ -351,6 +446,8 @@ export function armarAnalisisCombustible(opts: {
   /** Lo que envía el equipo en la ventana (`.specs/fuente-combustible-por-datos`). */
   deteccion: DeteccionFuente;
   cargas: readonly CargaParaAnalisis[];
+  /** Sucursales de la empresa con coordenadas, para nombrar los lugares. */
+  lugaresConNombre?: readonly LugarConNombre[] | undefined;
   desde: Date;
   hasta: Date;
   ahora: Date;
@@ -422,6 +519,10 @@ export function armarAnalisisCombustible(opts: {
     }
   }
 
+  // Informe del período (`.specs/informe-combustible-descargable`, entrega 1).
+  const informe = periodReport(opts.puntos, analisis, { timeZone: ZONA });
+  const r = informe.summary;
+
   const b = analisis.stopBalance;
   return {
     version_metodo: VERSION_METODO_COMBUSTIBLE,
@@ -481,6 +582,43 @@ export function armarAnalisisCombustible(opts: {
         }
       : null,
     consumo_nivel: consumoNivel,
+    resumen: {
+      km: redondear1(r.km),
+      dias_con_reporte: r.daysWithReport,
+      dias_con_lectura: r.daysWithLevel,
+      detenciones_detectadas: r.stopsDetected,
+      detenciones_evaluadas: r.stopsEvaluated,
+      umbral_puntos: redondear1(r.thresholdPts),
+      baja_nivel_puntos: redondear1(r.levelDropPts),
+      baja_nivel_km: redondear1(r.levelDropKm),
+      tramos_sin_dato: r.gaps.map((g) => ({
+        desde: new Date(g.startMs).toISOString(),
+        hasta: new Date(g.endMs).toISOString(),
+        km: redondear1(g.km),
+      })),
+    },
+    movimientos: informe.movements.map((m) => ({
+      desde: new Date(m.startMs).toISOString(),
+      hasta: new Date(m.endMs).toISOString(),
+      lat: m.lat,
+      lng: m.lng,
+      nivel_inicio_pct: redondear1(m.levelStartPct),
+      nivel_fin_pct: redondear1(m.levelEndPct),
+      cambio_puntos: redondear1(m.changePts),
+      nivel_en_marcha_pct: m.levelAfterPct != null ? redondear1(m.levelAfterPct) : null,
+      lectura: LECTURA[m.reading],
+      motivo: MOTIVO_MOVIMIENTO[m.reason],
+      asentando_desde: iso(m.settlingSinceMs),
+      estado_desviacion: m.deviationStatus ? ESTADO[m.deviationStatus] : null,
+      lugar: m.place,
+    })),
+    serie_nivel: {
+      desde: informe.levelSeries.values.length > 0 ? iso(informe.levelSeries.startMs) : null,
+      paso_min: informe.levelSeries.stepMs / 60_000,
+      // La ventana es de 30 días: si llegara más, se quedan los más recientes.
+      valores: informe.levelSeries.values.slice(-MAX_VALORES_SERIE_NIVEL),
+    },
+    lugares: nombrarLugares(informe.places, opts.lugaresConNombre ?? []),
     cargas: opts.cargas.map((c, i) => {
       const r = conciliadas[i];
       return {
@@ -507,6 +645,8 @@ export interface DepsAnalisisFlota {
   leerCenso: (vehiculoId: string, desde: Date, hasta: Date) => Promise<SourceCensus>;
   leerSerie: (vehiculoId: string, desde: Date, hasta: Date) => Promise<FuelPoint[]>;
   leerCargas: (vehiculoId: string, desde: Date, hasta: Date) => Promise<CargaParaAnalisis[]>;
+  /** Sucursales con coordenadas de la empresa. Sin ella los lugares van por repetición. */
+  leerLugaresConNombre?: (empresaId: string) => Promise<LugarConNombre[]>;
   guardar: (fila: {
     vehiculoId: string;
     empresaId: string;
@@ -544,6 +684,7 @@ export async function analizarCombustibleFlota(opts: {
     nivel: 0,
     ninguna: 0,
   };
+  const lugaresPorEmpresa = new Map<string, LugarConNombre[]>();
   for (const vehiculo of await opts.deps.listarVehiculos()) {
     try {
       const deteccion = deteccionDesdeCenso(await opts.deps.leerCenso(vehiculo.id, desde, hasta));
@@ -556,12 +697,18 @@ export async function analizarCombustibleFlota(opts: {
           ? await opts.deps.leerSerie(vehiculo.id, desde, hasta)
           : [];
       const cargas = await opts.deps.leerCargas(vehiculo.id, desde, hasta);
+      let lugaresConNombre = lugaresPorEmpresa.get(vehiculo.empresaId);
+      if (!lugaresConNombre) {
+        lugaresConNombre = (await opts.deps.leerLugaresConNombre?.(vehiculo.empresaId)) ?? [];
+        lugaresPorEmpresa.set(vehiculo.empresaId, lugaresConNombre);
+      }
       const analisis = armarAnalisisCombustible({
         puntos,
         capacidadDeclaradaL: vehiculo.capacidadEstanqueL,
         fuenteCombustibleCan: vehiculo.fuenteCombustibleCan,
         deteccion,
         cargas,
+        lugaresConNombre,
         desde,
         hasta,
         ahora: opts.ahora,
@@ -628,6 +775,26 @@ export function depsAnalisisDb(db: Db): DepsAnalisisFlota {
         )
         .orderBy(cargasCombustible.cargadaEn);
       return filas.map((f) => ({ id: f.id, cargadaEn: f.cargadaEn, litros: Number(f.litros) }));
+    },
+    leerLugaresConNombre: async (empresaId) => {
+      // rls-allowlist: trabajo programado de Booster; la empresa es la dueña del vehículo.
+      const filas = await db
+        .select({
+          nombre: sucursalesEmpresa.nombre,
+          lat: sucursalesEmpresa.latitude,
+          lng: sucursalesEmpresa.longitude,
+        })
+        .from(sucursalesEmpresa)
+        .where(
+          and(
+            eq(sucursalesEmpresa.empresaId, empresaId),
+            eq(sucursalesEmpresa.isActive, true),
+            isNull(sucursalesEmpresa.deletedAt),
+            isNotNull(sucursalesEmpresa.latitude),
+            isNotNull(sucursalesEmpresa.longitude),
+          ),
+        );
+      return filas.map((f) => ({ nombre: f.nombre, lat: Number(f.lat), lng: Number(f.lng) }));
     },
     guardar: (fila) => guardarAnalisisCombustible(db, fila),
   };
@@ -866,14 +1033,13 @@ export function balancesMesDe(analisisPorVehiculo: ReadonlyMap<string, AnalisisC
 }
 
 /**
- * El estado de combustible de un vehículo para su ficha (`.specs/combustible-claro`):
- * qué ve el cliente, cuántas cargas lleva y si ya pidió que configuren el
- * equipo. Null sin análisis de la versión vigente.
+ * El análisis guardado de un vehículo, de la versión vigente. Null si el trabajo
+ * todavía no lo calculó con esta versión. No lee la telemetría.
  */
-export async function combustibleDeVehiculo(
+export async function analisisVigenteDeVehiculo(
   db: Pick<Db, 'select'>,
   vehiculoId: string,
-): Promise<CombustibleVehiculo | null> {
+): Promise<AnalisisCombustible | null> {
   const [fila] = await db
     // rls-allowlist: la ruta ya tomó el vehículo de la empresa activa.
     .select({ resultado: analisisCombustible.resultado })
@@ -885,7 +1051,19 @@ export async function combustibleDeVehiculo(
       ),
     )
     .limit(1);
-  const analisis = fila ? leerResultado(fila.resultado) : null;
+  return fila ? leerResultado(fila.resultado) : null;
+}
+
+/**
+ * El estado de combustible de un vehículo para su ficha (`.specs/combustible-claro`):
+ * qué ve el cliente, cuántas cargas lleva y si ya pidió que configuren el
+ * equipo. Null sin análisis de la versión vigente.
+ */
+export async function combustibleDeVehiculo(
+  db: Pick<Db, 'select'>,
+  vehiculoId: string,
+): Promise<CombustibleVehiculo | null> {
+  const analisis = await analisisVigenteDeVehiculo(db, vehiculoId);
   if (!analisis) {
     return null;
   }

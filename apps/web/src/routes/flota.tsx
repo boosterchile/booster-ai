@@ -87,13 +87,10 @@ export function vistasDeFlota(me: MeOnboarded): VistaFlota[] {
 export function PantallaFlota({
   me,
   base,
-  cabecera,
   pie,
 }: {
   me: MeOnboarded;
   base: '/app/flota' | '/app/booster-fleet';
-  /** Va arriba del panel: «Tu primer viaje» del Inicio de Booster Fleet solo. */
-  cabecera?: ReactNode;
   /** Va debajo del panel: la invitación del Inicio de Booster Fleet solo. */
   pie?: ReactNode;
 }) {
@@ -171,7 +168,6 @@ export function PantallaFlota({
   if (puedeVerBoosterFleet(me)) {
     return (
       <Layout me={me} title="Flota">
-        {cabecera}
         <PanelFlota
           vista={vista === 'combustible' || vista === 'mantenciones' ? vista : 'otra'}
           selector={selector}
