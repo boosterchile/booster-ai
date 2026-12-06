@@ -1,17 +1,23 @@
 import {
   type AnalisisCombustible,
+  CAUSA_DESVIACION_MAX,
+  CAUSA_DESVIACION_MIN,
   type DesviacionDetencion,
+  type DesviacionPlataforma,
   type FuenteDetectada,
+  type ResolucionDesviacion,
   listaAnalisisCombustiblePlataformaSchema,
+  listaDesviacionesPlataformaSchema,
 } from '@booster-ai/shared-schemas';
 import { Button } from '@booster-ai/ui-components';
-import { useQuery } from '@tanstack/react-query';
-import { Loader2 } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Download, Loader2 } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import type { z } from 'zod';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
 import { PlatformAdminFrame } from '../components/admin/PlatformAdminFrame.js';
 import { api } from '../lib/api-client.js';
+import { entregarAlNavegador } from '../lib/subir-documento.js';
 
 /**
  * `.specs/desviacion-combustible-confiable` (plan 3b): el análisis de
@@ -43,6 +49,7 @@ export function PlatformAdminCombustibleRoute() {
 type Fila = z.infer<typeof listaAnalisisCombustiblePlataformaSchema>['vehiculos'][number];
 
 const CLAVE = ['admin', 'plataforma', 'combustible'] as const;
+const CLAVE_DESVIACIONES = [...CLAVE, 'desviaciones'] as const;
 
 const FECHA = new Intl.DateTimeFormat('es-CL', {
   timeZone: 'America/Santiago',
@@ -151,6 +158,16 @@ function RevisionCombustible() {
     },
   });
 
+  /** Las desviaciones guardadas, con las que el cliente no ve (`.specs/informe-combustible-descargable`). */
+  const guardadasQ = useQuery({
+    queryKey: CLAVE_DESVIACIONES,
+    retry: false,
+    queryFn: async () => {
+      const crudo = await api.get<unknown>('/admin/plataforma/combustible/desviaciones');
+      return listaDesviacionesPlataformaSchema.parse(crudo).desviaciones;
+    },
+  });
+
   if (listaQ.isLoading) {
     return (
       <p className="mt-6 flex items-center gap-2 text-neutral-600 text-sm">
@@ -201,7 +218,15 @@ function RevisionCombustible() {
               {abierto === v.vehiculo_id && v.analisis ? (
                 <tr data-testid={`detalle-${v.patente}`} className="bg-neutral-50">
                   <td colSpan={7} className="px-3 py-4">
-                    <Detalle analisis={v.analisis} />
+                    <Detalle
+                      analisis={v.analisis}
+                      patente={v.patente}
+                      guardadas={
+                        guardadasQ.error
+                          ? null
+                          : (guardadasQ.data ?? []).filter((d) => d.vehiculo_id === v.vehiculo_id)
+                      }
+                    />
                   </td>
                 </tr>
               ) : null}
@@ -298,10 +323,10 @@ function LoQueEnvia({ deteccion }: { deteccion: AnalisisCombustible['fuente_dete
   const { contador, nivel } = deteccion;
   return (
     <section data-testid="lo-que-envia">
-      <h3 className="font-semibold text-neutral-900">
+      <h2 className="font-semibold text-neutral-900">
         Lo que envía el equipo en sus últimas {ENTERO.format(deteccion.lecturas_recientes)} lecturas
         {deteccion.en_movimiento ? ' en movimiento' : ' (no se movió en 30 días)'}
-      </h3>
+      </h2>
       <ul className="mt-1 space-y-1 text-neutral-700">
         <li>
           <span className="font-medium text-neutral-900">
@@ -332,7 +357,243 @@ function LoQueEnvia({ deteccion }: { deteccion: AnalisisCombustible['fuente_dete
   );
 }
 
-function Detalle({ analisis }: { analisis: AnalisisCombustible }) {
+const TEXTO_ESTADO_GUARDADA: Record<DesviacionPlataforma['estado'], string> = {
+  confirmada: 'Confirmada',
+  por_analizar: 'Por analizar',
+  explicada: 'Explicada',
+};
+
+/**
+ * Las desviaciones guardadas del camión: Booster descarga su informe, también
+ * de las «por analizar», y escribe la conclusión que sale en él (D2).
+ */
+function DesviacionesGuardadas({
+  patente,
+  guardadas,
+}: {
+  patente: string;
+  /** Null si la lista no se pudo leer. */
+  guardadas: DesviacionPlataforma[] | null;
+}) {
+  const [resolviendo, setResolviendo] = useState<string | null>(null);
+  const [descargando, setDescargando] = useState<string | null>(null);
+  const [errorDescarga, setErrorDescarga] = useState(false);
+
+  async function descargar(d: DesviacionPlataforma) {
+    setErrorDescarga(false);
+    setDescargando(d.id);
+    try {
+      const pdf = await api.getBlob(
+        `/admin/plataforma/combustible/desviaciones/${encodeURIComponent(d.id)}/informe`,
+      );
+      const dia = new Date(d.desde).toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+      entregarAlNavegador(pdf, `informe-desviacion-${patente}-${dia}.pdf`);
+    } catch {
+      setErrorDescarga(true);
+    } finally {
+      setDescargando(null);
+    }
+  }
+
+  return (
+    <section aria-labelledby={`guardadas-${patente}`}>
+      <h2 id={`guardadas-${patente}`} className="font-semibold text-neutral-900">
+        Desviaciones guardadas
+      </h2>
+      {guardadas == null ? (
+        <p className="mt-1 text-neutral-600">No se pudieron leer las desviaciones guardadas.</p>
+      ) : guardadas.length === 0 ? (
+        <p className="mt-1 text-neutral-600">Este camión no tiene desviaciones guardadas.</p>
+      ) : (
+        <ul className="mt-1 divide-y divide-neutral-200">
+          {guardadas.map((d) => {
+            const cuando = fecha(d.desde);
+            return (
+              <li key={d.id} className="py-2">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <span className="text-neutral-900">{cuando}</span>
+                  <span className="text-neutral-700">
+                    {d.lugar ?? `${d.lat.toFixed(4)}, ${d.lng.toFixed(4)}`}
+                  </span>
+                  <span className="text-neutral-700 tabular-nums">
+                    {d.faltante_l != null
+                      ? `Faltan ${litros(d.faltante_l)}${
+                          d.tolerancia_l != null ? ` (± ${litros(d.tolerancia_l)})` : ''
+                        }`
+                      : `Bajó ${ENTERO.format(d.baja_puntos)} puntos`}
+                  </span>
+                  <span
+                    className={
+                      d.estado === 'confirmada' ? 'font-medium text-danger-700' : 'text-neutral-900'
+                    }
+                  >
+                    {TEXTO_ESTADO_GUARDADA[d.estado]}
+                  </span>
+                  <span className="ml-auto flex flex-wrap items-center gap-3">
+                    <Button
+                      variant="link"
+                      size="inline"
+                      type="button"
+                      disabled={descargando === d.id}
+                      aria-label={`Descargar informe de la desviación del ${cuando}`}
+                      onClick={() => void descargar(d)}
+                    >
+                      <Download className="h-4 w-4" aria-hidden />{' '}
+                      {descargando === d.id ? 'Preparando…' : 'Descargar informe'}
+                    </Button>
+                    {resolviendo === d.id ? null : (
+                      <Button
+                        variant="link"
+                        size="inline"
+                        type="button"
+                        aria-label={`${
+                          d.resolucion ? 'Cambiar la resolución de' : 'Resolver'
+                        } la desviación del ${cuando}`}
+                        onClick={() => setResolviendo(d.id)}
+                      >
+                        {d.resolucion ? 'Cambiar la resolución' : 'Resolver'}
+                      </Button>
+                    )}
+                  </span>
+                </div>
+                {d.resolucion ? (
+                  <p className="mt-1 text-neutral-700">
+                    {d.resolucion.causa}{' '}
+                    <span className="text-neutral-600 text-xs">
+                      Resuelta por {d.resolucion.resuelta_por ?? 'Booster'} el{' '}
+                      {fecha(d.resolucion.resuelta_en)}
+                    </span>
+                  </p>
+                ) : null}
+                {resolviendo === d.id ? (
+                  <FormularioResolucion desviacion={d} onCerrar={() => setResolviendo(null)} />
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {errorDescarga ? (
+        <p role="alert" className="mt-2 text-danger-700">
+          No se pudo descargar el informe. Inténtalo de nuevo.
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+const OPCIONES_RESOLUCION: { valor: ResolucionDesviacion; nombre: string; ayuda: string }[] = [
+  { valor: 'confirmada', nombre: 'Confirmada', ayuda: 'Faltó combustible y no hay otra causa.' },
+  {
+    valor: 'explicada',
+    nombre: 'Explicada',
+    ayuda: 'Se encontró la causa y no falta combustible.',
+  },
+];
+
+/** La conclusión y la causa que salen en «Conclusión de Booster» del informe. */
+function FormularioResolucion({
+  desviacion,
+  onCerrar,
+}: {
+  desviacion: DesviacionPlataforma;
+  onCerrar: () => void;
+}) {
+  const cliente = useQueryClient();
+  const [resolucion, setResolucion] = useState<ResolucionDesviacion | null>(
+    desviacion.resolucion?.tipo ?? null,
+  );
+  const [causa, setCausa] = useState(desviacion.resolucion?.causa ?? '');
+  const guardar = useMutation({
+    mutationFn: (cuerpo: { resolucion: ResolucionDesviacion; causa: string }) =>
+      api.post<unknown>(
+        `/admin/plataforma/combustible/desviaciones/${encodeURIComponent(desviacion.id)}/resolucion`,
+        cuerpo,
+      ),
+    onSuccess: async () => {
+      await cliente.invalidateQueries({ queryKey: CLAVE_DESVIACIONES });
+      onCerrar();
+    },
+  });
+  const causaLista = causa.trim();
+  const lista = resolucion != null && causaLista.length >= CAUSA_DESVIACION_MIN;
+  const idCausa = `causa-${desviacion.id}`;
+
+  return (
+    <form
+      className="mt-2 space-y-3 rounded-md border border-neutral-200 bg-white p-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (resolucion != null && lista) {
+          guardar.mutate({ resolucion, causa: causaLista });
+        }
+      }}
+    >
+      <fieldset>
+        <legend className="font-medium text-neutral-900">Conclusión</legend>
+        <div className="mt-1 flex flex-wrap gap-x-6 gap-y-2">
+          {OPCIONES_RESOLUCION.map((o) => (
+            <label key={o.valor} className="flex items-start gap-2">
+              <input
+                type="radio"
+                name={`resolucion-${desviacion.id}`}
+                className="mt-1"
+                checked={resolucion === o.valor}
+                onChange={() => setResolucion(o.valor)}
+                aria-label={o.nombre}
+              />
+              <span>
+                <span className="block text-neutral-900">{o.nombre}</span>
+                <span className="block text-neutral-600 text-xs">{o.ayuda}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <div>
+        <label htmlFor={idCausa} className="font-medium text-neutral-900">
+          Causa
+        </label>
+        <textarea
+          id={idCausa}
+          rows={3}
+          maxLength={CAUSA_DESVIACION_MAX}
+          value={causa}
+          onChange={(e) => setCausa(e.target.value)}
+          aria-describedby={`${idCausa}-ayuda`}
+          className="mt-1 block w-full rounded-md border border-neutral-300 p-2 text-neutral-900"
+        />
+        <p id={`${idCausa}-ayuda`} className="mt-1 text-neutral-600 text-xs">
+          Sale tal cual en el informe que descarga el cliente. Al menos {CAUSA_DESVIACION_MIN}{' '}
+          caracteres.
+        </p>
+      </div>
+      {guardar.isError ? (
+        <p role="alert" className="text-danger-700">
+          No se pudo guardar la resolución. Inténtalo de nuevo.
+        </p>
+      ) : null}
+      <div className="flex flex-wrap gap-3">
+        <Button type="submit" disabled={!lista || guardar.isPending}>
+          {guardar.isPending ? 'Guardando…' : 'Guardar la resolución'}
+        </Button>
+        <Button type="button" variant="secondary" onClick={onCerrar}>
+          Cancelar
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function Detalle({
+  analisis,
+  patente,
+  guardadas,
+}: {
+  analisis: AnalisisCombustible;
+  patente: string;
+  guardadas: DesviacionPlataforma[] | null;
+}) {
   const det = analisis.balance_detenciones;
   const mes = analisis.balance_mes;
   return (
@@ -340,7 +601,7 @@ function Detalle({ analisis }: { analisis: AnalisisCombustible }) {
       <LoQueEnvia deteccion={analisis.fuente_detectada} />
 
       <section>
-        <h3 className="font-semibold text-neutral-900">Bajas en una detención</h3>
+        <h2 className="font-semibold text-neutral-900">Bajas en una detención</h2>
         {analisis.desviaciones.length === 0 ? (
           <p className="mt-1 text-neutral-600">Ninguna baja pasó el umbral del camión.</p>
         ) : (
@@ -373,8 +634,10 @@ function Detalle({ analisis }: { analisis: AnalisisCombustible }) {
         )}
       </section>
 
+      <DesviacionesGuardadas patente={patente} guardadas={guardadas} />
+
       <section>
-        <h3 className="font-semibold text-neutral-900">Bajas chicas sumadas</h3>
+        <h2 className="font-semibold text-neutral-900">Bajas chicas sumadas</h2>
         <p className="mt-1 text-neutral-700">
           {plural(det.detenciones, 'detención', 'detenciones')} evaluadas
           {det.neto_l != null ? ` · neto ${litros(det.neto_l)}` : ''}
@@ -384,12 +647,12 @@ function Detalle({ analisis }: { analisis: AnalisisCombustible }) {
       </section>
 
       <section>
-        <h3 className="font-semibold text-neutral-900">Consumo por nivel</h3>
+        <h2 className="font-semibold text-neutral-900">Consumo por nivel</h2>
         <p className="mt-1 text-neutral-700">{textoConsumoNivel(analisis)}</p>
       </section>
 
       <section>
-        <h3 className="font-semibold text-neutral-900">Balance del mes</h3>
+        <h2 className="font-semibold text-neutral-900">Balance del mes</h2>
         {mes ? (
           <p className={mes.supera ? 'mt-1 font-medium text-danger-700' : 'mt-1 text-neutral-700'}>
             Cargado {litros(mes.cargado_l)} · quemado por el motor {litros(mes.motor_l)} · cambio en
@@ -409,7 +672,7 @@ function Detalle({ analisis }: { analisis: AnalisisCombustible }) {
 
       {analisis.cargas.length > 0 ? (
         <section>
-          <h3 className="font-semibold text-neutral-900">Cargas registradas</h3>
+          <h2 className="font-semibold text-neutral-900">Cargas registradas</h2>
           <ul className="mt-1 divide-y divide-neutral-200">
             {analisis.cargas.map((c) => (
               <li key={c.carga_id} className="flex flex-wrap gap-x-4 gap-y-1 py-1.5">

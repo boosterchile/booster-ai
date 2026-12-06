@@ -347,6 +347,16 @@ export async function generarPdfInformeDesviacion(
   l.y -= 8;
   l.parrafo(modelo.nota, { tamano: 8.5 });
 
+  if (modelo.conclusion) {
+    l.titulo('Conclusión de Booster');
+    l.asegurar(40);
+    l.texto(modelo.conclusion.resultado, MARGEN, l.y - 10, 10, l.fuentes.semibold);
+    l.y -= 16;
+    l.parrafo(modelo.conclusion.causa, { tamano: 9.5 });
+    l.y -= 2;
+    l.parrafo(modelo.conclusion.firma, { tamano: 8, color: GRIS });
+  }
+
   l.titulo('Estados');
   for (const estado of modelo.estados) {
     l.asegurar(14);

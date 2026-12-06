@@ -75,6 +75,8 @@ export interface ModeloInformeDesviacion {
   detenciones: { numero: number; texto: string; lat: number; lng: number; esDesviacion: boolean }[];
   cronologia: FilaCronologia[];
   comprobaciones: FilaComprobacion[];
+  /** La conclusión que escribió Booster al resolver (D2). Null si no la resolvió. */
+  conclusion: { resultado: string; causa: string; firma: string } | null;
   nota: string;
   estados: { nombre: string; significado: string }[];
   pie: string;
@@ -495,7 +497,18 @@ export function modeloInformeDesviacion(
     })),
     cronologia: cronologiaDe(d),
     comprobaciones: comprobacionesDe(d),
-    nota: 'Este informe no concluye una causa: dice qué descartan los datos y qué no. Un consumo alto también puede venir de la vía. Revisa la desviación con el conductor antes de sacar conclusiones.',
+    conclusion: d.resolucion
+      ? {
+          resultado: TITULO_ESTADO[d.resolucion.tipo],
+          causa: d.resolucion.causa,
+          firma: `Resuelta por ${
+            d.resolucion.resuelta_por ? `${d.resolucion.resuelta_por}, de Booster,` : 'Booster'
+          } el ${fechaLarga(ms(d.resolucion.resuelta_en))}.`,
+        }
+      : null,
+    nota: d.resolucion
+      ? 'Las comprobaciones son lo que dicen los datos por sí solos. La causa la escribió Booster al revisar la desviación. Un consumo alto también puede venir de la vía.'
+      : 'Este informe no concluye una causa: dice qué descartan los datos y qué no. Un consumo alto también puede venir de la vía. Revisa la desviación con el conductor antes de sacar conclusiones.',
     estados: [
       {
         nombre: 'Confirmada',
