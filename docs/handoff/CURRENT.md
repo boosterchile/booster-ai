@@ -96,6 +96,7 @@ En prod desde el 2026-11-30 (#1152, `.specs/frente6-publicar-repetir/`): publica
 - **Terraform Drift Check**: un PR con bloques `moved` lo deja en rojo hasta el `apply`. Última corrida sin diferencias anotada: [45305350284](https://github.com/boosterchile/booster-ai/actions/runs/45305350284) (2026-11-24).
 - **Conocido**: el ERROR del gateway SMS al arrancar (falta la configuración de Twilio); los 403 de `/webhooks/whatsapp` son el smoke del release (POST sin firma). Las conexiones inactivas a Postgres se cortan sin causa determinada; desde #1053 el proceso no se cae y queda el aviso «conexión inactiva del pool de Postgres terminó con error».
 - **Sin ver con sesión real**: el panel de costos del platform-admin (#1006).
+- **Export de precios a BigQuery** (`billing_export.cloud_pricing_export`, transferencia «Pricing BigQuery Transfer»): falló del 2026-11-24 al 2026-12-04 porque Google empezó a exigir `billing.accounts.getPricing` y `billing-export-sa` no tenía rol en la cuenta de facturación. El PO lo reparó el 2026-12-04: `roles/billing.viewer` (fuera de Terraform), credenciales renovadas y backfill de los 11 días, todo `SUCCEEDED`. Runbook en `.specs/acceso-gcp-sesiones-nube/spec.md` §4.1 (#1238). Nada del repo lee esa tabla; el export de costos (panel de Costos) no se vio afectado.
 - **Demo retirada** (T10-03, #748, migración 0088, 2026-11-23).
 
 ## Staging
