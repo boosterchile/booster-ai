@@ -428,10 +428,12 @@ export function confirmStop(
 
 /**
  * Whether the balance may confirm with this calibration. Measured in the truck:
- * unless it contradicts the declared capacity. Declared: only when the driving
- * of the window gives the same litres per point, within the mismatch share.
+ * unless it contradicts the declared capacity or the driving of the window.
+ * Declared: only when the driving of the window gives the same litres per
+ * point. Both comparisons use the mismatch share. A calibration measured in
+ * the truck with too little driving to compare stays verified.
  */
-function verifiedCalibration(
+export function verifiedCalibration(
   cal: Pick<Calibration, 'litersPerPoint' | 'source' | 'capacityMismatch'>,
   driving: number | null,
 ): boolean {
@@ -439,10 +441,11 @@ function verifiedCalibration(
   if (lpp == null) {
     return false;
   }
+  const drivingAgrees = driving != null && Math.abs(driving - lpp) / lpp <= CAPACITY_MISMATCH_SHARE;
   if (cal.source === 'declared') {
-    return driving != null && Math.abs(driving - lpp) / lpp <= CAPACITY_MISMATCH_SHARE;
+    return drivingAgrees;
   }
-  return !cal.capacityMismatch;
+  return !cal.capacityMismatch && (driving == null || drivingAgrees);
 }
 
 /** A drop of this many points at a stop, not recovered, is a candidate. */

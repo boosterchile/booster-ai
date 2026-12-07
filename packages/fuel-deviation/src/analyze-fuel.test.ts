@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyzeFuel } from './analyze-fuel.js';
+import { analyzeFuel, verifiedCalibration } from './analyze-fuel.js';
 import { reconcilePeriod, reconcileRefuels } from './reconcile.js';
 import { SeriesBuilder, honestCycles } from './series.fixture.js';
 import type { RefuelRecord } from './types.js';
@@ -106,6 +106,26 @@ describe('a calibration has to be verified before the balance confirms', () => {
     });
     expect(calibration.capacityMismatch).toBe(true);
     expect(calibration.verified).toBe(false);
+  });
+
+  it('measured in the truck but the driving of the window gives 21 % less: not verified', () => {
+    const cal = { litersPerPoint: 6.39, source: 'truck', capacityMismatch: false } as const;
+    expect(verifiedCalibration(cal, 5.05)).toBe(false);
+  });
+
+  it('measured in the truck and the driving of the window agrees: verified', () => {
+    const cal = { litersPerPoint: 5.41, source: 'truck', capacityMismatch: false } as const;
+    expect(verifiedCalibration(cal, 4.72)).toBe(true);
+  });
+
+  it('measured in the truck and too little driving to compare: verified, as before', () => {
+    const cal = { litersPerPoint: 6.39, source: 'truck', capacityMismatch: false } as const;
+    expect(verifiedCalibration(cal, null)).toBe(true);
+  });
+
+  it('measured in the truck, the driving agrees but the declared capacity does not: not verified', () => {
+    const cal = { litersPerPoint: 5.6, source: 'truck', capacityMismatch: true } as const;
+    expect(verifiedCalibration(cal, 5.5)).toBe(false);
   });
 
   it('declared and the driving of the window agrees with it: verified', () => {

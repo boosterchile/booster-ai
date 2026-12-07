@@ -233,6 +233,24 @@ En la primera corrida, la subida que no era carga pasaba a ser una detención no
 
 **En el camión G el control no pasa tal como está escrito.** El total de detenciones con faltante es el mismo, 4; que sean las mismas una por una se infiere de los totales, la retrospectiva no las lista. Dos estaban en una ventana cuya calibración medida (6,48 L por punto) quedaba a más de 15 % de la declarada (5,6) y por eso no podían confirmar. Sin las subidas falsas esa ventana da 6,39, entra en el margen y queda comprobada. Los tramos de marcha de esa ventana dan 5,05, a 21 % de la calibración medida.
 
+## Corrección de la guarda (decisión del PO del 2026-12-07)
+
+La calibración medida en el camión ahora también se compara con los tramos de marcha de la ventana: a más de 15 % queda sin comprobar. Sin tramos suficientes para comparar, queda como antes. Tercera corrida, el mismo día:
+
+| Camión | Calibración medida · tramos de marcha, por ventana | Con faltante y calibración comprobada | Con faltante y calibración sin comprobar |
+|---|---|---|---|
+| B | 4,28 · 4,50 — 5,11 · 4,85 | 1 | 0 |
+| G | 5,41 · 4,72 — 6,04 · 4,56 (sin comprobar) — 6,39 · 5,05 (sin comprobar) | **0** | 4 |
+| H | 5,66 · 5,44 — 5,63 · 5,50 | 0 | 0 |
+| I | declarada | 0 | 0 |
+| K | declarada, sin comprobar | 0 | 12 |
+
+**El control pasa en los cinco camiones**: 1 detención sin baja con faltante entre 1.377, contra 3 en la línea base. El costo: las ventanas con calibración comprobada bajan de 10 a 8, y la extracción simulada confirmada baja con ellas (80 L: 42 de 165; 50 L: 35 de 165; 30 L: 6 de 165). Las desviaciones reales no cambian: 0 confirmadas, 27 por analizar, 12 descartadas.
+
+En el camión G los tramos de marcha dan menos litros por punto que los ciclos entre cargas en las tres ventanas (13 %, 25 % y 21 % menos). No se sabe cuál de las dos medidas es la correcta; mientras no coincidan, el balance no confirma.
+
+Las tablas de «Control» y «Lo demás no se mueve» de esta sección son de la segunda corrida, antes de la corrección.
+
 ## Calibración de un mes a otro
 
 | Camión | Antes (de la ventana más reciente a la más antigua) | Después |
