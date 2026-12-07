@@ -184,7 +184,8 @@ describe('sum of retrospectives', () => {
     const a80 = a.simulations.find((x) => x.liters === 80);
     const b80 = b.simulations.find((x) => x.liters === 80);
     expect(sim80?.stops).toBe((a80?.stops ?? 0) + (b80?.stops ?? 0));
-  });
+    // Dos retrospectivas completas: en CI tarda más que el límite por defecto de 5 s.
+  }, 30_000);
 
   it('an empty list sums to zero', () => {
     const total = sumRetrospectives([]);
