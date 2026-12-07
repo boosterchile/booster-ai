@@ -2,7 +2,7 @@
 
 **Slug:** `metodo-combustible-cobertura`
 **Pedido:** PO, 2026-12-07: «deberías evaluar el método en profundidad» y, vista la evaluación, «Sí, escríbela» a la spec de las tres mejoras.
-**Estado:** aceptada por el PO el 2026-12-07 («Sí, como vienen»): D1 a D5 con la opción recomendada. **Enmendada el 2026-12-07** a pedido del PO («Sí, actualízala»), tras la línea base de la Entrega 0: se agrega la guarda de calibración (Mejora 0) y se reformula el control. La guarda y el control nuevo están aprobados; falta la decisión D6 (cómo se comprueba una calibración declarada).
+**Estado:** aceptada por el PO el 2026-12-07 («Sí, como vienen»): D1 a D5 con la opción recomendada. **Enmendada el 2026-12-07** a pedido del PO («Sí, actualízala»), tras la línea base de la Entrega 0: se agrega la guarda de calibración (Mejora 0) y se reformula el control. La guarda, el control nuevo y D6 con la opción recomendada quedaron aceptados el mismo día («Sí, la recomendada»).
 **Línea base:** `linea-base.md`, generada con `scripts/db/retrospectiva-combustible.sh`. Donde sus cifras difieren de las de «Problema», manda la línea base.
 **No cambia:** la regla D1 de `.specs/desviacion-combustible-confiable` (el cliente ve solo lo confirmado); los umbrales de confirmación (`max(30 L, 25 % de lo que quemó el motor)`); el umbral de candidata; el balance del período; lo que el método hace con los camiones sin contador del motor o sin calibración.
 **Se apoya en:** `.specs/desviacion-combustible-confiable` (el método), `.specs/informe-combustible-descargable` (la evidencia guardada y el informe), `.specs/balance-en-la-detencion` (el intento anterior, detenido).
@@ -152,7 +152,7 @@ Además de la ventana vigente (10 a 30 minutos después de salir), se mira el ni
 - **a) En la primera entrega no cambian; la Entrega 2 mide una variante con solo el nivel y vuelve con el resultado (recomendada).** Sin contador no se puede descontar lo que se quemó, y una carga chica real se podría perder.
 - b) Aplicar desde ya la validación con solo el nivel.
 
-**D6 — Cómo se comprueba una calibración declarada (Mejora 0)** — pendiente
+**D6 — Cómo se comprueba una calibración declarada (Mejora 0)** — aceptada: opción a
 
 - **a) Con todos los tramos de marcha de la ventana (recomendada).** Sin esperar ciclos completos entre cargas, se compara lo que quemó el motor con lo que bajó el nivel en los tramos en que el camión anduvo sin cargar. Si esa razón queda a 15 % o menos de la declarada, está comprobada. La entrega lo mide con la retrospectiva: tiene que aceptar al camión I (declarada correcta) y rechazar al K. Si no los separa, se cae a la opción b y se informa al PO.
 - b) Una calibración declarada nunca confirma. Simple y segura; el camión I, que hoy sí podría confirmar, deja de hacerlo hasta juntar tres ciclos.
