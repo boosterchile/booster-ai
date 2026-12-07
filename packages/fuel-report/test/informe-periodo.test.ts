@@ -64,6 +64,8 @@ function conDesviacion(): AnalisisCombustible {
         baja_puntos: 11,
         nivel_antes_pct: 62,
         nivel_despues_pct: 44,
+        nivel_antes_en: null,
+        nivel_despues_en: null,
         motor_l: 42,
         faltante_l: 58.8,
         tolerancia_l: 11.2,

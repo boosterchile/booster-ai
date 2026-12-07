@@ -738,6 +738,8 @@ export function armarAnalisisYDesviaciones(opts: OpcionesAnalisis): {
       baja_puntos: redondear1(d.dropPts),
       nivel_antes_pct: d.levelBeforePct != null ? redondear1(d.levelBeforePct) : null,
       nivel_despues_pct: d.levelAfterPct != null ? redondear1(d.levelAfterPct) : null,
+      nivel_antes_en: d.levelBeforeAtMs != null ? new Date(d.levelBeforeAtMs).toISOString() : null,
+      nivel_despues_en: d.levelAfterAtMs != null ? new Date(d.levelAfterAtMs).toISOString() : null,
       motor_l: d.engineL,
       faltante_l: d.missingL,
       tolerancia_l: d.toleranceL,

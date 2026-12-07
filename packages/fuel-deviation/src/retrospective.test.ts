@@ -27,7 +27,7 @@ describe('retrospective of one truck window', () => {
     expect(r.balance.notApplicable).toBe(0);
   });
 
-  it('a stop next to a data gap has no data for the balance', () => {
+  it('a stop next to a pause longer than the reach has no data for the balance', () => {
     const tail = (gapMin: number) => {
       const s = honestCycles(truck(), 4);
       s.refuel(560).drive(240, 70, 32);
@@ -37,8 +37,10 @@ describe('retrospective of one truck window', () => {
       s.drive(30, 70, 32).stop(30).drive(240, 70, 32);
       return retrospectiveWindow(s.points, { ...OPTS, simulate: false });
     };
-    expect(tail(300).balance.noData).toBe(tail(0).balance.noData + 1);
-    expect(tail(300).balance.computable).toBe(tail(0).balance.computable - 1);
+    expect(tail(7 * 60).balance.noData).toBe(tail(0).balance.noData + 1);
+    expect(tail(7 * 60).balance.computable).toBe(tail(0).balance.computable - 1);
+    // A pause of 4 h is within reach: the balance takes the reading before it.
+    expect(tail(240).balance.computable).toBe(tail(0).balance.computable);
   });
 
   it('without engine counter no stop can have a balance', () => {

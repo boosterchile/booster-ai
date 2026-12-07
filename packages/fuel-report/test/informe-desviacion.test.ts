@@ -33,6 +33,8 @@ function sinContador(): DesviacionGuardada {
         ...CON_CONTADOR.datos.detalle,
         nivel_antes_pct: null,
         nivel_despues_pct: null,
+        nivel_antes_en: null,
+        nivel_despues_en: null,
         motor_l: null,
         faltante_l: null,
         tolerancia_l: null,
@@ -302,6 +304,58 @@ describe('modeloInformeDesviacion: los otros estados', () => {
     );
     expect(balance?.dato).toContain('hay que revisar la capacidad declarada del estanque');
     expect(balance?.tono).toBe('neutro');
+  });
+
+  it('el balance dice la hora real de cada lectura, con la fecha si es de otro día', () => {
+    const con = (antes: string | null, despues: string | null) =>
+      modeloInformeDesviacion(
+        entrada({
+          ...CON_CONTADOR,
+          datos: {
+            ...CON_CONTADOR.datos,
+            detalle: {
+              ...CON_CONTADOR.datos.detalle,
+              nivel_antes_en: antes,
+              nivel_despues_en: despues,
+            },
+          },
+        }),
+      ).comprobaciones.find((c) => c.nombre === 'Balance')?.dato;
+    // La detención es el 4 de noviembre de 07:01 a 07:40, hora de Chile.
+    expect(con('2026-11-04T08:01:00.000Z', '2026-11-04T12:40:00.000Z')).toBe(
+      'Nivel asentado antes de la detención (05:01): 87,5 %. Después (09:40): 55,5 %. Entre las dos lecturas el motor quemó 135,4 L.',
+    );
+    expect(con('2026-11-03T23:30:00.000Z', '2026-11-04T12:40:00.000Z')).toContain(
+      'antes de la detención (3 nov 2026, 20:30): 87,5 %',
+    );
+    // Una desviación guardada antes de la versión 8 no trae las horas.
+    expect(con(null, null)).toBe(
+      'Nivel asentado antes de la detención: 87,5 %. Después: 55,5 %. Entre las dos lecturas el motor quemó 135,4 L.',
+    );
+  });
+
+  it('sin lecturas para el balance dice hasta dónde busca', () => {
+    const m = modeloInformeDesviacion(
+      entrada({
+        ...CON_CONTADOR,
+        estado: 'sin_confirmar',
+        evidencia: {
+          ...CON_CONTADOR.evidencia,
+          comprobaciones: {
+            ...CON_CONTADOR.evidencia.comprobaciones,
+            balance: {
+              resultado: 'no_se_puede_calcular',
+              faltante_l: null,
+              tolerancia_l: null,
+              motivo: 'sin_datos',
+            },
+          },
+        },
+      }),
+    );
+    expect(m.comprobaciones.find((c) => c.nombre === 'Balance')?.dato).toBe(
+      'El balance busca el nivel asentado a 2 horas o más de la detención, hasta 6 horas antes y 6 horas después.',
+    );
   });
 
   it('sin cargas cerca dice el lapso que mira el balance', () => {
