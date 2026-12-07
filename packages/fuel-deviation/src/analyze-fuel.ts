@@ -1,3 +1,4 @@
+import { ignitionCheck } from './ignition.js';
 import { levelConsumption } from './level-consumption.js';
 import { LOADS_MIN, litersPerPointFromLoads } from './load-calibration.js';
 import { median, populationStdDev, robustSigma } from './stats.js';
@@ -15,6 +16,7 @@ import type {
   DeviationStatus,
   FuelAnalysis,
   FuelPoint,
+  InStopBalance,
   RefuelRecord,
   Stop,
   StopBalance,
@@ -146,6 +148,35 @@ export function recovers(stop: Stop): boolean {
   return stop.levelAfterPct != null && stop.levelAfterPct - stop.levelEndPct >= stop.dropPts / 2;
 }
 
+/**
+ * The balance inside the stop, for a candidate the before/after balance cannot
+ * settle because of a nearby refuel. A candidate already started after the
+ * last refuel settled and does not recover. Here the drop must also happen
+ * with the ignition steady: at an ignition cut the reading jumps on its own,
+ * and that is the case this balance gets wrong. Without the ignition in the
+ * data it says nothing.
+ */
+function inStopBalance(
+  points: readonly FuelPoint[],
+  stop: Stop,
+  lpp: number,
+): InStopBalance | null {
+  if (stop.engineL == null || ignitionCheck(points, stop).result !== 'drops_with_ignition_on') {
+    return null;
+  }
+  const missing = stop.dropPts * lpp - stop.engineL;
+  if (missing < Math.max(CONFIRM_MIN_L, CONFIRM_MIN_SHARE_OF_ENGINE * stop.engineL)) {
+    return null;
+  }
+  return {
+    levelStartPct: round1(stop.levelStartPct),
+    levelEndPct: round1(stop.levelEndPct),
+    engineL: round1(stop.engineL),
+    missingL: round1(missing),
+    toleranceL: round1(2 * lpp),
+  };
+}
+
 function confirm(
   points: readonly FuelPoint[],
   stop: Stop,
@@ -169,6 +200,7 @@ function confirm(
     toleranceL: null,
     status: 'unconfirmed',
     reason,
+    inStopBalance: null,
     ...extra,
   });
   if (!hasEngineCounter) {
@@ -181,7 +213,7 @@ function confirm(
   const toMs = stop.endMs + BALANCE_FAR_MS;
   // A refuel inside the window, or one still settling when the window opens.
   if (refuels.some((r) => r.endMs + settleMs(r) > fromMs && r.startMs <= toMs)) {
-    return pending('refuel_nearby');
+    return pending('refuel_nearby', { inStopBalance: inStopBalance(points, stop, lpp) });
   }
   const before = trimmedMeanLevel(pointsBetween(points, fromMs, stop.startMs - BALANCE_NEAR_MS));
   const after = trimmedMeanLevel(pointsBetween(points, stop.endMs + BALANCE_NEAR_MS, toMs));
@@ -201,6 +233,7 @@ function confirm(
     toleranceL: round1(2 * lpp),
     status,
     reason: confirmed ? 'missing_liters' : 'balance_ok',
+    inStopBalance: null,
   };
 }
 

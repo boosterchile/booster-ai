@@ -1,4 +1,10 @@
 import { BALANCE_FAR_MS, SETTLE_AFTER_PARTIAL_MS, recovers, settleMs } from './analyze-fuel.js';
+import {
+  IGNITION_EDGE_MS,
+  type IgnitionCut,
+  type IgnitionResult,
+  ignitionCheck,
+} from './ignition.js';
 import { measureSpan } from './level-consumption.js';
 import { distanceM, median } from './stats.js';
 import { HOUR_MS, MINUTE_MS, medianLevel, pointsBetween } from './stops.js';
@@ -26,10 +32,6 @@ export const EVIDENCE_LEVEL_STEP_MS = 5 * MINUTE_MS;
 export const EVIDENCE_LEVEL_MAX_VALUES = 600;
 export const EVIDENCE_TRACK_MAX_POINTS = 300;
 const TRACK_MIN_STEP_M = 100;
-/** The level on each side of an ignition cut is the median of these minutes. */
-const IGNITION_EDGE_MS = 5 * MINUTE_MS;
-/** The cuts are looked for from a little before the stop to a little after. */
-const IGNITION_MARGIN_MS = 2 * MINUTE_MS;
 /** The engine explains a drop when what it burned is within this many points of it. */
 const ENGINE_TOLERANCE_PTS = 2;
 
@@ -82,14 +84,6 @@ export interface TimelineStep {
   stop: number | null;
 }
 
-export interface IgnitionCut {
-  offMs: number;
-  /** Null when the key was still off at the end of the stop. */
-  onMs: number | null;
-  levelBeforePct: number | null;
-  levelAfterPct: number | null;
-}
-
 export interface NearbyRefuel {
   tMs: number;
   source: 'detected' | 'registered';
@@ -122,7 +116,7 @@ export interface EvidenceChecks {
     levelAfterPct: number | null;
   };
   ignition: {
-    result: 'changes_with_ignition' | 'drops_with_ignition_on' | 'unknown';
+    result: IgnitionResult;
     /** Points the level dropped across the ignition cuts. */
     dropAcrossCutsPts: number | null;
   };
@@ -209,49 +203,6 @@ function reduceTrack(points: readonly FuelPoint[]): TrackPoint[] {
     }
     minStepM *= 2;
   }
-}
-
-function ignitionCuts(points: readonly FuelPoint[], stop: Stop): IgnitionCut[] {
-  const fromMs = stop.startMs - IGNITION_MARGIN_MS;
-  const toMs = stop.endMs + IGNITION_MARGIN_MS;
-  const cuts: IgnitionCut[] = [];
-  let offMs: number | null = null;
-  const close = (onMs: number | null) => {
-    if (offMs == null) {
-      return;
-    }
-    const afterFrom = onMs ?? stop.endMs;
-    cuts.push({
-      offMs,
-      onMs,
-      levelBeforePct: round1OrNull(
-        medianLevel(
-          points.filter(
-            (p) => p.tMs >= (offMs as number) - IGNITION_EDGE_MS && p.tMs < (offMs as number),
-          ),
-        ),
-      ),
-      levelAfterPct: round1OrNull(
-        medianLevel(pointsBetween(points, afterFrom, afterFrom + IGNITION_EDGE_MS)),
-      ),
-    });
-    offMs = null;
-  };
-  for (const p of points) {
-    if (p.tMs < fromMs || p.ignition == null) {
-      continue;
-    }
-    if (p.tMs > toMs) {
-      break;
-    }
-    if (p.ignition) {
-      close(p.tMs);
-    } else {
-      offMs ??= p.tMs;
-    }
-  }
-  close(null);
-  return cuts;
 }
 
 function timelineOf(
@@ -369,14 +320,7 @@ export function deviationEvidence(
     expectedDropPts = (lapse.km * opts.periodPtsPer100Km) / 100;
   }
 
-  const hasIgnition = around.some((p) => p.ignition != null);
-  const cuts = hasIgnition ? ignitionCuts(around, stop) : [];
-  let dropAcrossCutsPts: number | null = null;
-  for (const cut of cuts) {
-    if (cut.levelBeforePct != null && cut.levelAfterPct != null) {
-      dropAcrossCutsPts = (dropAcrossCutsPts ?? 0) + (cut.levelBeforePct - cut.levelAfterPct);
-    }
-  }
+  const ignition = ignitionCheck(points, stop);
 
   const refuelStops = analysis.stops.filter((s) => s.kind === 'refuel');
   const near = nearbyRefuels(refuelStops, opts.records, stop);
@@ -396,8 +340,8 @@ export function deviationEvidence(
     track: reduceTrack(around),
     stops,
     timeline: timelineOf(around, stops, windowStartMs, windowEndMs),
-    hasIgnition,
-    ignitionCuts: cuts,
+    hasIgnition: ignition.result !== 'unknown',
+    ignitionCuts: ignition.cuts,
     nearbyRefuels: near,
     checks: {
       engine: {
@@ -424,12 +368,8 @@ export function deviationEvidence(
         levelAfterPct: round1OrNull(stop.levelAfterPct),
       },
       ignition: {
-        result: hasIgnition
-          ? dropAcrossCutsPts != null && dropAcrossCutsPts >= stop.dropPts / 2
-            ? 'changes_with_ignition'
-            : 'drops_with_ignition_on'
-          : 'unknown',
-        dropAcrossCutsPts: round1OrNull(dropAcrossCutsPts),
+        result: ignition.result,
+        dropAcrossCutsPts: round1OrNull(ignition.dropAcrossCutsPts),
       },
       balance: {
         result: balanceResult,

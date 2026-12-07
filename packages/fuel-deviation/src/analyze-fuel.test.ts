@@ -145,6 +145,83 @@ describe('single drop at a stop', () => {
   });
 });
 
+describe('balance inside the stop when a refuel is nearby', () => {
+  /** A candidate with a refuel 100 min after it: the before/after balance gives up. */
+  function nearRefuel(
+    stop: Parameters<SeriesBuilder['stop']>[1],
+    opts: { ignition?: boolean } = {},
+  ) {
+    const s = honestCycles(
+      new SeriesBuilder({
+        capacityL: 560,
+        startLiters: 200,
+        withIgnition: opts.ignition ?? true,
+      }),
+      4,
+    );
+    s.refuel(560).drive(240, 70, 32).stop(40, stop).drive(100, 70, 32).refuel(300).drive(200);
+    return analyzeFuel(s.points, { declaredCapacityL: 560 }).deviations;
+  }
+
+  it('gives the missing litres when the level drops with the ignition steady', () => {
+    const deviations = nearRefuel({ extractL: 60 });
+    expect(deviations).toHaveLength(1);
+    const [d] = deviations;
+    // Booster reviews it: the client still sees nothing (D2).
+    expect(d?.status).toBe('unconfirmed');
+    expect(d?.reason).toBe('refuel_nearby');
+    expect(d?.missingL).toBeNull();
+    expect(d?.inStopBalance?.missingL).toBeGreaterThan(50);
+    expect(d?.inStopBalance?.missingL).toBeLessThan(70);
+    expect(d?.inStopBalance?.engineL).toBe(0);
+    expect(d?.inStopBalance?.toleranceL).toBeGreaterThan(10);
+    expect(
+      (d?.inStopBalance?.levelStartPct ?? 0) - (d?.inStopBalance?.levelEndPct ?? 0),
+    ).toBeCloseTo(d?.dropPts ?? Number.NaN);
+  });
+
+  it('takes out what the engine burned while it idled', () => {
+    const [d] = nearRefuel({ extractL: 60, idleLitersPerHour: 30 });
+    expect(d?.inStopBalance?.engineL).toBeGreaterThan(18);
+    expect(d?.inStopBalance?.engineL).toBeLessThan(21);
+    expect(d?.inStopBalance?.missingL).toBeGreaterThan(50);
+    expect(d?.inStopBalance?.missingL).toBeLessThan(70);
+  });
+
+  it('says nothing when the drop is a jump of the level at an ignition cut', () => {
+    const [d] = nearRefuel({ extractL: 60, ignitionOff: [10, 30] });
+    expect(d?.reason).toBe('refuel_nearby');
+    expect(d?.inStopBalance).toBeNull();
+  });
+
+  it('says nothing when the truck does not send the ignition (D3)', () => {
+    const [d] = nearRefuel({ extractL: 60 }, { ignition: false });
+    expect(d?.reason).toBe('refuel_nearby');
+    expect(d?.inStopBalance).toBeNull();
+  });
+
+  it('says nothing under the threshold: 30 L or a quarter of what the engine burned', () => {
+    const [d] = nearRefuel({ extractL: 20, idleLitersPerHour: 30 });
+    expect(d?.reason).toBe('refuel_nearby');
+    expect(d?.inStopBalance).toBeNull();
+  });
+
+  it('is not looked at when the before/after balance can be computed', () => {
+    const far = (extractL: number) => {
+      const s = honestCycles(
+        new SeriesBuilder({ capacityL: 560, startLiters: 200, withIgnition: true }),
+        4,
+      );
+      s.refuel(560).drive(240, 70, 32).stop(40, { extractL }).drive(240, 70, 32);
+      return analyzeFuel(s.points, { declaredCapacityL: 560 }).deviations;
+    };
+    const [confirmed] = far(60);
+    expect(confirmed?.status).toBe('confirmed');
+    expect(confirmed?.reason).toBe('missing_liters');
+    expect(confirmed?.inStopBalance).toBeNull();
+  });
+});
+
 describe('small repeated extractions', () => {
   it('ten 20 L jerrycans at stops exceed the period floor of a quiet sensor', () => {
     const s = honestCycles(truck(), 4);

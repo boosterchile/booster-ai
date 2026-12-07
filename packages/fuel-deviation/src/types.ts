@@ -72,6 +72,19 @@ export type DeviationReason =
   | 'no_data'
   | 'refuel_nearby';
 
+/**
+ * The balance inside the stop: what the level dropped while the truck stood
+ * still, minus what the engine burned there. Weaker than the before/after
+ * balance, so it never confirms on its own: Booster reviews it.
+ */
+export interface InStopBalance {
+  levelStartPct: number;
+  levelEndPct: number;
+  engineL: number;
+  missingL: number;
+  toleranceL: number;
+}
+
 export interface StopDeviation {
   startMs: number;
   endMs: number;
@@ -87,6 +100,11 @@ export interface StopDeviation {
   toleranceL: number | null;
   status: DeviationStatus;
   reason: DeviationReason;
+  /**
+   * Only with `refuel_nearby`, when the level dropped with the ignition steady
+   * and the litres missing inside the stop pass the confirmation threshold.
+   */
+  inStopBalance: InStopBalance | null;
 }
 
 export interface StopBalance {
