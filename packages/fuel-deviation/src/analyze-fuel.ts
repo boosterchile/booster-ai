@@ -543,8 +543,9 @@ export function analyzeFuel(points: readonly FuelPoint[], opts: AnalyzeFuelOptio
   const stops =
     opts.lateRecovery === false
       ? validated
-      : validated.map((s) =>
-          s.kind === 'refuel'
+      : // Only where it can matter: a drop under the lowest threshold is never a candidate.
+        validated.map((s) =>
+          s.kind === 'refuel' || s.dropPts < CANDIDATE_MIN_PTS || recoversEarly(s)
             ? s
             : { ...s, lateRecoveryPts: lateRecoveryPts(points, s, refuels, burnLpp) },
         );
