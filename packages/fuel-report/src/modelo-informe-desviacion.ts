@@ -462,7 +462,7 @@ function comprobacionesDe(d: DesviacionGuardada): FilaComprobacion[] {
         'El balance busca el nivel asentado a 2 horas o más de la detención, hasta 6 horas antes y 6 horas después.';
     } else if (balance.motivo === 'calibracion_sin_comprobar') {
       resultado = 'No se puede confirmar: la calibración del camión no está comprobada';
-      dato = `${ventana} Los litros que vale un punto de nivel no están comprobados: hay que revisar la capacidad declarada del estanque.`;
+      dato = `${ventana} Los litros que vale un punto de nivel no están comprobados: no coinciden con lo que el camión gasta en marcha o con la capacidad declarada del estanque.`;
     } else if (balance.motivo === 'carga_cercana') {
       resultado = 'No se puede calcular: hay una carga en esas horas';
       dato = 'Con una carga dentro de la ventana del balance, el nivel no se puede comparar.';
