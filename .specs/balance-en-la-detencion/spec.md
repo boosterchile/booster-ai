@@ -2,7 +2,7 @@
 
 **Slug:** `balance-en-la-detencion`
 **Pedido:** PO, 2026-12-06: «especifica el cambio al balance», después de revisar las desviaciones guardadas en la primera corrida del trabajo y la ventana de carga cercana del método.
-**Estado:** aceptada por el PO el 2026-12-07 («Sí, como vienen»): D1 a D4 con la opción recomendada.
+**Estado:** aceptada por el PO el 2026-12-07 («Sí, como vienen»): D1 a D4 con la opción recomendada. **Entrega 1 detenida el 2026-12-07:** la retrospectiva no cumplió el criterio 4 (ver «Resultado de la retrospectiva»). Vuelve al PO; no se construyen las entregas 2 y 3.
 **No cambia:** cómo se detectan las detenciones, las candidatas y las cargas; el balance de antes y después cuando sí se puede calcular; los umbrales `CONFIRM_MIN_L` y `CONFIRM_MIN_SHARE_OF_ENGINE`; la regla D1 de `.specs/desviacion-combustible-confiable` (el cliente ve solo lo confirmado).
 **Se apoya en:** `.specs/desviacion-combustible-confiable` (el método), `.specs/informe-combustible-descargable` (la tabla `desviaciones_combustible`, el informe y la resolución de Booster).
 
@@ -107,6 +107,33 @@ No se pudo medir en los camiones sin contador del motor: ahí no hay balance de 
 3. **Revisión de combustible.** Orden y faltante en el panel de Booster.
 
 Si el PO elige D2 b, la visibilidad para el cliente es una entrega aparte, después de la retrospectiva.
+
+## Resultado de la retrospectiva (Entrega 1)
+
+Corrida el 2026-12-07 sobre la telemetría de producción, solo lectura, con el algoritmo de la rama `feat/balance-en-la-detencion` (sin fusionar). Ocho ventanas de 30 días hacia atrás por camión; 21 ventanas tienen contador del motor.
+
+| | Detenciones |
+|---|---|
+| Candidatas | 23 |
+| Confirmadas por el balance de antes y después | 0 |
+| Descartadas por el balance de antes y después (control) | 12 |
+| Con carga cercana | 6 |
+| Sin calibración o sin datos | 5 |
+
+- **Control: 3 de las 12 descartadas habrían salido con litros** del balance en la detención, con todas las guardas cumplidas. Las tres son del mismo camión y de la misma quincena, con la baja con el contacto estable:
+
+  | Baja (puntos) | Antes y después | Balance en la detención |
+  |---|---|---|
+  | 11 | 0,8 L (cuadra) | 66,4 L |
+  | 9 | 2,5 L (cuadra) | 54,4 L |
+  | 17 | 29,1 L (cuadra) | 102,7 L |
+
+- **Con carga cercana: 2 de 6 salen con litros** (42,4 L y 53,1 L), las mismas dos de la medición inicial. Son del mismo camión que los tres falsos del control.
+- La guarda del contacto sí separa: de las otras 9 descartadas, las 9 tienen la baja en un cambio de contacto.
+
+**Conclusión.** El criterio 4 pedía cero y salieron 3 de 12. El nivel puede bajar dentro de una detención con el contacto estable, no recuperarse en la media hora siguiente y aun así cuadrar dos horas después. El balance en la detención con estas guardas no distingue ese caso, así que sus litros no son confiables ni siquiera como ayuda para quien revisa. La medición inicial no lo mostró porque miraba solo 30 días.
+
+Según la Entrega 1, el trabajo se detiene aquí. El algoritmo y sus tests quedan en la rama, sin PR.
 
 ## Criterios de éxito
 
