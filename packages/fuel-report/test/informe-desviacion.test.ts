@@ -222,10 +222,58 @@ describe('modeloInformeDesviacion: los otros estados', () => {
       }),
     );
     const carga = m.comprobaciones.find((c) => c.nombre === 'Carga cercana');
-    expect(carga?.resultado).toBe(
-      'Hay una carga 30 minutos antes: la lectura puede estar asentándose',
-    );
+    expect(carga?.resultado).toBe('Hay una carga 30 minutos antes');
     expect(carga?.dato).toContain('06:31');
+    // Lo que impide la carga es cuadrar el balance; no se afirma nada de la lectura.
+    expect(carga?.dato).toContain('el balance no se puede cuadrar');
+    expect(JSON.stringify(m)).not.toContain('asentándose');
+  });
+
+  it('la carga cercana dice cuánto antes o después fue, en horas si pasa de dos', () => {
+    const base = sinContador();
+    const con = (minutos_antes: number | null, minutos_despues: number | null) =>
+      modeloInformeDesviacion(
+        entrada({
+          ...base,
+          evidencia: {
+            ...base.evidencia,
+            comprobaciones: {
+              ...base.evidencia.comprobaciones,
+              carga_cercana: { resultado: 'hay_carga', minutos_antes, minutos_despues },
+            },
+          },
+        }),
+      ).comprobaciones.find((c) => c.nombre === 'Carga cercana')?.resultado;
+    expect(con(280, null)).toBe('Hay una carga 4 h 40 min antes');
+    expect(con(null, 1)).toBe('Hay una carga 1 minuto después');
+    expect(con(240, 12)).toBe('Hay una carga 4 h antes y otra 12 minutos después');
+  });
+
+  it('el estado de una baja con carga cerca habla del balance, no de la lectura', () => {
+    const base = sinContador();
+    const m = modeloInformeDesviacion(
+      entrada({
+        ...base,
+        datos: {
+          ...base.datos,
+          tiene_contador_motor: true,
+          detalle: { ...base.datos.detalle, motivo: 'carga_cercana' },
+        },
+      }),
+    );
+    expect(m.estado.texto).toContain(
+      'Hay una carga cerca y el balance del combustible no se puede cuadrar',
+    );
+  });
+
+  it('sin cargas cerca dice el lapso que mira el balance', () => {
+    const carga = modeloInformeDesviacion(entrada(CON_CONTADOR)).comprobaciones.find(
+      (c) => c.nombre === 'Carga cercana',
+    );
+    expect(carga?.resultado).toBe('Sin cargas cerca');
+    expect(carga?.dato).toBe(
+      'No hay cargas detectadas ni registradas en el lapso que mira el balance: hasta 6,5 horas antes y 2,5 horas después de la detención.',
+    );
   });
 
   it('sin la llave de contacto, sin lectura en marcha y sin consumo del período: «Sin dato»', () => {
