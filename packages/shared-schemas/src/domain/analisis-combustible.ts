@@ -9,7 +9,7 @@ import { z } from 'zod';
  */
 
 /** Sube cuando cambia el método: un análisis de otra versión se trata como ausente. */
-export const VERSION_METODO_COMBUSTIBLE = 8;
+export const VERSION_METODO_COMBUSTIBLE = 9;
 
 /** Días de telemetría que mira el análisis. */
 export const DIAS_ANALISIS_COMBUSTIBLE = 30;

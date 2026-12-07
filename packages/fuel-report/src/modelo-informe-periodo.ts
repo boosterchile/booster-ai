@@ -431,6 +431,11 @@ export function modeloInformePeriodo(entrada: EntradaInformePeriodo): ModeloInfo
       `Con el nivel bajo ${NIVEL_BAJO_PCT} % la lectura oscila y no se evalúa.`,
       'Después de una carga la lectura tarda en asentarse: hasta 4 horas tras una carga parcial y 90 minutos tras llenar el estanque. En ese lapso no se evalúa.',
     );
+    if (a.tiene_contador_motor) {
+      alcance.push(
+        'Una subida del nivel de menos de 15 puntos en una detención cuenta como carga solo si una hora después sigue ahí.',
+      );
+    }
   }
   alcance.push('Las horas son de Chile continental.');
 

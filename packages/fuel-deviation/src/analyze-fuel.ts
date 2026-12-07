@@ -1,5 +1,5 @@
 import { levelConsumption } from './level-consumption.js';
-import { LOADS_MIN, litersPerPointFromLoads } from './load-calibration.js';
+import { LOADS_MIN, LOAD_MATCH_MS, litersPerPointFromLoads } from './load-calibration.js';
 import { median, populationStdDev, robustSigma } from './stats.js';
 import {
   HOUR_MS,
@@ -7,6 +7,7 @@ import {
   REFUEL_MIN_RISE_PTS,
   detectStops,
   engineBetween,
+  medianLevel,
   pointsBetween,
   trimmedMeanLevel,
 } from './stops.js';
@@ -58,6 +59,11 @@ const DRIVING_CHECK_MIN_TRIP_PTS = 1;
 export const DRIVING_CHECK_MIN_TRIPS = 5;
 /** A trip with more than this without data is left out of the driving check. */
 const DRIVING_CHECK_MAX_GAP_MS = 10 * MINUTE_MS;
+/** A rise of this many points or more at a stop is a refuel without waiting (D3). */
+export const REFUEL_SURE_RISE_PTS = 15;
+/** A smaller rise is looked at again this long after the stop. */
+export const SUSTAINED_FROM_MS = 60 * MINUTE_MS;
+export const SUSTAINED_TO_MS = 120 * MINUTE_MS;
 /** KZXB64 had 600 L declared and its data gives ~500 (17 %): that has to show. */
 export const CAPACITY_MISMATCH_SHARE = 0.15;
 /** One point of AVL 89 is a whole point: σ never goes below the rounding. */
@@ -69,6 +75,8 @@ export interface AnalyzeFuelOptions {
   declaredCapacityL: number | null;
   /** Loads the company registered: they calibrate a truck without engine counter. */
   records?: readonly RefuelRecord[] | undefined;
+  /** Default true. The retrospective turns it off to measure the method without it. */
+  validateSmallRises?: boolean | undefined;
   /** Default `BALANCE_REACH_MS`. The retrospective measures other reaches. */
   balanceReachMs?: number | undefined;
 }
@@ -265,6 +273,49 @@ export interface BalanceContext {
   reachMs: number;
 }
 
+/**
+ * Whether a stop detected as a refuel is one. A rise under
+ * `REFUEL_SURE_RISE_PTS` has to be there an hour later: the level one to two
+ * hours after, plus what the engine burned, keeps at least half of the rise.
+ * Without readings then, or with a load registered at that time, it is a refuel.
+ */
+export function sustainedRefuel(
+  points: readonly FuelPoint[],
+  stop: Stop,
+  lpp: number,
+  records: readonly RefuelRecord[],
+): boolean {
+  const rise = stop.levelEndPct - stop.levelStartPct;
+  if (stop.kind !== 'refuel' || rise >= REFUEL_SURE_RISE_PTS) {
+    return true;
+  }
+  const middleMs = (stop.startMs + stop.endMs) / 2;
+  if (records.some((r) => Math.abs(r.tMs - middleMs) <= LOAD_MATCH_MS)) {
+    return true;
+  }
+  const later = medianLevel(
+    pointsBetween(points, stop.endMs + SUSTAINED_FROM_MS, stop.endMs + SUSTAINED_TO_MS),
+  );
+  if (later == null) {
+    return true;
+  }
+  const engine = engineBetween(pointsBetween(points, stop.endMs, stop.endMs + SUSTAINED_TO_MS));
+  const kept = later + (engine ?? 0) / lpp - stop.levelStartPct;
+  return kept >= rise / 2;
+}
+
+function asNormal(stop: Stop): Stop {
+  return stop.kind === 'refuel' ? { ...stop, kind: 'normal', riseNotSustained: true } : stop;
+}
+
+/**
+ * The stops after which the reading is still settling: the refuels, and the
+ * rises that were not one. The balance does not look across any of them.
+ */
+export function settlingStops(stops: readonly Stop[]): Stop[] {
+  return stops.filter((s) => s.kind === 'refuel' || s.riseNotSustained);
+}
+
 /** The before/after balance of one stop. Exported for the retrospective. */
 export function confirmStop(
   points: readonly FuelPoint[],
@@ -377,10 +428,12 @@ export function confirmStop(
 
 /**
  * Whether the balance may confirm with this calibration. Measured in the truck:
- * unless it contradicts the declared capacity. Declared: only when the driving
- * of the window gives the same litres per point, within the mismatch share.
+ * unless it contradicts the declared capacity or the driving of the window.
+ * Declared: only when the driving of the window gives the same litres per
+ * point. Both comparisons use the mismatch share. A calibration measured in
+ * the truck with too little driving to compare stays verified.
  */
-function verifiedCalibration(
+export function verifiedCalibration(
   cal: Pick<Calibration, 'litersPerPoint' | 'source' | 'capacityMismatch'>,
   driving: number | null,
 ): boolean {
@@ -388,10 +441,11 @@ function verifiedCalibration(
   if (lpp == null) {
     return false;
   }
+  const drivingAgrees = driving != null && Math.abs(driving - lpp) / lpp <= CAPACITY_MISMATCH_SHARE;
   if (cal.source === 'declared') {
-    return driving != null && Math.abs(driving - lpp) / lpp <= CAPACITY_MISMATCH_SHARE;
+    return drivingAgrees;
   }
-  return !cal.capacityMismatch;
+  return !cal.capacityMismatch && (driving == null || drivingAgrees);
 }
 
 /** A drop of this many points at a stop, not recovered, is a candidate. */
@@ -408,20 +462,34 @@ function round1(v: number): number {
  * The client sees only `confirmed` (D1); Booster sees the rest.
  */
 export function analyzeFuel(points: readonly FuelPoint[], opts: AnalyzeFuelOptions): FuelAnalysis {
-  const stops = detectStops(points);
-  const refuels = stops.filter((s) => s.kind === 'refuel');
   const hasEngineCounter = points.some((p) => p.engineFuelL != null);
-  const cal = calibrate(points, refuels, opts.declaredCapacityL, opts.records ?? []);
+  const records = opts.records ?? [];
+  const detected = detectStops(points);
+  // The small rises are checked with the litres per point the rises as detected
+  // give; then the truck is calibrated again with the refuels that are left.
+  const firstLpp = calibrate(
+    points,
+    detected.filter((s) => s.kind === 'refuel'),
+    opts.declaredCapacityL,
+    records,
+  ).litersPerPoint;
+  const stops =
+    hasEngineCounter && firstLpp != null && opts.validateSmallRises !== false
+      ? detected.map((s) => (sustainedRefuel(points, s, firstLpp, records) ? s : asNormal(s)))
+      : detected;
+  const refuels = stops.filter((s) => s.kind === 'refuel');
+  const cal = calibrate(points, refuels, opts.declaredCapacityL, records);
   const lpp = cal.litersPerPoint;
   const driving = hasEngineCounter ? drivingLitersPerPoint(points, stops) : null;
   const verified = verifiedCalibration(cal, driving);
 
-  const usable = stops.filter((s) => evaluableStop(s, refuels));
+  const settling = settlingStops(stops);
+  const usable = stops.filter((s) => evaluableStop(s, settling));
   const stopNoisePts = robustSigma(usable.map((s) => netPts(s, lpp)));
   const threshold = candidateThresholdPts(stopNoisePts);
   const candidates = usable.filter((s) => s.dropPts >= threshold && !recovers(s));
   const deviations = candidates.map((s) =>
-    confirmStop(points, s, refuels, lpp, hasEngineCounter, {
+    confirmStop(points, s, settling, lpp, hasEngineCounter, {
       verified,
       candidates,
       reachMs: opts.balanceReachMs ?? BALANCE_REACH_MS,

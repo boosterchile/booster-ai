@@ -4,6 +4,7 @@ import {
   SETTLE_AFTER_FULL_MS,
   SETTLE_AFTER_PARTIAL_MS,
   candidateThresholdPts,
+  settlingStops,
 } from './analyze-fuel.js';
 import { WINDOW_MS, levelConsumption, measureSpan } from './level-consumption.js';
 import { distanceM, median } from './stats.js';
@@ -220,7 +221,7 @@ export function periodReport(
 ): PeriodReport {
   const thresholdPts = candidateThresholdPts(analysis.calibration.stopNoisePts);
   const consumption = levelConsumption(points);
-  const refuelStops = analysis.stops.filter((s) => s.kind === 'refuel');
+  const refuelStops = settlingStops(analysis.stops);
 
   const inSustainedRise = (s: Stop) =>
     consumption.rises.some((r) => s.startMs >= r.startMs - RISE_LEAD_MS && s.endMs <= r.endMs);
@@ -244,8 +245,8 @@ export function periodReport(
       deviationStatus: null,
     });
     const low = Math.min(s.levelStartPct, s.levelEndPct) < LOW_LEVEL_PCT;
-    if (s.kind === 'refuel') {
-      if (inSustainedRise(s)) {
+    if (s.kind === 'refuel' || s.riseNotSustained) {
+      if (s.kind === 'refuel' && inSustainedRise(s)) {
         return plain('refuel', 'refuel');
       }
       if (low) {
@@ -277,7 +278,7 @@ export function periodReport(
   const places: Place[] = [];
   const movements: Movement[] = [];
   for (const s of analysis.stops) {
-    if (s.kind !== 'refuel' && Math.abs(s.dropPts) < thresholdPts) {
+    if (s.kind !== 'refuel' && !s.riseNotSustained && Math.abs(s.dropPts) < thresholdPts) {
       continue;
     }
     const read = classify(s);
