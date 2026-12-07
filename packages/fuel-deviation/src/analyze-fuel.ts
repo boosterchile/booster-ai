@@ -131,7 +131,8 @@ function calibrate(
   };
 }
 
-function evaluable(stop: Stop, refuels: readonly Stop[]): boolean {
+/** A normal stop over the low level that started after the last refuel settled. */
+export function evaluableStop(stop: Stop, refuels: readonly Stop[]): boolean {
   if (stop.kind !== 'normal' || Math.min(stop.levelStartPct, stop.levelEndPct) < LOW_LEVEL_PCT) {
     return false;
   }
@@ -146,7 +147,8 @@ export function recovers(stop: Stop): boolean {
   return stop.levelAfterPct != null && stop.levelAfterPct - stop.levelEndPct >= stop.dropPts / 2;
 }
 
-function confirm(
+/** The before/after balance of one stop. Exported for the retrospective. */
+export function confirmStop(
   points: readonly FuelPoint[],
   stop: Stop,
   refuels: readonly Stop[],
@@ -224,11 +226,11 @@ export function analyzeFuel(points: readonly FuelPoint[], opts: AnalyzeFuelOptio
   const cal = calibrate(points, refuels, opts.declaredCapacityL, opts.records ?? []);
   const lpp = cal.litersPerPoint;
 
-  const usable = stops.filter((s) => evaluable(s, refuels));
+  const usable = stops.filter((s) => evaluableStop(s, refuels));
   const stopNoisePts = robustSigma(usable.map((s) => netPts(s, lpp)));
   const threshold = candidateThresholdPts(stopNoisePts);
   const candidates = usable.filter((s) => s.dropPts >= threshold && !recovers(s));
-  const deviations = candidates.map((s) => confirm(points, s, refuels, lpp, hasEngineCounter));
+  const deviations = candidates.map((s) => confirmStop(points, s, refuels, lpp, hasEngineCounter));
 
   // The accumulated balance is for the small drops: a stop that was already a
   // candidate on its own is reported (or discarded) there and does not count twice.
