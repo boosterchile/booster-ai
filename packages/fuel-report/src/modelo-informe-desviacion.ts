@@ -97,6 +97,15 @@ function plural(n: number, uno: string, varios: string): string {
   return n === 1 ? uno : varios;
 }
 
+/** «30 minutos», «4 h» o «4 h 40 min»: en horas desde las dos horas. */
+function lapso(minutos: number): string {
+  if (minutos < 120) {
+    return `${numero(minutos)} ${plural(minutos, 'minuto', 'minutos')}`;
+  }
+  const resto = minutos % 60;
+  return `${Math.floor(minutos / 60)} h${resto > 0 ? ` ${resto} min` : ''}`;
+}
+
 function entero(valor: number): string {
   return numero(valor, Number.isInteger(valor) ? 0 : 1);
 }
@@ -143,7 +152,7 @@ function textoEstado(d: DesviacionGuardada, tipo: EstadoInformeDesviacion): stri
     case 'sin_datos':
       return `${baja} Faltan lecturas antes o después de la detención para calcular el balance, así que los datos no permiten confirmarla ni descartarla.`;
     case 'carga_cercana':
-      return `${baja} Hay una carga cerca y la lectura puede estar asentándose, así que los datos no permiten confirmarla ni descartarla.`;
+      return `${baja} Hay una carga cerca y el balance del combustible no se puede cuadrar, así que los datos no permiten confirmarla ni descartarla.`;
     default:
       return `${baja} El camión no envía el consumo del motor, así que los datos no permiten confirmarla ni descartarla.`;
   }
@@ -339,20 +348,24 @@ function comprobacionesDe(d: DesviacionGuardada): FilaComprobacion[] {
     filas.push({
       nombre: 'Carga cercana',
       resultado:
-        carga.minutos_antes != null
-          ? `Hay una carga ${numero(carga.minutos_antes)} ${plural(carga.minutos_antes, 'minuto', 'minutos')} antes: la lectura puede estar asentándose`
-          : `Hay una carga ${numero(carga.minutos_despues ?? 0)} ${plural(carga.minutos_despues ?? 0, 'minuto', 'minutos')} después`,
-      dato:
-        detalle.length > 0
-          ? detalle.join(' ')
-          : 'Hay una carga dentro de las horas en que la lectura se asienta.',
+        carga.minutos_antes != null && carga.minutos_despues != null
+          ? `Hay una carga ${lapso(carga.minutos_antes)} antes y otra ${lapso(carga.minutos_despues)} después`
+          : carga.minutos_antes != null
+            ? `Hay una carga ${lapso(carga.minutos_antes)} antes`
+            : `Hay una carga ${lapso(carga.minutos_despues ?? 0)} después`,
+      // Una candidata empieza con la lectura ya asentada: lo que la carga
+      // impide es comparar el nivel de antes con el de después.
+      dato: [
+        ...detalle,
+        'Con una carga en ese lapso no hay un nivel sin carga a cada lado de la detención, y el balance no se puede cuadrar.',
+      ].join(' '),
       tono: 'neutro',
     });
   } else {
     filas.push({
       nombre: 'Carga cercana',
       resultado: 'Sin cargas cerca',
-      dato: 'No hay cargas detectadas ni registradas entre 4 horas antes y 2,5 horas después de la detención.',
+      dato: 'No hay cargas detectadas ni registradas en el lapso que mira el balance: hasta 6,5 horas antes y 2,5 horas después de la detención.',
       tono: 'alerta',
     });
   }
