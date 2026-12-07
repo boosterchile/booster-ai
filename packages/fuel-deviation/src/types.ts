@@ -94,6 +94,12 @@ export interface StopDeviation {
   dropPts: number;
   levelBeforePct: number | null;
   levelAfterPct: number | null;
+  /**
+   * When each level of the balance was read: the end of the half hour before
+   * and the start of the half hour after. Null when that side has no reading.
+   */
+  levelBeforeAtMs: number | null;
+  levelAfterAtMs: number | null;
   engineL: number | null;
   /** Missing litres from the balance; null when it could not be computed. */
   missingL: number | null;

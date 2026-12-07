@@ -13,6 +13,8 @@
       "baja_puntos": 11,
       "nivel_antes_pct": 87.5,
       "nivel_despues_pct": 55.5,
+      "nivel_antes_en": "2026-11-04T08:01:00.000Z",
+      "nivel_despues_en": "2026-11-04T12:40:00.000Z",
       "motor_l": 135.4,
       "faltante_l": 46.5,
       "tolerancia_l": 11.4,

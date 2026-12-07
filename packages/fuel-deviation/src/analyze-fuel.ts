@@ -4,6 +4,7 @@ import { median, populationStdDev, robustSigma } from './stats.js';
 import {
   HOUR_MS,
   MINUTE_MS,
+  REFUEL_MIN_RISE_PTS,
   detectStops,
   engineBetween,
   pointsBetween,
@@ -31,9 +32,20 @@ export const CANDIDATE_MIN_PTS = 5;
 export const CANDIDATE_NOISE_FACTOR = 4;
 export const CONFIRM_MIN_L = 30;
 export const CONFIRM_MIN_SHARE_OF_ENGINE = 0.25;
-/** The balance window: settled level 2 to 2.5 h before and after the stop. */
-const BALANCE_NEAR_MS = 120 * MINUTE_MS;
+/**
+ * The balance reads the settled level in half an hour 2 h or more away from the
+ * stop, on each side: 2 to 2.5 h when there are readings there, else the
+ * nearest half hour with readings, up to `BALANCE_REACH_MS`.
+ */
+export const BALANCE_NEAR_MS = 120 * MINUTE_MS;
 export const BALANCE_FAR_MS = 150 * MINUTE_MS;
+const BALANCE_SPAN_MS = BALANCE_FAR_MS - BALANCE_NEAR_MS;
+/**
+ * How far from the stop the balance looks for its reference (D1). Measured with
+ * 6, 12 and 24 h: with 12 the control of stops without a drop gets worse in one
+ * truck, so it stays at 6.
+ */
+export const BALANCE_REACH_MS = 6 * HOUR_MS;
 export const CALIBRATION_MIN_CYCLES = 3;
 const CYCLE_MIN_DROP_PTS = 10;
 const CYCLE_EDGE_MS = 10 * MINUTE_MS;
@@ -57,6 +69,8 @@ export interface AnalyzeFuelOptions {
   declaredCapacityL: number | null;
   /** Loads the company registered: they calibrate a truck without engine counter. */
   records?: readonly RefuelRecord[] | undefined;
+  /** Default `BALANCE_REACH_MS`. The retrospective measures other reaches. */
+  balanceReachMs?: number | undefined;
 }
 
 function isPartial(refuel: Stop): boolean {
@@ -199,6 +213,58 @@ export function recovers(stop: Stop): boolean {
   return stop.levelAfterPct != null && stop.levelAfterPct - stop.levelEndPct >= stop.dropPts / 2;
 }
 
+interface Span {
+  fromMs: number;
+  toMs: number;
+}
+
+function hasLevel(points: readonly FuelPoint[], span: Span): boolean {
+  return points.some((p) => p.levelPct != null && p.tMs >= span.fromMs && p.tMs <= span.toMs);
+}
+
+/**
+ * The half hour the balance reads before the stop: 2 to 2.5 h before when there
+ * are readings there; else the half hour that ends at the last reading before
+ * that, as long as it starts at `floorMs` or later.
+ */
+function referenceBefore(points: readonly FuelPoint[], stop: Stop, floorMs: number): Span | null {
+  const fixed = { fromMs: stop.startMs - BALANCE_FAR_MS, toMs: stop.startMs - BALANCE_NEAR_MS };
+  if (hasLevel(points, fixed)) {
+    return fixed;
+  }
+  let last: FuelPoint | null = null;
+  for (const p of points) {
+    if (p.tMs >= fixed.fromMs) {
+      break;
+    }
+    if (p.levelPct != null) {
+      last = p;
+    }
+  }
+  const span = last ? { fromMs: last.tMs - BALANCE_SPAN_MS, toMs: last.tMs } : null;
+  return span && span.fromMs >= floorMs ? span : null;
+}
+
+/** The same after the stop: the half hour that starts at the first reading 2.5 h or more after. */
+function referenceAfter(points: readonly FuelPoint[], stop: Stop, ceilingMs: number): Span | null {
+  const fixed = { fromMs: stop.endMs + BALANCE_NEAR_MS, toMs: stop.endMs + BALANCE_FAR_MS };
+  if (hasLevel(points, fixed)) {
+    return fixed;
+  }
+  const first = points.find((p) => p.tMs > fixed.toMs && p.levelPct != null);
+  const span = first ? { fromMs: first.tMs, toMs: first.tMs + BALANCE_SPAN_MS } : null;
+  return span && span.toMs <= ceilingMs ? span : null;
+}
+
+export interface BalanceContext {
+  /** Whether the calibration is verified: without it the balance does not confirm. */
+  verified: boolean;
+  /** The candidate stops of the window: the balance does not look past another one. */
+  candidates: readonly Stop[];
+  /** How far from the stop the balance looks for its reference. */
+  reachMs: number;
+}
+
 /** The before/after balance of one stop. Exported for the retrospective. */
 export function confirmStop(
   points: readonly FuelPoint[],
@@ -206,8 +272,7 @@ export function confirmStop(
   refuels: readonly Stop[],
   lpp: number | null,
   hasEngineCounter: boolean,
-  /** Whether the calibration is verified: without it the balance does not confirm. */
-  verified: boolean,
+  { verified, candidates, reachMs }: BalanceContext,
 ): StopDeviation {
   const base = {
     startMs: stop.startMs,
@@ -220,6 +285,8 @@ export function confirmStop(
     ...base,
     levelBeforePct: null,
     levelAfterPct: null,
+    levelBeforeAtMs: null,
+    levelAfterAtMs: null,
     engineL: null,
     missingL: null,
     toleranceL: null,
@@ -239,11 +306,53 @@ export function confirmStop(
   if (refuels.some((r) => r.endMs + settleMs(r) > fromMs && r.startMs <= toMs)) {
     return pending('refuel_nearby');
   }
-  const before = trimmedMeanLevel(pointsBetween(points, fromMs, stop.startMs - BALANCE_NEAR_MS));
-  const after = trimmedMeanLevel(pointsBetween(points, stop.endMs + BALANCE_NEAR_MS, toMs));
-  const engine = engineBetween(pointsBetween(points, fromMs, toMs));
+  // The search stops at a refuel still settling, at another candidate and at the reach.
+  const others = candidates.filter((c) => c !== stop);
+  const floorMs = Math.max(
+    stop.startMs - reachMs,
+    ...refuels.filter((r) => r.startMs < stop.startMs).map((r) => r.endMs + settleMs(r)),
+    ...others.filter((c) => c.startMs < stop.startMs).map((c) => c.endMs),
+  );
+  const ceilingMs = Math.min(
+    stop.endMs + reachMs,
+    ...refuels.filter((r) => r.startMs > stop.endMs).map((r) => r.startMs),
+    ...others.filter((c) => c.startMs > stop.endMs).map((c) => c.startMs),
+  );
+  const refBefore = referenceBefore(points, stop, floorMs);
+  const refAfter = referenceAfter(points, stop, ceilingMs);
+  const before = refBefore
+    ? trimmedMeanLevel(pointsBetween(points, refBefore.fromMs, refBefore.toMs))
+    : null;
+  const after = refAfter
+    ? trimmedMeanLevel(pointsBetween(points, refAfter.fromMs, refAfter.toMs))
+    : null;
+  // The counter is cumulative: what the engine burned between the two references.
+  const engine = engineBetween(
+    pointsBetween(points, refBefore?.fromMs ?? fromMs, refAfter?.toMs ?? toMs),
+  );
+  const at = {
+    levelBeforeAtMs: before != null && refBefore ? refBefore.toMs : null,
+    levelAfterAtMs: after != null && refAfter ? refAfter.fromMs : null,
+  };
   if (before == null || after == null || engine == null) {
-    return pending('no_data', { levelBeforePct: before, levelAfterPct: after, engineL: engine });
+    return pending('no_data', {
+      levelBeforePct: before,
+      levelAfterPct: after,
+      engineL: engine,
+      ...at,
+    });
+  }
+  // With a reference beyond the fixed slot there can be a pause without data in
+  // between. If the level comes back higher by as much as a refuel, the truck
+  // refuelled where the equipment did not see it: the two levels do not compare.
+  const beyondFixedSlot = refBefore?.fromMs !== fromMs || refAfter?.toMs !== toMs;
+  if (beyondFixedSlot && after - before >= REFUEL_MIN_RISE_PTS) {
+    return pending('refuel_nearby', {
+      levelBeforePct: before,
+      levelAfterPct: after,
+      engineL: round1(engine),
+      ...at,
+    });
   }
   const missing = (before - after) * lpp - engine;
   const confirmed = missing >= Math.max(CONFIRM_MIN_L, CONFIRM_MIN_SHARE_OF_ENGINE * engine);
@@ -257,6 +366,7 @@ export function confirmStop(
     ...base,
     levelBeforePct: before,
     levelAfterPct: after,
+    ...at,
     engineL: round1(engine),
     missingL: round1(missing),
     toleranceL: round1(2 * lpp),
@@ -311,7 +421,11 @@ export function analyzeFuel(points: readonly FuelPoint[], opts: AnalyzeFuelOptio
   const threshold = candidateThresholdPts(stopNoisePts);
   const candidates = usable.filter((s) => s.dropPts >= threshold && !recovers(s));
   const deviations = candidates.map((s) =>
-    confirmStop(points, s, refuels, lpp, hasEngineCounter, verified),
+    confirmStop(points, s, refuels, lpp, hasEngineCounter, {
+      verified,
+      candidates,
+      reachMs: opts.balanceReachMs ?? BALANCE_REACH_MS,
+    }),
   );
 
   // The accumulated balance is for the small drops: a stop that was already a

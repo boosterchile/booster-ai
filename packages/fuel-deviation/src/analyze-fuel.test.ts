@@ -361,3 +361,137 @@ describe('reconciliation with registered loads (D4)', () => {
     expect(result[0]?.incomplete).toBe(false);
   });
 });
+
+describe('the balance takes the nearest settled reading on each side', () => {
+  const MIN = 60_000;
+  const HOUR = 60 * MIN;
+  const OPTS = { declaredCapacityL: 560 };
+
+  /** Four honest cycles, a full tank and four hours of driving: a verified calibration. */
+  function ready(): SeriesBuilder {
+    const s = honestCycles(truck(), 4);
+    s.refuel(560).drive(240, 70, 32);
+    return s;
+  }
+
+  function at(s: SeriesBuilder, startMs: number) {
+    const found = analyzeFuel(s.points, OPTS).deviations.find((d) => d.startMs === startMs);
+    if (!found) {
+      throw new Error('the fixture has no deviation at that stop');
+    }
+    return found;
+  }
+
+  it('with data in the fixed slot the references are 2 h away, as before', () => {
+    const s = ready();
+    const startMs = s.nowMs + MIN;
+    s.stop(40, { extractL: 60 }).drive(240, 70, 32);
+    const d = at(s, startMs);
+    expect(d.status).toBe('confirmed');
+    expect(d.levelBeforeAtMs).toBe(d.startMs - 2 * HOUR);
+    expect(d.levelAfterAtMs).toBe(d.endMs + 2 * HOUR);
+  });
+
+  it('the truck was off before the stop: it takes the last reading before the pause', () => {
+    const s = ready();
+    const lastBeforeGapMs = s.nowMs;
+    s.gap(240).drive(30, 70, 32);
+    const startMs = s.nowMs + MIN;
+    s.stop(40, { extractL: 60 }).drive(240, 70, 32);
+    const d = at(s, startMs);
+    expect(d.status).toBe('confirmed');
+    expect(d.reason).toBe('missing_liters');
+    expect(d.missingL).toBeGreaterThan(45);
+    expect(d.missingL).toBeLessThan(75);
+    expect(d.levelBeforeAtMs).toBe(lastBeforeGapMs);
+  });
+
+  it('the truck was off after the stop: it takes the first reading after the pause', () => {
+    const s = ready();
+    const startMs = s.nowMs + MIN;
+    s.stop(40, { extractL: 60 }).drive(30, 70, 32).gap(240);
+    const firstAfterGapMs = s.nowMs + MIN;
+    s.drive(240, 70, 32);
+    const d = at(s, startMs);
+    expect(d.status).toBe('confirmed');
+    expect(d.missingL).toBeGreaterThan(45);
+    expect(d.missingL).toBeLessThan(75);
+    expect(d.levelAfterAtMs).toBe(firstAfterGapMs);
+  });
+
+  it('an honest drop next to a pause is still discarded', () => {
+    const s = ready();
+    s.gap(240).drive(30, 70, 32);
+    const startMs = s.nowMs + MIN;
+    // The engine idles hard at the stop: the level drops and the counter explains it.
+    s.stop(120, { idleLitersPerHour: 20 }).drive(240, 70, 32);
+    const d = analyzeFuel(s.points, OPTS).deviations.find((x) => x.startMs === startMs);
+    expect(d?.status ?? 'discarded').toBe('discarded');
+  });
+
+  it('it does not look further than 6 hours', () => {
+    const s = ready();
+    s.gap(7 * 60).drive(30, 70, 32);
+    const startMs = s.nowMs + MIN;
+    s.stop(40, { extractL: 60 }).drive(240, 70, 32);
+    const d = at(s, startMs);
+    expect(d.status).toBe('unconfirmed');
+    expect(d.reason).toBe('no_data');
+    expect(d.levelBeforeAtMs).toBeNull();
+  });
+
+  it('the reach can be set: with 24 hours the same stop has a balance', () => {
+    const s = ready();
+    s.gap(7 * 60).drive(30, 70, 32);
+    const startMs = s.nowMs + MIN;
+    s.stop(40, { extractL: 60 }).drive(240, 70, 32);
+    const d = analyzeFuel(s.points, { ...OPTS, balanceReachMs: 24 * HOUR }).deviations.find(
+      (x) => x.startMs === startMs,
+    );
+    expect(d?.status).toBe('confirmed');
+  });
+
+  it('it does not look past a refuel that is still settling', () => {
+    const s = honestCycles(truck(), 4);
+    // A partial refuel settles for 4 h; the only reading before the pause is inside that time.
+    s.refuel(560).drive(600, 70, 32).refuel(150).drive(90, 70, 32).gap(240).drive(30, 70, 32);
+    const startMs = s.nowMs + MIN;
+    s.stop(40, { extractL: 60 }).drive(240, 70, 32);
+    const d = at(s, startMs);
+    expect(d.status).toBe('unconfirmed');
+    expect(['no_data', 'refuel_nearby']).toContain(d.reason);
+    expect(d.missingL).toBeNull();
+  });
+
+  it('a refuel the equipment did not see, inside the pause, leaves the balance open', () => {
+    const s = ready().drive(360, 70, 32);
+    const startMs = s.nowMs + MIN;
+    s.stop(40, { extractL: 60 }).drive(30, 70, 32);
+    const offMs = s.nowMs;
+    s.drive(20, 70, 32).refuel(300).drive(20, 70, 32);
+    const onMs = s.nowMs;
+    s.gap(200).drive(240, 70, 32);
+    // The equipment was off while the truck refuelled: those points never arrived.
+    const points = s.points.filter((p) => p.tMs <= offMs || p.tMs > onMs);
+    const d = analyzeFuel(points, OPTS).deviations.find((x) => x.startMs === startMs);
+    expect(d?.status).toBe('unconfirmed');
+    expect(d?.reason).toBe('refuel_nearby');
+    expect(d?.missingL).toBeNull();
+  });
+
+  it('it does not look past another candidate stop', () => {
+    const s = ready();
+    const firstMs = s.nowMs + MIN;
+    s.stop(40, { extractL: 60 }).drive(10, 70, 32).gap(240).drive(10, 70, 32);
+    const secondMs = s.nowMs + MIN;
+    s.stop(40, { extractL: 60 }).drive(240, 70, 32);
+    const first = at(s, firstMs);
+    const second = at(s, secondMs);
+    // The half hour after the pause runs into the second stop.
+    expect(first.reason).toBe('no_data');
+    expect(first.missingL).toBeNull();
+    // And the half hour before the pause runs into the first one.
+    expect(second.reason).toBe('no_data');
+    expect(second.missingL).toBeNull();
+  });
+});

@@ -1,5 +1,6 @@
 import {
   type AnalyzeFuelOptions,
+  BALANCE_REACH_MS,
   analyzeFuel,
   confirmStop,
   evaluableStop,
@@ -228,6 +229,8 @@ export function retrospectiveWindow(
   const refuels = analysis.stops.filter((s) => s.kind === 'refuel');
   const normal = analysis.stops.filter((s) => s.kind === 'normal');
   const evaluable = normal.filter((s) => evaluableStop(s, refuels));
+  const candidateStarts = new Set(analysis.deviations.map((d) => d.startMs));
+  const candidates = analysis.stops.filter((s) => candidateStarts.has(s.startMs));
   const out: WindowRetrospective = {
     hasLevel,
     hasEngineCounter,
@@ -245,14 +248,11 @@ export function retrospectiveWindow(
   };
 
   for (const stop of evaluable) {
-    const balance = confirmStop(
-      points,
-      stop,
-      refuels,
-      lpp,
-      hasEngineCounter,
-      analysis.calibration.verified,
-    );
+    const balance = confirmStop(points, stop, refuels, lpp, hasEngineCounter, {
+      verified: analysis.calibration.verified,
+      candidates,
+      reachMs: opts.balanceReachMs ?? BALANCE_REACH_MS,
+    });
     if (balance.reason === 'no_data') {
       out.balance.noData++;
     } else if (balance.reason === 'refuel_nearby') {

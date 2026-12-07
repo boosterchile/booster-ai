@@ -424,9 +424,19 @@ function comprobacionesDe(d: DesviacionGuardada): FilaComprobacion[] {
   // 5. Balance
   const balance = c.balance;
   const detalle = d.datos.detalle;
+  // La hora de cada referencia; con la fecha si no es el día de la detención.
+  const leido = (iso: string | null): string => {
+    if (iso == null) {
+      return '';
+    }
+    const t = ms(iso);
+    return fechaLarga(t) === fechaLarga(ms(detalle.desde))
+      ? ` (${horaChile(t)})`
+      : ` (${fechaLarga(t)}, ${horaChile(t)})`;
+  };
   const ventana =
     detalle.nivel_antes_pct != null && detalle.nivel_despues_pct != null && detalle.motor_l != null
-      ? `Nivel asentado antes y después de la detención: ${pct(detalle.nivel_antes_pct)} y ${pct(detalle.nivel_despues_pct)}. En esas horas el motor quemó ${numero(detalle.motor_l, 1)} L.`
+      ? `Nivel asentado antes de la detención${leido(detalle.nivel_antes_en)}: ${pct(detalle.nivel_antes_pct)}. Después${leido(detalle.nivel_despues_en)}: ${pct(detalle.nivel_despues_pct)}. Entre las dos lecturas el motor quemó ${numero(detalle.motor_l, 1)} L.`
       : 'El balance compara el nivel asentado antes y después de la detención con los litros que quemó el motor.';
   if (balance.resultado === 'faltan_litros' && balance.faltante_l != null) {
     filas.push({
@@ -448,7 +458,8 @@ function comprobacionesDe(d: DesviacionGuardada): FilaComprobacion[] {
       'El balance necesita los litros que quemó el motor y cuántos litros vale un punto de nivel.';
     if (balance.motivo === 'sin_datos') {
       resultado = 'No se puede calcular: faltan lecturas antes o después de la detención';
-      dato = 'El balance compara el nivel entre 2 y 2,5 horas antes y después de la detención.';
+      dato =
+        'El balance busca el nivel asentado a 2 horas o más de la detención, hasta 6 horas antes y 6 horas después.';
     } else if (balance.motivo === 'calibracion_sin_comprobar') {
       resultado = 'No se puede confirmar: la calibración del camión no está comprobada';
       dato = `${ventana} Los litros que vale un punto de nivel no están comprobados: hay que revisar la capacidad declarada del estanque.`;
