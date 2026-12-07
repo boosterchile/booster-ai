@@ -141,3 +141,62 @@ En las ventanas con contador y calibración (165 detenciones por tamaño):
 | 80 L | 47 | 31 | 17 |
 
 Lo que deja de confirmarse está en las ventanas sin comprobar: las cinco del camión K, dos del G y dos del I. Esas detenciones quedan a la vista de Booster con sus litros.
+
+---
+
+# Tras la Entrega 1 — el balance usa la lectura estable más cercana (versión 8)
+
+Corrida el 2026-12-07 con el mismo script. El argumento `--alcance-h` fija hasta dónde busca el balance su referencia; con `--alcance-h 2.5` se reproduce el método anterior.
+
+## Alcance: 6 horas (D1)
+
+Medido con 6, 12 y 24 horas, en las ventanas con contador del motor:
+
+| Alcance | Balance calculable | Control: camión B | Camión G | Camiones H e I | Camión K |
+|---|---|---|---|---|---|
+| Franja fija (Entrega G) | 546 | 1 | 2 | 0 | 0 |
+| **6 horas** | 721 | 1 | 2 | 0 | 0 |
+| 12 horas | 855 | 1 | 6 | 0 | 0 |
+| 24 horas | 998 | 1 | 12 | 0 | 0 |
+
+Las columnas de control cuentan detenciones sin baja con faltante sobre el umbral, en ventanas con calibración comprobada. Con 12 y 24 horas sube en el camión G, así que queda en 6 horas. Estas tres corridas son anteriores a la regla de la carga no vista (abajo).
+
+## Una regla que salió de la medición: la carga que el equipo no vio
+
+Con la referencia más lejos puede haber una pausa sin datos en el medio. En una detención del camión K el nivel pasó de 35 % a 100 % dentro de la pausa y el balance la descartó con −423 L. Regla agregada: con una referencia fuera de la franja fija, si el nivel de después supera al de antes en 8 puntos o más (lo que el método llama carga), el balance no se cuadra y la detención queda «por analizar» por carga cercana. No aplica cuando las dos referencias están en la franja fija: ahí el resultado es el de siempre.
+
+## Cobertura del balance (ventanas con contador del motor)
+
+| | Entrega G | Entrega 1 |
+|---|---|---|
+| Balance calculable | 546 (38 %) | 711 (50 %) |
+| Sin datos | 632 (44 %) | 458 (32 %) |
+| Carga cercana | 255 (18 %) | 265 (18 %) |
+
+Meta del criterio 1: 60 %. Queda en 50 %.
+
+## Extracciones simuladas (ventanas con contador y calibración, 165 por tamaño)
+
+| Extracción | Entrega G | Entrega 1 | Meta del criterio 2 |
+|---|---|---|---|
+| 30 L | 6 | 9 | — |
+| 50 L | 24 (15 %) | 30 (18 %) | 40 % |
+| 80 L | 31 (19 %) | 42 (25 %) | 50 % |
+
+De las 165 de 80 L, 61 siguen sin datos, 27 con carga cercana y 27 en ventanas con la calibración sin comprobar. Las metas del criterio 2 se escribieron antes de la guarda de calibración, que por sí sola bajó las confirmadas de 47 a 31.
+
+## Control: detenciones sin baja
+
+| Camión | Detenciones sin baja | Con faltante y calibración comprobada | Entrega G |
+|---|---|---|---|
+| B | 161 | 1 | 1 |
+| G | 312 | 2 | 2 |
+| H | 326 | 0 | 0 |
+| I | 338 | 0 | 0 |
+| K | 235 | 0 | 0 |
+
+Con la calibración sin comprobar hay otras 15 (13 del camión K, 2 del G), que no pueden confirmarse.
+
+## Desviaciones del método, una por una
+
+Comparadas contra el método anterior sobre las mismas series: 0 confirmadas antes y después. Las 12 descartadas siguen descartadas, con los mismos litros. De las 28 por analizar cambia una: la del camión K con la carga no vista, que pasa de «sin datos» a «carga cercana».

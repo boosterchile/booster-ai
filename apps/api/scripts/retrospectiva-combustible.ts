@@ -19,7 +19,7 @@
  * público. `--patentes` escribe por stderr qué patente es cada letra.
  *
  * Uso (operacional, no corre en CI):
- *   scripts/db/retrospectiva-combustible.sh [--ventanas 8] [--sin-simulacion] [--patentes]
+ *   scripts/db/retrospectiva-combustible.sh [--ventanas 8] [--sin-simulacion] [--patentes] [--alcance-h 12]
  * o, con un túnel ya abierto y `DATABASE_URL` apuntando a él:
  *   pnpm --filter @booster-ai/api exec tsx scripts/retrospectiva-combustible.ts
  */
@@ -47,6 +47,8 @@ const argsSchema = z.object({
   ventanas: z.coerce.number().int().min(1).max(12).default(8),
   'sin-simulacion': z.boolean().default(false),
   patentes: z.boolean().default(false),
+  /** Horas hasta donde el balance busca su referencia; sin el argumento, la del método. */
+  'alcance-h': z.coerce.number().min(2.5).max(48).optional(),
 });
 
 export interface CamionRetrospectiva {
@@ -90,6 +92,7 @@ async function main(): Promise<void> {
         ventanas: { type: 'string' },
         'sin-simulacion': { type: 'boolean' },
         patentes: { type: 'boolean' },
+        'alcance-h': { type: 'string' },
       },
     }).values,
   );
@@ -128,6 +131,7 @@ async function main(): Promise<void> {
           declaredCapacityL: vehiculo.capacidadEstanqueL,
           records: cargas.map((c) => ({ tMs: c.cargadaEn.getTime(), liters: c.litros })),
           simulate: !args['sin-simulacion'],
+          balanceReachMs: args['alcance-h'] != null ? args['alcance-h'] * 3_600_000 : undefined,
         });
         delCamion.push(r);
         detalle.push({
@@ -152,6 +156,7 @@ async function main(): Promise<void> {
         {
           corrida_en: ahora.toISOString(),
           ventanas: args.ventanas,
+          alcance_h: args['alcance-h'] ?? null,
           dias_por_ventana: DIAS_VENTANA,
           total: sumRetrospectives(todas),
           total_con_contador: sumRetrospectives(conContador),

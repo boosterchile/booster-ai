@@ -91,6 +91,14 @@ describe('armarAnalisisCombustible', () => {
     const d = confirmadas[0];
     expect(d?.motivo).toBe('faltan_litros');
     expect(d?.faltante_l ?? 0).toBeGreaterThan(45);
+    // Con lecturas a 2 horas de la detención, de ahí salen los dos niveles del balance.
+    const DOS_HORAS = 2 * 3_600_000;
+    expect(new Date(d?.nivel_antes_en ?? 0).getTime()).toBe(
+      new Date(d?.desde ?? 0).getTime() - DOS_HORAS,
+    );
+    expect(new Date(d?.nivel_despues_en ?? 0).getTime()).toBe(
+      new Date(d?.hasta ?? 0).getTime() + DOS_HORAS,
+    );
     expect(d?.desde).toMatch(/^2026-11-\d\dT/);
     expect(d?.lat).toBeCloseTo(-33.45, 2);
   });
@@ -271,8 +279,8 @@ describe('consumo por nivel en el análisis (plan 3c)', () => {
     expect(armar(camion().drive(60, 60, 20)).consumo_nivel).toBeNull();
   });
 
-  it('la versión del método es la 7: el balance confirma solo con la calibración comprobada', () => {
-    expect(VERSION_METODO_COMBUSTIBLE).toBe(7);
+  it('la versión del método es la 8: el balance guarda cuándo leyó cada nivel', () => {
+    expect(VERSION_METODO_COMBUSTIBLE).toBe(8);
   });
 });
 
@@ -871,6 +879,8 @@ describe('desviacionesConfirmadasDe', () => {
     baja_puntos: 11,
     nivel_antes_pct: 70,
     nivel_despues_pct: 40,
+    nivel_antes_en: null,
+    nivel_despues_en: null,
     motor_l: 160,
     faltante_l: 58,
     tolerancia_l: 11.2,

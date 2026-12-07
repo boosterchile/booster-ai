@@ -9,7 +9,7 @@ import { z } from 'zod';
  */
 
 /** Sube cuando cambia el método: un análisis de otra versión se trata como ausente. */
-export const VERSION_METODO_COMBUSTIBLE = 7;
+export const VERSION_METODO_COMBUSTIBLE = 8;
 
 /** Días de telemetría que mira el análisis. */
 export const DIAS_ANALISIS_COMBUSTIBLE = 30;
@@ -37,6 +37,13 @@ export const desviacionDetencionSchema = z.object({
   baja_puntos: z.number(),
   nivel_antes_pct: z.number().nullable(),
   nivel_despues_pct: z.number().nullable(),
+  /**
+   * Cuándo se leyó cada nivel del balance: la media hora con lecturas más
+   * cercana a 2 horas o más de la detención. Null sin lectura de ese lado, y en
+   * las desviaciones guardadas antes de la versión 8 del método.
+   */
+  nivel_antes_en: z.string().nullable().default(null),
+  nivel_despues_en: z.string().nullable().default(null),
   motor_l: z.number().nullable(),
   faltante_l: z.number().nullable(),
   tolerancia_l: z.number().nullable(),

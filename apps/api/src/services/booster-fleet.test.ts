@@ -53,6 +53,8 @@ function analisisConConfirmada(): AnalisisCombustible {
         baja_puntos: 11,
         nivel_antes_pct: 70,
         nivel_despues_pct: 40,
+        nivel_antes_en: null,
+        nivel_despues_en: null,
         motor_l: 160,
         faltante_l: 58,
         tolerancia_l: 11.2,
