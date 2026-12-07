@@ -42,6 +42,7 @@ import { createAdminMandatoCobroRoutes } from './routes/admin-mandato-cobro.js';
 import { createAdminMatchingBacktestRoutes } from './routes/admin-matching-backtest.js';
 import { createAdminObservabilityRoutes } from './routes/admin-observability.js';
 import { createAdminObservatorioRoutes } from './routes/admin-observatorio.js';
+import { createAdminPendientesRoutes } from './routes/admin-pendientes.js';
 import { createAdminPersonalBoosterRoutes } from './routes/admin-personal-booster.js';
 import { createAdminRestablecerClaveRoutes } from './routes/admin-restablecer-clave.js';
 import { createAdminSignupRequestsRoutes } from './routes/admin-signup-requests.js';
@@ -938,6 +939,16 @@ export function createServer(opts: CreateServerOptions): Hono {
       '/admin/plataforma/indicadores',
       createAdminIndicadoresRoutes({ db: opts.db, logger }),
     );
+
+    // Platform-admin: lo que espera a alguien de Booster, para el Inicio del
+    // panel; solo lectura (`.specs/frente10-panel-pendientes`). Mismo chain.
+    app.use('/admin/plataforma/pendientes', firebaseAuthMiddleware);
+    app.use(
+      '/admin/plataforma/pendientes',
+      userContextMiddleware,
+      impersonationWriteGuardMiddleware,
+    );
+    app.route('/admin/plataforma/pendientes', createAdminPendientesRoutes({ db: opts.db, logger }));
 
     // Platform-admin: solicitudes «Pedir a Booster» abiertas y resolverlas
     // (`.specs/frente2-cierre` §3.4). Mismo chain que la flota.

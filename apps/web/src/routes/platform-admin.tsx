@@ -12,6 +12,7 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { NombreMiembro } from '../components/NombreMiembro.js';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
 import { IndicadoresNegocio } from '../components/admin/IndicadoresNegocio.js';
+import { PendientesPanel } from '../components/admin/PendientesPanel.js';
 import { PlatformAdminFrame } from '../components/admin/PlatformAdminFrame.js';
 import { ApiError, api } from '../lib/api-client.js';
 
@@ -161,8 +162,9 @@ function PlatformAdminPage() {
         Operaciones de plataforma
       </h1>
       <p className="mt-2 max-w-2xl text-neutral-600 text-sm">
-        Elige la función. Cada una abre su página y desde ahí se vuelve a este índice.
+        Lo que espera a alguien de Booster, cómo va la plataforma y cada función del panel.
       </p>
+      <PendientesPanel />
       <IndicadoresNegocio />
       <ul className="mt-6 space-y-3">
         {ACCESOS.map((acceso) => (

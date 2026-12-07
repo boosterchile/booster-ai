@@ -78,6 +78,11 @@ type Respuesta = z.infer<typeof respuestaSchema>;
 
 const n = (v: number) => v.toLocaleString('es-CL', { maximumFractionDigits: 2 });
 const DESDE_CAMIONES = UMBRAL_ANONIMATO === 1 ? '1 camión' : `${UMBRAL_ANONIMATO} camiones`;
+/** Lo que falta para que una sección sin datos muestre algo (frente 10 del rediseño). */
+const FALTA_PARA_MOSTRAR =
+  UMBRAL_ANONIMATO === 1
+    ? 'Falta 1 camión con un viaje entregado en esta región.'
+    : `Faltan ${UMBRAL_ANONIMATO} camiones con viajes entregados en esta región.`;
 const comuna = (c: string) => (c === 'sin_comuna' ? 'Sin comuna' : c);
 const TIPO_DIA: Record<string, string> = { laboral: 'Laboral', fin_semana: 'Fin de semana' };
 const CLASE: Record<string, string> = { liviano: 'Liviano', pesado: 'Pesado' };
@@ -153,7 +158,7 @@ function Seccion(props: {
       <h2 className="font-semibold text-lg text-neutral-900">{props.titulo}</h2>
       {props.filas.length === 0 ? (
         <p data-testid={`observatorio-${props.id}-vacio`} className="mt-2 text-neutral-600 text-sm">
-          Sin datos en esta región.
+          Sin datos todavía. {FALTA_PARA_MOSTRAR}
         </p>
       ) : (
         <div className="mt-2 overflow-x-auto rounded-lg border border-neutral-200 bg-white">

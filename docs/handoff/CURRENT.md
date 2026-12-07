@@ -1,6 +1,6 @@
 # Estado actual del proyecto — Booster AI
 
-**Última actualización**: 2026-12-06 · America/Santiago (release de `80930de3` en prod; PLFL57 vuelto a Scania mk2 en FOTA).
+**Última actualización**: 2026-12-07 · America/Santiago (frente 10 del rediseño en `main`, sin desplegar; antes: release de `80930de3` en prod; PLFL57 vuelto a Scania mk2 en FOTA).
 **Prod**: `80930de3` (Release on request [47723241695](https://github.com/boosterchile/booster-ai/actions/runs/47723241695), aprobado por el PO y terminado con éxito el 2026-12-06 22:30, solicitud #1258). Lleva #1243, #1247 y las entregas 2 y 3 del informe de combustible (#1252 con la **migración 0104 expand-only**, y #1255). **Comprobado tras desplegar** (22:30): los 8 servicios en `80930de3` al 100 % (api `00530-d5x`), 105 migraciones aplicadas y la tabla `desviaciones_combustible` presente, sin 5xx en ningún servicio desde las 21:49 ni errores en el api desde las 22:00. Ninguna de las cuatro funciones se probó en la interfaz de prod. Antes: `769b8afa` (2026-12-05 22:54, solicitud #1249) y `55117759` (2026-12-05 21:32Z, frente 4 con la migración 0103).
 **`main`**: igual a prod, más documentación. Ningún release en espera. Con un release en espera no se fusiona nada a `main`: cada fusión lo vence (pasó dos veces el 2026-12-05). **`terraform apply` pendiente del PO**: el Scheduler `cierre-plazos-asignacion` (#1160, una alta, sin IAM). El bucket de #1204 está aplicado en prod y staging (2026-12-01).
 **Contrato**: `CLAUDE.md`. Frentes: `docs/frentes-vivos.md`.
@@ -16,6 +16,16 @@ Panel (#1236) y autoservicio por correo (#1237) en prod desde el 2026-12-05 (`76
 - **Último ingreso en la activación** (#1243, `.specs/activar-registra-ultimo-ingreso/`, en prod desde el 2026-12-06 (`80930de3`)): `POST /auth/activar` entrega sesión sin pasar por `login-rut` y no escribía `ultimo_login_en`, así que el panel mostraba como «nunca entró» a quien sí usaba la plataforma (2 de 11 cuentas activas con clave). Ahora la activación lo escribe en el mismo `UPDATE`. Las cuentas que lo tienen vacío se corrigen en su próximo ingreso con RUT y clave; las renovaciones de sesión de Firebase no pasan por el API y no lo actualizan.
 - **Caso que lo originó**: una usuaria de TransJavier. Seguía entrando con la sesión abierta desde su activación; se le emitió una clave temporal que aún no ha usado. Decisión del PO (2026-12-06): no obligar el cambio de clave ni construir nada más; la cambia por correo cuando quiera y la temporal sirve hasta entonces. Caso cerrado.
 - **Fuera**: recuperación por WhatsApp, aviso de «tu clave cambió» y listar miembros activos en el panel.
+
+## Rediseño, frente 10: el panel muestra lo pendiente
+
+En `main`, **sin desplegar** (goal del PO del 2026-12-07; `.specs/frente10-panel-pendientes/`). Sin migraciones ni variables nuevas.
+
+- **«Por atender» en el Inicio del panel**: `GET /admin/plataforma/pendientes` devuelve siete contadores con su antigüedad (solicitudes de acceso, invitaciones que vencen en 7 días, camiones con equipo sin lectura de combustible, equipos conectados sin vehículo, solicitudes a Booster, desistimientos por resolver, desviaciones de combustible por revisar). La sección se vuelve a leer cada minuto; cada contador enlaza a donde se atiende.
+- **Aviso de solicitud nueva**: sigue saliendo por correo dentro de la petición (frente 4); ahora con prueba del plazo de cinco minutos (integración y E2E `panel-pendientes.spec.ts`). **Sin reintento**: si el proveedor de correo falla, el aviso no se reenvía; la solicitud se ve igual en el contador.
+- **Observatorio**: una sección sin datos dice «Falta 1 camión con un viaje entregado en esta región.» Las cuatro vistas de prod tienen `HAVING COUNT(DISTINCT vehiculo_id) >= 1` y publican grupos de 1 camión (leído con `bq` el 2026-12-07).
+- **Fuera**: la etiqueta «Atrasadas» (falta el plazo de respuesta, que fija el PO), reordenar Equipos Teltonika, el «estado real» pantalla por pantalla y la comparación de las trece pantallas con sus maquetas.
+- **Tras desplegar**: entrar al panel y ver «Por atender» con las cifras de prod.
 
 ## Rediseño, frente 4: del alta al primer viaje
 

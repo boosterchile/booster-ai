@@ -90,7 +90,41 @@ describe('/app/platform-admin/observatorio (T10-24)', () => {
     expect(screen.getByText('Sin comuna')).toBeInTheDocument();
     expect(screen.getByText(/Cada grupo se muestra desde 1 camión/)).toBeInTheDocument();
     expect(screen.getByTestId('observatorio-od-vacio')).toHaveTextContent(
-      'Sin datos en esta región.',
+      'Sin datos todavía. Falta 1 camión con un viaje entregado en esta región.',
+    );
+  });
+
+  it('muestra datos desde 1 camión (frente 10 del rediseño, ADR-096)', async () => {
+    get.mockResolvedValue({
+      ...DATOS,
+      k_min_vehiculos: 1,
+      franjas: [],
+      emisiones: [],
+      od: [
+        {
+          mes: '2026-11',
+          origen_region: 'IV',
+          origen_comuna: 'Coquimbo',
+          destino_region: 'IV',
+          destino_comuna: 'La Serena',
+          viajes: 2,
+          vehiculos: 1,
+        },
+      ],
+      activos: [{ region: 'IV', comuna: 'Coquimbo', mes: '2026-11', viajes: 2, vehiculos: 1 }],
+    });
+    renderRoute();
+    const activos = (await screen.findByRole('heading', { name: 'Vehículos activos' })).closest(
+      'section',
+    );
+    const celdas = [...(activos?.querySelectorAll('tbody td') ?? [])].map((td) => td.textContent);
+    expect(celdas).toEqual(['2026-11', 'Coquimbo', '1', '2']);
+    expect(screen.getByText('IV · La Serena')).toBeInTheDocument();
+    expect(screen.queryByTestId('observatorio-activos-vacio')).toBeNull();
+    expect(screen.queryByTestId('observatorio-od-vacio')).toBeNull();
+    // Lo que todavía no tiene ningún camión dice cuánto falta.
+    expect(screen.getByTestId('observatorio-emisiones-vacio')).toHaveTextContent(
+      'Falta 1 camión con un viaje entregado en esta región.',
     );
   });
 
