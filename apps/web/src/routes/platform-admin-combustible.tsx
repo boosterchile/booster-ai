@@ -102,6 +102,21 @@ const TEXTO_MOTIVO: Record<DesviacionDetencion['motivo'], string> = {
   carga_cercana: 'Sin confirmar: hay una carga cerca',
 };
 
+/** La calibración se midió en el camión: si no está comprobada, no es por la capacidad declarada. */
+function calibracionMedida(calibracion: AnalisisCombustible['calibracion']): boolean {
+  return calibracion.origen === 'camion' || calibracion.origen === 'cargas';
+}
+
+function textoMotivo(
+  motivo: DesviacionDetencion['motivo'],
+  calibracion: AnalisisCombustible['calibracion'],
+): string {
+  if (motivo === 'calibracion_sin_comprobar' && calibracionMedida(calibracion)) {
+    return 'Sin confirmar: la calibración medida no coincide con la marcha';
+  }
+  return TEXTO_MOTIVO[motivo];
+}
+
 function resumenBajas(analisis: AnalisisCombustible): string {
   const cuenta = (estado: DesviacionDetencion['estado']) =>
     analisis.desviaciones.filter((d) => d.estado === estado).length;
@@ -290,7 +305,9 @@ function FilaCamion({
                 data-testid={`calibracion-sin-comprobar-${fila.patente}`}
                 className="mt-1 block font-medium text-danger-700 text-xs"
               >
-                Sin comprobar: revisar la capacidad declarada
+                {calibracionMedida(a.calibracion)
+                  ? 'Sin comprobar: lo medido entre cargas no coincide con la marcha'
+                  : 'Sin comprobar: revisar la capacidad declarada'}
                 {a.calibracion.litros_por_punto_marcha != null
                   ? `; en marcha los datos dan ${DOS_DECIMALES.format(a.calibracion.litros_por_punto_marcha)} L por punto`
                   : ''}
@@ -641,7 +658,7 @@ function Detalle({
                     d.estado === 'confirmada' ? 'font-medium text-danger-700' : 'text-neutral-700'
                   }
                 >
-                  {TEXTO_MOTIVO[d.motivo]}
+                  {textoMotivo(d.motivo, analisis.calibracion)}
                 </span>
               </li>
             ))}

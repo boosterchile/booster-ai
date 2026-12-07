@@ -302,7 +302,9 @@ describe('modeloInformeDesviacion: los otros estados', () => {
     expect(balance?.resultado).toBe(
       'No se puede confirmar: la calibración del camión no está comprobada',
     );
-    expect(balance?.dato).toContain('hay que revisar la capacidad declarada del estanque');
+    expect(balance?.dato).toContain(
+      'no coinciden con lo que el camión gasta en marcha o con la capacidad declarada del estanque',
+    );
     expect(balance?.tono).toBe('neutro');
   });
 

@@ -311,6 +311,35 @@ describe('PlatformAdminCombustibleRoute', () => {
     expect(detalle.getByText('52,4 L (± 10,6 L)')).toBeInTheDocument();
   });
 
+  it('con la calibración medida en el camión y sin comprobar no manda a revisar la capacidad', async () => {
+    const a = analisis();
+    a.calibracion = {
+      ...a.calibracion,
+      litros_por_punto: 6.39,
+      origen: 'camion',
+      ciclos: 4,
+      revisar_capacidad: false,
+      litros_por_punto_marcha: 5.05,
+      comprobada: false,
+    };
+    const primera = a.desviaciones[0];
+    if (!primera) {
+      throw new Error('el análisis de prueba no tiene desviaciones');
+    }
+    a.desviaciones = [{ ...primera, estado: 'sin_confirmar', motivo: 'calibracion_sin_comprobar' }];
+    vi.spyOn(api, 'get').mockResolvedValue({ vehiculos: [fila({ analisis: a })] });
+    const user = userEvent.setup();
+    wrap(<PlatformAdminCombustibleRoute />);
+    expect(await screen.findByTestId('calibracion-sin-comprobar-KFKW23')).toHaveTextContent(
+      'Sin comprobar: lo medido entre cargas no coincide con la marcha; en marcha los datos dan 5,05 L por punto',
+    );
+    await user.click(screen.getByRole('button', { name: 'Ver el detalle de KFKW23' }));
+    const detalle = within(screen.getByTestId('detalle-KFKW23'));
+    expect(
+      detalle.getByText('Sin confirmar: la calibración medida no coincide con la marcha'),
+    ).toBeInTheDocument();
+  });
+
   it('el detalle compara el consumo por nivel con el del contador en los mismos tramos', async () => {
     vi.spyOn(api, 'get').mockResolvedValue({ vehiculos: [fila()] });
     const user = userEvent.setup();
