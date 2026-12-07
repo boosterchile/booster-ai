@@ -255,6 +255,9 @@ export function createAuthActivarRoutes(opts: {
           activationPinHash: null,
           activacionVenceEn: null,
           status: 'activo',
+          // La activación devuelve sesión sin pasar por login-rut: este es el
+          // primer ingreso de la persona y queda registrado aquí.
+          lastLoginAt: new Date(),
           updatedAt: new Date(),
         })
         .where(
