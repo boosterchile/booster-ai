@@ -231,7 +231,7 @@ En la primera corrida, la subida que no era carga pasaba a ser una detención no
 | I | 0 | 0 | 0 | 0 |
 | K | 0 | 0 | 12 | 12 |
 
-**En el camión G el control no pasa tal como está escrito.** Las detenciones con faltante son las mismas 4 de antes. Dos estaban en una ventana cuya calibración medida (6,48 L por punto) quedaba a más de 15 % de la declarada (5,6) y por eso no podían confirmar. Sin las subidas falsas esa ventana da 6,39, entra en el margen y queda comprobada. Los tramos de marcha de esa ventana daban 5,09 en la corrida de la Entrega G.
+**En el camión G el control no pasa tal como está escrito.** El total de detenciones con faltante es el mismo, 4; que sean las mismas una por una se infiere de los totales, la retrospectiva no las lista. Dos estaban en una ventana cuya calibración medida (6,48 L por punto) quedaba a más de 15 % de la declarada (5,6) y por eso no podían confirmar. Sin las subidas falsas esa ventana da 6,39, entra en el margen y queda comprobada. Los tramos de marcha de esa ventana dan 5,05, a 21 % de la calibración medida.
 
 ## Calibración de un mes a otro
 
