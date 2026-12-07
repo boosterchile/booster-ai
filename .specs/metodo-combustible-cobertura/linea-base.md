@@ -200,3 +200,77 @@ Con la calibración sin comprobar hay otras 15 (13 del camión K, 2 del G), que 
 ## Desviaciones del método, una por una
 
 Comparadas contra el método anterior sobre las mismas series: 0 confirmadas antes y después. Las 12 descartadas siguen descartadas, con los mismos litros. De las 28 por analizar cambia una: la del camión K con la carga no vista, que pasa de «sin datos» a «carga cercana».
+
+---
+
+# Tras la Entrega 2 — una subida chica es carga solo si se sostiene (versión 9)
+
+Corrida el 2026-12-07, dos veces sobre las mismas ventanas: con `--sin-validar-subidas` (el método de la Entrega 1) y sin el argumento (el método nuevo).
+
+## Cargas detectadas (ventanas con contador del motor)
+
+| | Antes | Después |
+|---|---|---|
+| Cargas detectadas | 170 | 141 |
+| Subidas que dejan de contar como carga | — | 29 (camión B 13, G 14, H 1, I 1) |
+| Subidas de menos de 15 puntos que no se sostienen y siguen contando | 38 | 10 |
+
+Las 10 que siguen contando son del camión B, en ventanas con contador pero sin calibración: sin litros por punto no se puede sumar lo que quemó el motor, y ahí el método no cambia. En las ventanas con contador y calibración no queda ninguna (criterio 5). En todo el período no hay cargas registradas, así que no se pudo medir que una carga registrada confirme la subida; lo cubre un test.
+
+## Una regla que salió de la medición: la lectura sigue alterada
+
+En la primera corrida, la subida que no era carga pasaba a ser una detención normal y las detenciones siguientes volvían a evaluarse. El control empeoró: de 3 a 10 detenciones sin baja con faltante, una de ellas en el camión I, que no tenía ninguna. La subida no era combustible, pero la lectura alrededor sí estaba alterada. Regla agregada: una subida que no se sostiene deja de ser carga para la lista de cargas y para la calibración, y las detenciones que le siguen se dejan fuera el mismo tiempo que tras una carga.
+
+## Control: detenciones sin baja
+
+| Camión | Con faltante y calibración comprobada, antes | Después | Con faltante y calibración sin comprobar, antes | Después |
+|---|---|---|---|---|
+| B | 1 | 1 | 0 | 0 |
+| G | 2 | **4** | 2 | 0 |
+| H | 0 | 0 | 0 | 0 |
+| I | 0 | 0 | 0 | 0 |
+| K | 0 | 0 | 12 | 12 |
+
+**En el camión G el control no pasa tal como está escrito.** El total de detenciones con faltante es el mismo, 4; que sean las mismas una por una se infiere de los totales, la retrospectiva no las lista. Dos estaban en una ventana cuya calibración medida (6,48 L por punto) quedaba a más de 15 % de la declarada (5,6) y por eso no podían confirmar. Sin las subidas falsas esa ventana da 6,39, entra en el margen y queda comprobada. Los tramos de marcha de esa ventana dan 5,05, a 21 % de la calibración medida.
+
+## Corrección de la guarda (decisión del PO del 2026-12-07)
+
+La calibración medida en el camión ahora también se compara con los tramos de marcha de la ventana: a más de 15 % queda sin comprobar. Sin tramos suficientes para comparar, queda como antes. Tercera corrida, el mismo día:
+
+| Camión | Calibración medida · tramos de marcha, por ventana | Con faltante y calibración comprobada | Con faltante y calibración sin comprobar |
+|---|---|---|---|
+| B | 4,28 · 4,50 — 5,11 · 4,85 | 1 | 0 |
+| G | 5,41 · 4,72 — 6,04 · 4,56 (sin comprobar) — 6,39 · 5,05 (sin comprobar) | **0** | 4 |
+| H | 5,66 · 5,44 — 5,63 · 5,50 | 0 | 0 |
+| I | declarada | 0 | 0 |
+| K | declarada, sin comprobar | 0 | 12 |
+
+**El control pasa en los cinco camiones**: 1 detención sin baja con faltante entre 1.377, contra 3 en la línea base. El costo: las ventanas con calibración comprobada bajan de 10 a 8, y la extracción simulada confirmada baja con ellas (80 L: 42 de 165; 50 L: 35 de 165; 30 L: 6 de 165). Las desviaciones reales no cambian: 0 confirmadas, 27 por analizar, 12 descartadas.
+
+En el camión G los tramos de marcha dan menos litros por punto que los ciclos entre cargas en las tres ventanas (13 %, 25 % y 21 % menos). No se sabe cuál de las dos medidas es la correcta; mientras no coincidan, el balance no confirma.
+
+Las tablas de «Control» y «Lo demás no se mueve» de esta sección son de la segunda corrida, antes de la corrección.
+
+## Calibración de un mes a otro
+
+| Camión | Antes (de la ventana más reciente a la más antigua) | Después |
+|---|---|---|
+| B | 4,46 · 5,15 | 4,28 · 5,11 |
+| G | 5,31 · 6,04 · 6,48 | 5,41 · 6,04 · 6,39 |
+| H | 5,72 · 5,63 | 5,66 · 5,63 |
+
+Se mueve poco: la diferencia entre meses baja en G (1,17 a 0,98) y en H (0,09 a 0,03), y sube en B (0,69 a 0,83).
+
+## Variante sin contador del motor (D4)
+
+Sin contador el método no cambió. En esas ventanas hay 180 subidas detectadas como carga; mirando solo el nivel, 73 no se sostienen una hora después (57 de menos de 15 puntos). Esa cuenta sobrestima, porque sin contador no se puede sumar lo que quemó el motor: una carga chica real seguida de una hora de marcha se vería igual. Sin cargas registradas no hay cómo separar los dos casos.
+
+## Lo demás no se mueve
+
+| | Antes | Después |
+|---|---|---|
+| Desviaciones: confirmadas / por analizar / descartadas | 0 / 27 / 12 | 0 / 27 / 12 |
+| Balance calculable | 705 de 1.437 | 706 de 1.460 |
+| Extracción simulada de 80 L confirmada | 43 de 165 | 46 de 165 |
+| Extracción simulada de 50 L confirmada | 35 de 165 | 37 de 165 |
+| Extracción simulada de 30 L confirmada | 7 de 165 | 6 de 165 |

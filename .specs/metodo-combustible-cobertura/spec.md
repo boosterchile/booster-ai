@@ -88,6 +88,8 @@ El balance confirma solo si los litros por punto del camión están **comprobado
 | Medida en el camión, sin capacidad declarada con qué comparar | Sí, como hoy |
 | Medida en el camión y a más de 15 % de la declarada | No |
 | Declarada, sin ciclos suficientes | Según D6 |
+| Medida en el camión, pero a más de 15 % de lo que dan los tramos de marcha de la ventana (agregada en la Entrega 2, decisión del PO del 2026-12-07) | No |
+| Medida en el camión, sin tramos de marcha suficientes para comparar | Como las filas de arriba |
 
 Con una calibración sin comprobar el balance se calcula igual, pero la detención queda «por analizar» con un motivo propio y los litros a la vista de Booster. El cliente no la ve hasta que Booster la resuelva. Junto al motivo va qué hay que corregir: revisar la capacidad declarada del camión.
 

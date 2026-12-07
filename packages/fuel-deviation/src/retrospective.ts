@@ -1,9 +1,12 @@
 import {
   type AnalyzeFuelOptions,
   BALANCE_REACH_MS,
+  SUSTAINED_FROM_MS,
+  SUSTAINED_TO_MS,
   analyzeFuel,
   confirmStop,
   evaluableStop,
+  settlingStops,
 } from './analyze-fuel.js';
 import { HOUR_MS, MINUTE_MS, engineBetween, medianLevel } from './stops.js';
 import type { FuelAnalysis, FuelPoint, Stop } from './types.js';
@@ -15,9 +18,6 @@ import type { FuelAnalysis, FuelPoint, Stop } from './types.js';
  * (`.specs/metodo-combustible-cobertura`, Entrega 0).
  */
 
-/** A rise is sustained when this long after the stop the level still keeps half of it. */
-const SUSTAINED_FROM_MS = 60 * MINUTE_MS;
-const SUSTAINED_TO_MS = 120 * MINUTE_MS;
 /** A rise under this many points is a small one: where the false refuels are. */
 export const SMALL_RISE_PTS = 15;
 /** The late recovery is looked for after the window the method already checks. */
@@ -69,6 +69,8 @@ export interface RetrospectiveCounts {
     withLaterData: number;
     notSustained: number;
     notSustainedSmall: number;
+    /** Rises at a stop that the method no longer counts as a refuel: they were not sustained. */
+    notCounted: number;
   };
   candidates: { total: number; withLaterData: number; lateRecovery: number };
   deviations: { confirmed: number; unconfirmed: number; discarded: number };
@@ -228,7 +230,8 @@ export function retrospectiveWindow(
   const hasEngineCounter = points.some((p) => p.engineFuelL != null);
   const refuels = analysis.stops.filter((s) => s.kind === 'refuel');
   const normal = analysis.stops.filter((s) => s.kind === 'normal');
-  const evaluable = normal.filter((s) => evaluableStop(s, refuels));
+  const settling = settlingStops(analysis.stops);
+  const evaluable = normal.filter((s) => evaluableStop(s, settling));
   const candidateStarts = new Set(analysis.deviations.map((d) => d.startMs));
   const candidates = analysis.stops.filter((s) => candidateStarts.has(s.startMs));
   const out: WindowRetrospective = {
@@ -241,14 +244,20 @@ export function retrospectiveWindow(
     stops: { normal: normal.length, evaluable: evaluable.length },
     balance: { computable: 0, noData: 0, refuelNearby: 0, notApplicable: 0 },
     controlNoDrop: { stops: 0, confirmed: 0, unverifiedCalibration: 0 },
-    refuels: { detected: refuels.length, withLaterData: 0, notSustained: 0, notSustainedSmall: 0 },
+    refuels: {
+      detected: refuels.length,
+      withLaterData: 0,
+      notSustained: 0,
+      notSustainedSmall: 0,
+      notCounted: normal.filter((s) => s.riseNotSustained).length,
+    },
     candidates: { total: analysis.deviations.length, withLaterData: 0, lateRecovery: 0 },
     deviations: { confirmed: 0, unconfirmed: 0, discarded: 0 },
     simulations: [],
   };
 
   for (const stop of evaluable) {
-    const balance = confirmStop(points, stop, refuels, lpp, hasEngineCounter, {
+    const balance = confirmStop(points, stop, settling, lpp, hasEngineCounter, {
       verified: analysis.calibration.verified,
       candidates,
       reachMs: opts.balanceReachMs ?? BALANCE_REACH_MS,
@@ -331,7 +340,13 @@ export function sumRetrospectives(windows: readonly WindowRetrospective[]): Retr
     stops: { normal: 0, evaluable: 0 },
     balance: { computable: 0, noData: 0, refuelNearby: 0, notApplicable: 0 },
     controlNoDrop: { stops: 0, confirmed: 0, unverifiedCalibration: 0 },
-    refuels: { detected: 0, withLaterData: 0, notSustained: 0, notSustainedSmall: 0 },
+    refuels: {
+      detected: 0,
+      withLaterData: 0,
+      notSustained: 0,
+      notSustainedSmall: 0,
+      notCounted: 0,
+    },
     candidates: { total: 0, withLaterData: 0, lateRecovery: 0 },
     deviations: { confirmed: 0, unconfirmed: 0, discarded: 0 },
     simulations: [],
