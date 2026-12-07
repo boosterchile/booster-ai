@@ -2,7 +2,7 @@
 
 **Slug:** `metodo-combustible-cobertura`
 **Pedido:** PO, 2026-12-07: «deberías evaluar el método en profundidad» y, vista la evaluación, «Sí, escríbela» a la spec de las tres mejoras.
-**Estado:** propuesta. Espera las decisiones D1 a D5 del PO. Sin código hasta que se acepte.
+**Estado:** aceptada por el PO el 2026-12-07 («Sí, como vienen»): D1 a D5 con la opción recomendada.
 **No cambia:** la regla D1 de `.specs/desviacion-combustible-confiable` (el cliente ve solo lo confirmado); los umbrales de confirmación (`max(30 L, 25 % de lo que quemó el motor)`); el umbral de candidata; el balance del período; lo que el método hace con los camiones sin contador del motor o sin calibración.
 **Se apoya en:** `.specs/desviacion-combustible-confiable` (el método), `.specs/informe-combustible-descargable` (la evidencia guardada y el informe), `.specs/balance-en-la-detencion` (el intento anterior, detenido).
 

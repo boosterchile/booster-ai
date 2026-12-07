@@ -2,7 +2,7 @@
 
 **Slug:** `balance-en-la-detencion`
 **Pedido:** PO, 2026-12-06: «especifica el cambio al balance», después de revisar las desviaciones guardadas en la primera corrida del trabajo y la ventana de carga cercana del método.
-**Estado:** aceptada por el PO el 2026-12-07 («Sí, como vienen»): D1 a D4 con la opción recomendada. **Entrega 1 detenida el 2026-12-07:** la retrospectiva no cumplió el criterio 4 (ver «Resultado de la retrospectiva»). Vuelve al PO; no se construyen las entregas 2 y 3.
+**Estado:** no perseguida, por decisión del PO el 2026-12-07 (D5 de `.specs/metodo-combustible-cobertura`). Fue aceptada el 2026-12-07 y su Entrega 1 se detuvo el mismo día: la retrospectiva no cumplió el criterio 4 (ver «Resultado de la retrospectiva»). La rama `feat/balance-en-la-detencion` no se fusiona.
 **No cambia:** cómo se detectan las detenciones, las candidatas y las cargas; el balance de antes y después cuando sí se puede calcular; los umbrales `CONFIRM_MIN_L` y `CONFIRM_MIN_SHARE_OF_ENGINE`; la regla D1 de `.specs/desviacion-combustible-confiable` (el cliente ve solo lo confirmado).
 **Se apoya en:** `.specs/desviacion-combustible-confiable` (el método), `.specs/informe-combustible-descargable` (la tabla `desviaciones_combustible`, el informe y la resolución de Booster).
 
