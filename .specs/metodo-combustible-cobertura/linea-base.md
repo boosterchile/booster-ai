@@ -274,3 +274,52 @@ Sin contador el método no cambió. En esas ventanas hay 180 subidas detectadas 
 | Extracción simulada de 80 L confirmada | 43 de 165 | 46 de 165 |
 | Extracción simulada de 50 L confirmada | 35 de 165 | 37 de 165 |
 | Extracción simulada de 30 L confirmada | 7 de 165 | 6 de 165 |
+
+---
+
+# Tras la Entrega 3 — la recuperación se mira hasta 90 minutos (versión 10)
+
+Corrida el 2026-12-07 a las 11:50 y 11:54 (hora de Santiago), una detrás de la otra: con `--sin-recuperacion-tardia` (el método de la Entrega 2 con la guarda corregida) y sin el argumento (el método nuevo). Las ventanas de 30 días se cuentan desde la hora de la corrida: dos corridas separadas por horas no son comparables en la simulación (ver «Una advertencia sobre la medición»).
+
+## Candidatas
+
+| | Antes | Después |
+|---|---|---|
+| Candidatas, todas las ventanas | 39 | 28 |
+| Candidatas, ventanas con contador | 23 | 12 |
+| Confirmadas / por analizar / descartadas | 0 / 27 / 12 | 0 / 26 / 2 |
+
+Por camión, antes → después: B 6 → 4, C 6 → 6, E 10 → 10, G 14 → 5, H 2 → 2, K 1 → 1.
+
+De las 11 que dejan de ser candidatas, 10 eran de las que el balance ya descartaba y 1 de las que quedaban por analizar. Ninguna estaba confirmada.
+
+## Criterio 6: quedan 11 candidatas cuyo nivel vuelve, 9 con una carga en medio
+
+La retrospectiva mide la vuelta del nivel sin detenerse en las cargas. Con esa medida, 11 de las 28 candidatas todavía recuperan la mitad de la baja entre 30 y 90 minutos. En 9 hay una carga detectada dentro de esos 90 minutos (C 1, E 5, G 3) y el método no mira más allá de una carga, como dice la spec. Seis de esas nueve son de camiones sin contador del motor, donde las subidas chicas no se validan (D4): no se sabe si esas cargas son reales. Las otras 2 (B 1, K 1) quedan justo bajo la mitad con la cuenta del método, que suma el consumo lectura por lectura; la de la retrospectiva suma el de todo el tramo y sobrestima.
+
+## Dos reglas que salieron de la medición
+
+1. **La lectura sigue alterada.** En la primera corrida la detención que recuperaba tarde dejaba de ser candidata y dejaba también de limitar las referencias del balance de las demás. El control subió de 1 a 3 detenciones sin baja con faltante, las dos nuevas en el camión G. Regla agregada: una baja que el nivel devuelve tarde no es candidata, pero las referencias de otra detención no la cruzan y sigue fuera del balance acumulado, como antes.
+2. **El consumo se suma lectura por lectura.** La primera versión sumaba lo que quemó el motor en todo el tramo a un nivel tomado a la mitad. Eso sobrestima la vuelta del nivel.
+
+## Control: detenciones sin baja
+
+Igual que antes de la entrega, camión por camión: B 1, G 0, H 0, I 0, K 0 (1 entre 1.378). Con calibración sin comprobar: G 4, K 12.
+
+## Sensibilidad
+
+| Extracción simulada (165 detenciones, ventanas con contador) | Confirmadas antes | Después | No candidatas antes | Después |
+|---|---|---|---|---|
+| 30 L | 6 | 6 | 52 | 59 |
+| 50 L | 31 | 30 | 9 | 20 |
+| 80 L | 39 | 39 | 3 | 8 |
+
+La spec pedía que la sensibilidad no bajara. Con 80 L y 30 L no baja; con 50 L se pierde 1 confirmada de 31. Más detenciones simuladas dejan de ser candidatas (con 50 L, de 9 a 20), pero casi todas eran de las que no llegaban a confirmarse: sin dato, con una carga cerca o descartadas.
+
+## Una advertencia sobre la medición
+
+Una corrida anterior del mismo día comparó un «antes» de las 10:20 con un «después» de las 11:10 y dio 35 → 32 con 50 L y 42 → 41 con 80 L. La diferencia era sobre todo de la hora: al correr el «antes» de nuevo a las 11:50 dio 31 y 39. Para comparar la simulación, el antes y el después se corren seguidos.
+
+## Balance calculable
+
+704 de 1.461 antes y después: la Entrega 3 no lo toca.
