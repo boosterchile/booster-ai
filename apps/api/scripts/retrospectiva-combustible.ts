@@ -1,0 +1,166 @@
+#!/usr/bin/env tsx
+/**
+ * Retrospectiva del método de combustible (solo lectura).
+ *
+ * Spec: .specs/metodo-combustible-cobertura/spec.md, Entrega 0.
+ *
+ * Corre `retrospectiveWindow` de `@booster-ai/fuel-deviation` sobre la
+ * telemetría de cada camión con equipo, en ventanas de 30 días hacia atrás,
+ * y suma: cobertura del balance, control de detenciones sin baja, cargas que
+ * no se sostienen, candidatas que se recuperan tarde y extracciones
+ * simuladas. Es la medición con que se compara un cambio al método antes y
+ * después.
+ *
+ * **Solo lectura**: la conexión se abre con `default_transaction_read_only=on`
+ * y el script no escribe en la base ni llama al trabajo de análisis.
+ *
+ * La salida es JSON por stdout. Los camiones van con una letra (A, B, …) en
+ * vez de la patente, para que el resultado se pueda pegar en un PR de un repo
+ * público. `--patentes` escribe por stderr qué patente es cada letra.
+ *
+ * Uso (operacional, no corre en CI):
+ *   scripts/db/retrospectiva-combustible.sh [--ventanas 8] [--sin-simulacion] [--patentes]
+ * o, con un túnel ya abierto y `DATABASE_URL` apuntando a él:
+ *   pnpm --filter @booster-ai/api exec tsx scripts/retrospectiva-combustible.ts
+ */
+
+import { parseArgs } from 'node:util';
+import {
+  type RetrospectiveTotals,
+  type WindowRetrospective,
+  retrospectiveWindow,
+  sumRetrospectives,
+} from '@booster-ai/fuel-deviation';
+import { eq } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import pg from 'pg';
+import { z } from 'zod';
+import type { Db } from '../src/db/client.js';
+import * as schema from '../src/db/schema.js';
+import { depsAnalisisDb } from '../src/services/analisis-combustible.js';
+
+const MS_DIA = 86_400_000;
+export const DIAS_VENTANA = 30;
+
+const envSchema = z.object({ DATABASE_URL: z.string().url() });
+const argsSchema = z.object({
+  ventanas: z.coerce.number().int().min(1).max(12).default(8),
+  'sin-simulacion': z.boolean().default(false),
+  patentes: z.boolean().default(false),
+});
+
+export interface CamionRetrospectiva {
+  camion: string;
+  ventanas: {
+    ventana: number;
+    litros_por_punto: number | null;
+    fuente_calibracion: WindowRetrospective['calibrationSource'];
+    con_contador: boolean;
+  }[];
+  total: RetrospectiveTotals;
+}
+
+/** A, B, …, Z, AA, AB, … */
+export function letraDe(indice: number): string {
+  let n = indice;
+  let letra = '';
+  do {
+    letra = String.fromCharCode(65 + (n % 26)) + letra;
+    n = Math.floor(n / 26) - 1;
+  } while (n >= 0);
+  return letra;
+}
+
+/** Ventanas de 30 días hacia atrás desde `ahora`; la 0 es la más reciente. */
+export function ventanasDe(ahora: Date, cantidad: number): { desde: Date; hasta: Date }[] {
+  return Array.from({ length: cantidad }, (_, i) => {
+    const hasta = new Date(ahora.getTime() - i * DIAS_VENTANA * MS_DIA);
+    return { desde: new Date(hasta.getTime() - DIAS_VENTANA * MS_DIA), hasta };
+  });
+}
+
+async function main(): Promise<void> {
+  const env = envSchema.parse(process.env);
+  const args = argsSchema.parse(
+    parseArgs({
+      options: {
+        ventanas: { type: 'string' },
+        'sin-simulacion': { type: 'boolean' },
+        patentes: { type: 'boolean' },
+      },
+    }).values,
+  );
+  const pool = new pg.Pool({
+    connectionString: env.DATABASE_URL,
+    max: 2,
+    options: '-c default_transaction_read_only=on',
+  });
+  const db: Db = drizzle(pool, { schema });
+  const deps = depsAnalisisDb(db);
+  try {
+    const ahora = new Date();
+    const ventanas = ventanasDe(ahora, args.ventanas);
+    const vehiculos = await deps.listarVehiculos();
+    const camiones: CamionRetrospectiva[] = [];
+    const todas: WindowRetrospective[] = [];
+    for (const [i, vehiculo] of vehiculos.entries()) {
+      const camion = letraDe(i);
+      if (args.patentes) {
+        // rls-allowlist: script operacional de Booster, solo lectura.
+        const [fila] = await db
+          .select({ patente: schema.vehicles.plate })
+          .from(schema.vehicles)
+          .where(eq(schema.vehicles.id, vehiculo.id));
+        console.error(`${camion} = ${fila?.patente ?? vehiculo.id}`);
+      }
+      const delCamion: WindowRetrospective[] = [];
+      const detalle: CamionRetrospectiva['ventanas'] = [];
+      for (const [w, { desde, hasta }] of ventanas.entries()) {
+        const puntos = await deps.leerSerie(vehiculo.id, desde, hasta);
+        if (puntos.length === 0) {
+          continue;
+        }
+        const cargas = await deps.leerCargas(vehiculo.id, desde, hasta);
+        const r = retrospectiveWindow(puntos, {
+          declaredCapacityL: vehiculo.capacidadEstanqueL,
+          records: cargas.map((c) => ({ tMs: c.cargadaEn.getTime(), liters: c.litros })),
+          simulate: !args['sin-simulacion'],
+        });
+        delCamion.push(r);
+        detalle.push({
+          ventana: w,
+          litros_por_punto:
+            r.litersPerPoint != null ? Math.round(r.litersPerPoint * 100) / 100 : null,
+          fuente_calibracion: r.calibrationSource,
+          con_contador: r.hasEngineCounter,
+        });
+      }
+      todas.push(...delCamion);
+      camiones.push({ camion, ventanas: detalle, total: sumRetrospectives(delCamion) });
+    }
+    const conContador = todas.filter((w) => w.hasEngineCounter);
+    console.log(
+      JSON.stringify(
+        {
+          corrida_en: ahora.toISOString(),
+          ventanas: args.ventanas,
+          dias_por_ventana: DIAS_VENTANA,
+          total: sumRetrospectives(todas),
+          total_con_contador: sumRetrospectives(conContador),
+          camiones,
+        },
+        null,
+        2,
+      ),
+    );
+  } finally {
+    await pool.end();
+  }
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  main().catch((err: unknown) => {
+    console.error('[retrospectiva-combustible] falló:', err);
+    process.exit(1);
+  });
+}

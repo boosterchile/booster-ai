@@ -5,5 +5,6 @@ export * from './level-consumption.js';
 export * from './load-calibration.js';
 export * from './period-report.js';
 export * from './reconcile.js';
+export * from './retrospective.js';
 export { detectStops } from './stops.js';
 export type * from './types.js';
