@@ -73,13 +73,24 @@ describe('retrospective of one truck window', () => {
     expect(r.refuels.notSustained).toBe(0);
   });
 
-  it('a rise that is gone an hour later is a refuel that is not sustained', () => {
+  it('a rise that is gone an hour later is not counted as a refuel', () => {
     const rise = Array.from({ length: 20 }, (_, i) => (i >= 5 ? 10 : 0));
     const s = honestCycles(truck(), 4);
     s.refuel(560).drive(240, 70, 32).stop(20, { noise: rise }).drive(240, 70, 32);
-    const r = retrospectiveWindow(s.points, OPTS);
-    expect(r.refuels.notSustained).toBe(1);
-    expect(r.refuels.notSustainedSmall).toBe(1);
+    const r = retrospectiveWindow(s.points, { ...OPTS, simulate: false });
+    expect(r.refuels.detected).toBe(5);
+    expect(r.refuels.notCounted).toBe(1);
+    expect(r.refuels.notSustained).toBe(0);
+    // As the method was before: it counted, and the retrospective saw it was not sustained.
+    const before = retrospectiveWindow(s.points, {
+      ...OPTS,
+      simulate: false,
+      validateSmallRises: false,
+    });
+    expect(before.refuels.detected).toBe(6);
+    expect(before.refuels.notCounted).toBe(0);
+    expect(before.refuels.notSustained).toBe(1);
+    expect(before.refuels.notSustainedSmall).toBe(1);
   });
 
   it('a candidate whose level comes back 30 to 90 min later is a late recovery', () => {

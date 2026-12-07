@@ -36,6 +36,12 @@ export interface Stop {
   /** Median level 10 to 30 min after leaving, while moving. */
   levelAfterPct: number | null;
   kind: 'refuel' | 'normal';
+  /**
+   * The level rose at this stop as in a refuel and an hour later it was not
+   * there: it is not a refuel, but the reading around it is altered, so the
+   * stops after it are left out as after a refuel.
+   */
+  riseNotSustained?: true;
 }
 
 /** `truck`: engine counter cycles. `loads`: registered loads against the level rise. */

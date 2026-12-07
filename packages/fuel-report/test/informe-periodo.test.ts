@@ -357,6 +357,14 @@ describe('modeloInformePeriodo: los otros casos', () => {
     expect(m.alcance[0]).toContain('envía el consumo del motor');
   });
 
+  it('con contador el alcance dice cuándo una subida chica cuenta como carga', () => {
+    const REGLA =
+      'Una subida del nivel de menos de 15 puntos en una detención cuenta como carga solo si una hora después sigue ahí.';
+    expect(modeloInformePeriodo(entrada(conDesviacion())).alcance).toContain(REGLA);
+    // Sin contador del motor la regla no aplica (D4).
+    expect(modeloInformePeriodo(entrada(SOLO_NIVEL)).alcance).not.toContain(REGLA);
+  });
+
   it('con el nivel calibrado por cargas el alcance lo dice; con cargas que no calzan también', () => {
     const calibrado = modeloInformePeriodo(
       entrada({ ...SOLO_NIVEL, calibracion: { ...SOLO_NIVEL.calibracion, origen: 'cargas' } }),

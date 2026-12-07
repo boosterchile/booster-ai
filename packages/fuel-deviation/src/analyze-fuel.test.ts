@@ -495,3 +495,86 @@ describe('the balance takes the nearest settled reading on each side', () => {
     expect(second.missingL).toBeNull();
   });
 });
+
+describe('a small rise is a refuel only if it is still there an hour later', () => {
+  const MIN = 60_000;
+  const OPTS = { declaredCapacityL: 560 };
+  /** The reading jumps `pts` at minute 5 of a 20 min stop and is gone when the truck leaves. */
+  const jump = (pts: number) => Array.from({ length: 20 }, (_, i) => (i >= 5 ? pts : 0));
+
+  function ready(engine = true): SeriesBuilder {
+    const s = honestCycles(truck({ engine }), 4);
+    s.refuel(560).drive(360, 70, 32);
+    return s;
+  }
+
+  function kindAt(
+    s: SeriesBuilder,
+    startMs: number,
+    opts: { declaredCapacityL: number; records?: RefuelRecord[] } = OPTS,
+  ) {
+    const stop = analyzeFuel(s.points, opts).stops.find((x) => x.startMs === startMs);
+    if (!stop) {
+      throw new Error('the fixture has no stop there');
+    }
+    return stop.kind;
+  }
+
+  it('a rise of 10 points that is gone an hour later is a normal stop where the level rose', () => {
+    const s = ready();
+    const startMs = s.nowMs + MIN;
+    s.stop(20, { noise: jump(10) }).drive(240, 70, 32);
+    const { stops } = analyzeFuel(s.points, OPTS);
+    const stop = stops.find((x) => x.startMs === startMs);
+    expect(stop?.kind).toBe('normal');
+    expect(stop?.dropPts).toBeLessThanOrEqual(-8);
+  });
+
+  it('a real refuel of 60 L (11 points) is still there an hour later: a refuel', () => {
+    const s = ready();
+    const startMs = s.nowMs + MIN;
+    s.refuel(60, { stopMin: 20 }).drive(240, 70, 32);
+    expect(kindAt(s, startMs)).toBe('refuel');
+  });
+
+  it('a rise of 15 points or more is a refuel without waiting (D3)', () => {
+    const s = ready();
+    const startMs = s.nowMs + MIN;
+    s.stop(20, { noise: jump(16) }).drive(240, 70, 32);
+    expect(kindAt(s, startMs)).toBe('refuel');
+  });
+
+  it('without readings an hour later it counts as a refuel, as before', () => {
+    const s = ready();
+    const startMs = s.nowMs + MIN;
+    s.stop(20, { noise: jump(10) }).drive(30, 70, 32);
+    expect(kindAt(s, startMs)).toBe('refuel');
+  });
+
+  it('a registered load at that time confirms it, sustained or not', () => {
+    const s = ready();
+    const startMs = s.nowMs + MIN;
+    s.stop(20, { noise: jump(10) }).drive(240, 70, 32);
+    const records = [{ tMs: startMs + 10 * MIN, liters: 55 }];
+    expect(kindAt(s, startMs, { ...OPTS, records })).toBe('refuel');
+  });
+
+  it('without engine counter nothing changes (D4)', () => {
+    const s = ready(false);
+    const startMs = s.nowMs + MIN;
+    s.stop(20, { noise: jump(10) }).drive(240, 70, 32);
+    expect(kindAt(s, startMs)).toBe('refuel');
+  });
+
+  it('the reading around a rise that was not a refuel is altered: the next stops still wait', () => {
+    const s = ready();
+    const riseMs = s.nowMs + MIN;
+    s.stop(20, { noise: jump(10) }).drive(60, 70, 32);
+    const startMs = s.nowMs + MIN;
+    // One hour after the rise: inside the 4 h a partial refuel takes to settle.
+    s.stop(40, { extractL: 60 }).drive(240, 70, 32);
+    const { stops, deviations } = analyzeFuel(s.points, OPTS);
+    expect(stops.find((x) => x.startMs === riseMs)?.riseNotSustained).toBe(true);
+    expect(deviations.find((x) => x.startMs === startMs)).toBeUndefined();
+  });
+});
