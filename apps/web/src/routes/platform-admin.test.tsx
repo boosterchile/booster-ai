@@ -98,6 +98,17 @@ describe('/app/platform-admin — entradas del panel', () => {
     expect(link).toHaveTextContent('Personal de Booster');
   });
 
+  it('abre con lo que espera a alguien de Booster, antes de los indicadores', () => {
+    render(<PlatformAdminRoute />);
+
+    const pendientes = screen.getByTestId('pendientes-panel');
+    const indicadores = screen.getByTestId('indicadores-negocio');
+    expect(pendientes).toHaveTextContent('Por atender');
+    expect(
+      pendientes.compareDocumentPosition(indicadores) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it('describe para qué sirve, sin obligar a conocer la URL', () => {
     render(<PlatformAdminRoute />);
 
