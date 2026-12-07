@@ -13,6 +13,7 @@
 #   scripts/db/retrospectiva-combustible.sh > retrospectiva.json
 #   scripts/db/retrospectiva-combustible.sh --ventanas 3 --sin-simulacion
 #   scripts/db/retrospectiva-combustible.sh --patentes   # letra → patente, por stderr
+#   scripts/db/retrospectiva-combustible.sh --sin-recuperacion-tardia   # el método anterior a la Entrega 3
 #
 # Env vars (opcionales):
 #   PROJECT_ID        (default: booster-ai-494222)

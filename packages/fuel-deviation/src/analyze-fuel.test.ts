@@ -177,7 +177,7 @@ describe('a calibration has to be verified before the balance confirms', () => {
     s.refuel(560)
       .drive(240, 70, 32)
       .stop(40, { noise })
-      .drive(240, 70, 32, (i) => (i < 45 ? -7 : 0));
+      .drive(240, 70, 32, (i) => (i < 100 ? -7 : 0));
     const { deviations } = analyzeFuel(s.points, { declaredCapacityL: 760 });
     expect(deviations).toHaveLength(1);
     expect(deviations[0]?.status).toBe('discarded');
@@ -513,6 +513,64 @@ describe('the balance takes the nearest settled reading on each side', () => {
     // And the half hour before the pause runs into the first one.
     expect(second.reason).toBe('no_data');
     expect(second.missingL).toBeNull();
+  });
+});
+
+describe('a drop that the level gives back 30 to 90 min later is not a candidate', () => {
+  /** The reading drops 8 points at the end of the stop and stays low for `lowMin` of driving. */
+  function readingDrop(builder: SeriesBuilder, lowMin: number, litersPerHour = 32): SeriesBuilder {
+    const drop = Array.from({ length: 30 }, (_, i) => (i >= 20 ? -8 : 0));
+    const s = honestCycles(builder, 4);
+    s.refuel(560)
+      .drive(240, 70, 32)
+      .stop(30, { noise: drop })
+      .drive(240, 70, litersPerHour, (i) => (i < lowMin ? -8 : 0));
+    return s;
+  }
+
+  it('the level comes back 35 min after leaving: not a candidate', () => {
+    const s = readingDrop(truck(), 35);
+    expect(analyzeFuel(s.points, { declaredCapacityL: 560 }).deviations).toEqual([]);
+    expect(
+      analyzeFuel(s.points, { declaredCapacityL: 560, lateRecovery: false }).deviations,
+    ).toHaveLength(1);
+  });
+
+  it('the reading at that stop is altered all the same: it stays out of the accumulated balance', () => {
+    const s = readingDrop(truck(), 35);
+    const now = analyzeFuel(s.points, { declaredCapacityL: 560 });
+    const before = analyzeFuel(s.points, { declaredCapacityL: 560, lateRecovery: false });
+    expect(now.stopBalance.stops).toBe(before.stopBalance.stops);
+    expect(now.stopBalance.netPts).toBe(before.stopBalance.netPts);
+  });
+
+  it('the level is still low 90 min after leaving: still a candidate', () => {
+    const s = readingDrop(truck(), 240);
+    expect(analyzeFuel(s.points, { declaredCapacityL: 560 }).deviations).toHaveLength(1);
+  });
+
+  it('a refuel after the stop is not a recovery: the level is not looked at beyond it', () => {
+    const s = honestCycles(truck(), 4);
+    s.refuel(560)
+      .drive(240, 70, 32)
+      .stop(30, { extractL: 60 })
+      .drive(40, 70, 32)
+      .refuel(300)
+      .drive(240, 70, 32);
+    expect(analyzeFuel(s.points, { declaredCapacityL: 560 }).deviations).toHaveLength(1);
+  });
+
+  it('without engine counter only the level counts: what the engine burned hides the recovery', () => {
+    const s = readingDrop(truck({ engine: false }), 35);
+    expect(analyzeFuel(s.points, { declaredCapacityL: 560 }).deviations).toHaveLength(1);
+  });
+
+  it('without engine counter a level that comes back in full is a recovery', () => {
+    const s = readingDrop(truck({ engine: false }), 35, 6);
+    expect(analyzeFuel(s.points, { declaredCapacityL: 560 }).deviations).toEqual([]);
+    expect(
+      analyzeFuel(s.points, { declaredCapacityL: 560, lateRecovery: false }).deviations,
+    ).toHaveLength(1);
   });
 });
 

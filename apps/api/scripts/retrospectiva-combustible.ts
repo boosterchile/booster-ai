@@ -19,7 +19,7 @@
  * público. `--patentes` escribe por stderr qué patente es cada letra.
  *
  * Uso (operacional, no corre en CI):
- *   scripts/db/retrospectiva-combustible.sh [--ventanas 8] [--sin-simulacion] [--patentes] [--alcance-h 6] [--sin-validar-subidas]
+ *   scripts/db/retrospectiva-combustible.sh [--ventanas 8] [--sin-simulacion] [--patentes] [--alcance-h 6] [--sin-validar-subidas] [--sin-recuperacion-tardia]
  * o, con un túnel ya abierto y `DATABASE_URL` apuntando a él:
  *   pnpm --filter @booster-ai/api exec tsx scripts/retrospectiva-combustible.ts
  */
@@ -49,6 +49,7 @@ const argsSchema = z.object({
   patentes: z.boolean().default(false),
   /** Mide el método sin la validación de las subidas chicas (como antes de la Entrega 2). */
   'sin-validar-subidas': z.boolean().default(false),
+  'sin-recuperacion-tardia': z.boolean().default(false),
   /** Horas hasta donde el balance busca su referencia; sin el argumento, la del método. */
   'alcance-h': z.coerce.number().min(2.5).max(48).optional(),
 });
@@ -96,6 +97,7 @@ async function main(): Promise<void> {
         patentes: { type: 'boolean' },
         'alcance-h': { type: 'string' },
         'sin-validar-subidas': { type: 'boolean' },
+        'sin-recuperacion-tardia': { type: 'boolean' },
       },
     }).values,
   );
@@ -135,6 +137,7 @@ async function main(): Promise<void> {
           records: cargas.map((c) => ({ tMs: c.cargadaEn.getTime(), liters: c.litros })),
           simulate: !args['sin-simulacion'],
           validateSmallRises: !args['sin-validar-subidas'],
+          lateRecovery: !args['sin-recuperacion-tardia'],
           balanceReachMs: args['alcance-h'] != null ? args['alcance-h'] * 3_600_000 : undefined,
         });
         delCamion.push(r);

@@ -3,7 +3,9 @@ import {
   BALANCE_REACH_MS,
   SUSTAINED_FROM_MS,
   SUSTAINED_TO_MS,
+  alteredStops,
   analyzeFuel,
+  candidateThresholdPts,
   confirmStop,
   evaluableStop,
   settlingStops,
@@ -72,7 +74,13 @@ export interface RetrospectiveCounts {
     /** Rises at a stop that the method no longer counts as a refuel: they were not sustained. */
     notCounted: number;
   };
-  candidates: { total: number; withLaterData: number; lateRecovery: number };
+  /** `lateRecoveryAcrossRefuel`: of the late recoveries, the ones with a refuel inside those 90 min. */
+  candidates: {
+    total: number;
+    withLaterData: number;
+    lateRecovery: number;
+    lateRecoveryAcrossRefuel: number;
+  };
   deviations: { confirmed: number; unconfirmed: number; discarded: number };
   simulations: SimulationResult[];
 }
@@ -232,8 +240,10 @@ export function retrospectiveWindow(
   const normal = analysis.stops.filter((s) => s.kind === 'normal');
   const settling = settlingStops(analysis.stops);
   const evaluable = normal.filter((s) => evaluableStop(s, settling));
-  const candidateStarts = new Set(analysis.deviations.map((d) => d.startMs));
-  const candidates = analysis.stops.filter((s) => candidateStarts.has(s.startMs));
+  const candidates = alteredStops(
+    evaluable,
+    candidateThresholdPts(analysis.calibration.stopNoisePts),
+  );
   const out: WindowRetrospective = {
     hasLevel,
     hasEngineCounter,
@@ -251,7 +261,12 @@ export function retrospectiveWindow(
       notSustainedSmall: 0,
       notCounted: normal.filter((s) => s.riseNotSustained).length,
     },
-    candidates: { total: analysis.deviations.length, withLaterData: 0, lateRecovery: 0 },
+    candidates: {
+      total: analysis.deviations.length,
+      withLaterData: 0,
+      lateRecovery: 0,
+      lateRecoveryAcrossRefuel: 0,
+    },
     deviations: { confirmed: 0, unconfirmed: 0, discarded: 0 },
     simulations: [],
   };
@@ -304,6 +319,9 @@ export function retrospectiveWindow(
       out.candidates.withLaterData++;
       if (late >= stop.dropPts / 2) {
         out.candidates.lateRecovery++;
+        if (refuels.some((r) => r.startMs >= stop.endMs && r.startMs < stop.endMs + LATE_TO_MS)) {
+          out.candidates.lateRecoveryAcrossRefuel++;
+        }
       }
     }
   }
@@ -347,7 +365,7 @@ export function sumRetrospectives(windows: readonly WindowRetrospective[]): Retr
       notSustainedSmall: 0,
       notCounted: 0,
     },
-    candidates: { total: 0, withLaterData: 0, lateRecovery: 0 },
+    candidates: { total: 0, withLaterData: 0, lateRecovery: 0, lateRecoveryAcrossRefuel: 0 },
     deviations: { confirmed: 0, unconfirmed: 0, discarded: 0 },
     simulations: [],
   };

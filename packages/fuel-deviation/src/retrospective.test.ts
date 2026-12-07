@@ -100,10 +100,27 @@ describe('retrospective of one truck window', () => {
       .drive(240, 70, 32)
       .stop(30, { noise: drop })
       .drive(240, 70, 32, (i) => (i < 35 ? -8 : 0));
-    const r = retrospectiveWindow(s.points, OPTS);
+    const before = retrospectiveWindow(s.points, { ...OPTS, lateRecovery: false });
+    expect(before.candidates.total).toBe(1);
+    expect(before.candidates.withLaterData).toBe(1);
+    expect(before.candidates.lateRecovery).toBe(1);
+    expect(before.candidates.lateRecoveryAcrossRefuel).toBe(0);
+    expect(retrospectiveWindow(s.points, OPTS).candidates.total).toBe(0);
+  });
+
+  it('a level that comes back with a refuel inside the 90 min is counted apart', () => {
+    const drop = Array.from({ length: 30 }, (_, i) => (i >= 20 ? -8 : 0));
+    const s = honestCycles(truck(), 4);
+    s.refuel(560)
+      .drive(240, 70, 32)
+      .stop(30, { noise: drop })
+      .drive(40, 70, 32, () => -8)
+      .refuel(300)
+      .drive(240, 70, 32);
+    const r = retrospectiveWindow(s.points, { ...OPTS, simulate: false });
     expect(r.candidates.total).toBe(1);
-    expect(r.candidates.withLaterData).toBe(1);
     expect(r.candidates.lateRecovery).toBe(1);
+    expect(r.candidates.lateRecoveryAcrossRefuel).toBe(1);
   });
 
   it('simulates extractions in litres on clean stops and runs the whole method', () => {

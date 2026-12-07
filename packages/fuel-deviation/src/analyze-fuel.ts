@@ -64,6 +64,9 @@ export const REFUEL_SURE_RISE_PTS = 15;
 /** A smaller rise is looked at again this long after the stop. */
 export const SUSTAINED_FROM_MS = 60 * MINUTE_MS;
 export const SUSTAINED_TO_MS = 120 * MINUTE_MS;
+/** After the 10 to 30 min the stop already carries, the recovery is looked at this far. */
+export const LATE_RECOVERY_FROM_MS = 30 * MINUTE_MS;
+export const LATE_RECOVERY_TO_MS = 90 * MINUTE_MS;
 /** KZXB64 had 600 L declared and its data gives ~500 (17 %): that has to show. */
 export const CAPACITY_MISMATCH_SHARE = 0.15;
 /** One point of AVL 89 is a whole point: σ never goes below the rounding. */
@@ -77,6 +80,8 @@ export interface AnalyzeFuelOptions {
   records?: readonly RefuelRecord[] | undefined;
   /** Default true. The retrospective turns it off to measure the method without it. */
   validateSmallRises?: boolean | undefined;
+  /** Default true. False leaves the recovery at 10 to 30 min only: the method before. */
+  lateRecovery?: boolean | undefined;
   /** Default `BALANCE_REACH_MS`. The retrospective measures other reaches. */
   balanceReachMs?: number | undefined;
 }
@@ -217,8 +222,62 @@ function netPts(stop: Stop, lpp: number | null): number {
   return stop.dropPts - (stop.engineL != null && lpp ? stop.engineL / lpp : 0);
 }
 
+/** The level gives back half the drop or more: at 10 to 30 min, or at 30 to 90. */
 export function recovers(stop: Stop): boolean {
+  const late = stop.lateRecoveryPts ?? null;
+  return recoversEarly(stop) || (late != null && late >= stop.dropPts / 2);
+}
+
+/** The recovery at 10 to 30 min alone: the one the stop carries from its detection. */
+export function recoversEarly(stop: Stop): boolean {
   return stop.levelAfterPct != null && stop.levelAfterPct - stop.levelEndPct >= stop.dropPts / 2;
+}
+
+/**
+ * The stops where the reading is altered: a drop over the threshold that the
+ * level does not give back right away. The ones it gives back later are not
+ * candidates, but the reading around them is not to be trusted either: the
+ * references of another stop do not reach across them, and they stay out of
+ * the accumulated balance.
+ */
+export function alteredStops(usable: readonly Stop[], thresholdPts: number): Stop[] {
+  return usable.filter((s) => s.dropPts >= thresholdPts && !recoversEarly(s));
+}
+
+/**
+ * Points the level gives back 30 to 90 min after the stop, adding what the
+ * engine burned since it left. A refuel after the stop is not a recovery, so
+ * the level is not looked at beyond the next one. Without litres per point
+ * only the level counts: it is harder for a drop to count as recovered.
+ */
+export function lateRecoveryPts(
+  points: readonly FuelPoint[],
+  stop: Stop,
+  refuels: readonly Stop[],
+  lpp: number | null,
+): number | null {
+  const fromMs = stop.endMs + LATE_RECOVERY_FROM_MS;
+  let toMs = stop.endMs + LATE_RECOVERY_TO_MS;
+  for (const r of refuels) {
+    if (r.startMs >= stop.endMs && r.startMs < toMs) {
+      toMs = r.startMs;
+    }
+  }
+  if (toMs <= fromMs) {
+    return null;
+  }
+  // Each reading gets back what the engine had burned by then: adding the burn
+  // of the whole span to a level taken in the middle of it would overstate it.
+  const atLeaving = pointsBetween(points, stop.endMs, toMs).find((p) => p.engineFuelL != null);
+  const base = atLeaving?.engineFuelL ?? null;
+  const later = medianLevel(
+    pointsBetween(points, fromMs, toMs).map((p) =>
+      lpp && base != null && p.levelPct != null && p.engineFuelL != null
+        ? { ...p, levelPct: p.levelPct + (p.engineFuelL - base) / lpp }
+        : p,
+    ),
+  );
+  return later == null ? null : later - stop.levelEndPct;
 }
 
 interface Span {
@@ -473,13 +532,22 @@ export function analyzeFuel(points: readonly FuelPoint[], opts: AnalyzeFuelOptio
     opts.declaredCapacityL,
     records,
   ).litersPerPoint;
-  const stops =
+  const validated =
     hasEngineCounter && firstLpp != null && opts.validateSmallRises !== false
       ? detected.map((s) => (sustainedRefuel(points, s, firstLpp, records) ? s : asNormal(s)))
       : detected;
-  const refuels = stops.filter((s) => s.kind === 'refuel');
+  const refuels = validated.filter((s) => s.kind === 'refuel');
   const cal = calibrate(points, refuels, opts.declaredCapacityL, records);
   const lpp = cal.litersPerPoint;
+  const burnLpp = hasEngineCounter ? lpp : null;
+  const stops =
+    opts.lateRecovery === false
+      ? validated
+      : validated.map((s) =>
+          s.kind === 'refuel'
+            ? s
+            : { ...s, lateRecoveryPts: lateRecoveryPts(points, s, refuels, burnLpp) },
+        );
   const driving = hasEngineCounter ? drivingLitersPerPoint(points, stops) : null;
   const verified = verifiedCalibration(cal, driving);
 
@@ -487,18 +555,19 @@ export function analyzeFuel(points: readonly FuelPoint[], opts: AnalyzeFuelOptio
   const usable = stops.filter((s) => evaluableStop(s, settling));
   const stopNoisePts = robustSigma(usable.map((s) => netPts(s, lpp)));
   const threshold = candidateThresholdPts(stopNoisePts);
-  const candidates = usable.filter((s) => s.dropPts >= threshold && !recovers(s));
+  const altered = alteredStops(usable, threshold);
+  const candidates = altered.filter((s) => !recovers(s));
   const deviations = candidates.map((s) =>
     confirmStop(points, s, settling, lpp, hasEngineCounter, {
       verified,
-      candidates,
+      candidates: altered,
       reachMs: opts.balanceReachMs ?? BALANCE_REACH_MS,
     }),
   );
 
   // The accumulated balance is for the small drops: a stop that was already a
   // candidate on its own is reported (or discarded) there and does not count twice.
-  const enCandidatas = new Set(candidates);
+  const enCandidatas = new Set(altered);
   const balanceStops = usable.filter((s) => !enCandidatas.has(s));
   const nets = balanceStops.map((s) => netPts(s, lpp));
   const stopSigmaPts = Math.max(
