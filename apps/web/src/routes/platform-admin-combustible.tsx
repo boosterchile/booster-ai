@@ -96,6 +96,8 @@ const TEXTO_MOTIVO: Record<DesviacionDetencion['motivo'], string> = {
   balance_cuadra: 'Descartada: el motor explica la baja',
   sin_contador_motor: 'Sin confirmar: el camión no tiene contador del motor',
   sin_calibracion: 'Sin confirmar: falta calibrar los litros por punto',
+  calibracion_sin_comprobar:
+    'Sin confirmar: la calibración no está comprobada, revisar la capacidad declarada',
   sin_datos: 'Sin confirmar: faltan datos alrededor de la detención',
   carga_cercana: 'Sin confirmar: hay una carga cerca',
 };
@@ -281,6 +283,19 @@ function FilaCamion({
             ) : (
               <span className="text-neutral-600">Sin calibrar</span>
             )}
+            {a.calibracion.litros_por_punto != null &&
+            !a.calibracion.comprobada &&
+            !a.calibracion.revisar_capacidad ? (
+              <span
+                data-testid={`calibracion-sin-comprobar-${fila.patente}`}
+                className="mt-1 block font-medium text-danger-700 text-xs"
+              >
+                Sin comprobar: revisar la capacidad declarada
+                {a.calibracion.litros_por_punto_marcha != null
+                  ? `; en marcha los datos dan ${DOS_DECIMALES.format(a.calibracion.litros_por_punto_marcha)} L por punto`
+                  : ''}
+              </span>
+            ) : null}
             {a.calibracion.revisar_capacidad ? (
               <span className="mt-1 block font-medium text-danger-700 text-xs">
                 Revisar capacidad: declarada{' '}

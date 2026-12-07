@@ -76,6 +76,113 @@ describe('calibration from the truck itself', () => {
   });
 });
 
+describe('a calibration has to be verified before the balance confirms', () => {
+  /** Two cycles: not enough to calibrate from the truck, so the declared capacity is used. */
+  function fewCycles(extractL = 0): SeriesBuilder {
+    const s = honestCycles(truck(), 2);
+    s.refuel(560).drive(240, 70, 32).stop(40, { extractL }).drive(240, 70, 32);
+    return s;
+  }
+
+  it('measured in the truck and close to the declared one: verified', () => {
+    const { calibration } = analyzeFuel(honestCycles(truck(), 5).points, {
+      declaredCapacityL: 560,
+    });
+    expect(calibration.source).toBe('truck');
+    expect(calibration.verified).toBe(true);
+  });
+
+  it('measured in the truck with no declared capacity to compare: verified, as before', () => {
+    const { calibration } = analyzeFuel(honestCycles(truck(), 5).points, {
+      declaredCapacityL: null,
+    });
+    expect(calibration.source).toBe('truck');
+    expect(calibration.verified).toBe(true);
+  });
+
+  it('measured in the truck but more than 15 % away from the declared one: not verified', () => {
+    const { calibration } = analyzeFuel(honestCycles(truck(), 5).points, {
+      declaredCapacityL: 200,
+    });
+    expect(calibration.capacityMismatch).toBe(true);
+    expect(calibration.verified).toBe(false);
+  });
+
+  it('declared and the driving of the window agrees with it: verified', () => {
+    const { calibration } = analyzeFuel(fewCycles().points, { declaredCapacityL: 600 });
+    expect(calibration.source).toBe('declared');
+    expect(calibration.drivingLitersPerPoint).toBeGreaterThan(5.2);
+    expect(calibration.drivingLitersPerPoint).toBeLessThan(6);
+    expect(calibration.verified).toBe(true);
+  });
+
+  it('declared 760 L on a 560 L tank: the driving of the window contradicts it', () => {
+    const { calibration } = analyzeFuel(fewCycles().points, { declaredCapacityL: 760 });
+    expect(calibration.source).toBe('declared');
+    expect(calibration.litersPerPoint).toBe(7.6);
+    expect(calibration.drivingLitersPerPoint).toBeLessThan(6);
+    expect(calibration.verified).toBe(false);
+  });
+
+  it('declared and too little driving to check it: not verified', () => {
+    const s = truck().drive(60, 70, 32).stop(30).drive(60, 70, 32);
+    const { calibration } = analyzeFuel(s.points, { declaredCapacityL: 560 });
+    expect(calibration.source).toBe('declared');
+    expect(calibration.drivingLitersPerPoint).toBeNull();
+    expect(calibration.verified).toBe(false);
+  });
+
+  it('with a verified declared calibration the balance confirms', () => {
+    const { deviations } = analyzeFuel(fewCycles(60).points, { declaredCapacityL: 600 });
+    expect(deviations).toHaveLength(1);
+    expect(deviations[0]?.status).toBe('confirmed');
+    expect(deviations[0]?.reason).toBe('missing_liters');
+  });
+
+  it('with an unverified calibration the balance computes but does not confirm', () => {
+    const { deviations } = analyzeFuel(fewCycles(60).points, { declaredCapacityL: 760 });
+    expect(deviations).toHaveLength(1);
+    const [d] = deviations;
+    expect(d?.status).toBe('unconfirmed');
+    expect(d?.reason).toBe('unverified_calibration');
+    // Booster still sees what the balance says.
+    expect(d?.missingL).toBeGreaterThan(30);
+    expect(d?.engineL).not.toBeNull();
+    expect(d?.levelBeforePct).not.toBeNull();
+  });
+
+  it('a balance that squares is discarded whatever the calibration', () => {
+    const noise = Array.from({ length: 40 }, (_, i) => (i >= 20 ? -7 : 0));
+    const s = honestCycles(truck(), 2);
+    s.refuel(560)
+      .drive(240, 70, 32)
+      .stop(40, { noise })
+      .drive(240, 70, 32, (i) => (i < 45 ? -7 : 0));
+    const { deviations } = analyzeFuel(s.points, { declaredCapacityL: 760 });
+    expect(deviations).toHaveLength(1);
+    expect(deviations[0]?.status).toBe('discarded');
+    expect(deviations[0]?.reason).toBe('balance_ok');
+  });
+
+  it('the period balance does not confirm with an unverified calibration either', () => {
+    const jerrycans = (declaredCapacityL: number) => {
+      const s = honestCycles(truck(), 4);
+      for (let c = 0; c < 2; c++) {
+        s.refuel(560, { stopMin: 20 });
+        for (let leg = 0; leg < 8; leg++) {
+          s.drive(90, 70, 32).stop(30, { extractL: leg < 5 ? 20 : 0 });
+        }
+      }
+      return analyzeFuel(s.points, { declaredCapacityL });
+    };
+    expect(jerrycans(560).stopBalance.status).toBe('confirmed');
+    const wrong = jerrycans(200);
+    expect(wrong.calibration.verified).toBe(false);
+    expect(wrong.stopBalance.exceeds).toBe(true);
+    expect(wrong.stopBalance.status).toBe('unconfirmed');
+  });
+});
+
 describe('single drop at a stop', () => {
   it('an honest month shows nothing to the client', () => {
     const s = honestCycles(truck(), 6);

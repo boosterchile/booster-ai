@@ -385,7 +385,12 @@ export function deviationEvidence(
 
   let balanceResult: EvidenceChecks['balance']['result'] = 'not_computable';
   if (deviation.missingL != null) {
-    balanceResult = deviation.status === 'confirmed' ? 'missing' : 'ok';
+    // With an unverified calibration the litres are there, but the balance settles nothing.
+    if (deviation.status === 'confirmed') {
+      balanceResult = 'missing';
+    } else if (deviation.reason !== 'unverified_calibration') {
+      balanceResult = 'ok';
+    }
   }
 
   return {

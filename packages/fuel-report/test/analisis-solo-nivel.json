@@ -1,5 +1,5 @@
 {
-  "version_metodo": 6,
+  "version_metodo": 7,
   "calculado_en": "2026-12-03T12:00:00.000Z",
   "desde": "2026-11-03T03:00:00.000Z",
   "hasta": "2026-12-03T12:00:00.000Z",
@@ -34,6 +34,8 @@
     "capacidad_implicita_l": null,
     "capacidad_declarada_l": 760,
     "revisar_capacidad": false,
+    "litros_por_punto_marcha": null,
+    "comprobada": false,
     "ruido_puntos": 0,
     "sigma_puntos": 1.5
   },

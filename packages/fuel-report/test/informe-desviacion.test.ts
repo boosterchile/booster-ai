@@ -266,6 +266,44 @@ describe('modeloInformeDesviacion: los otros estados', () => {
     );
   });
 
+  it('con la calibración sin comprobar no confirma ni muestra litros, y dice qué corregir', () => {
+    const m = modeloInformeDesviacion(
+      entrada({
+        ...CON_CONTADOR,
+        estado: 'sin_confirmar',
+        datos: {
+          ...CON_CONTADOR.datos,
+          detalle: {
+            ...CON_CONTADOR.datos.detalle,
+            estado: 'sin_confirmar',
+            motivo: 'calibracion_sin_comprobar',
+          },
+        },
+        evidencia: {
+          ...CON_CONTADOR.evidencia,
+          comprobaciones: {
+            ...CON_CONTADOR.evidencia.comprobaciones,
+            balance: {
+              ...CON_CONTADOR.evidencia.comprobaciones.balance,
+              resultado: 'no_se_puede_calcular',
+              motivo: 'calibracion_sin_comprobar',
+            },
+          },
+        },
+      }),
+    );
+    expect(m.estado.texto).toContain(
+      'Los litros que vale un punto de nivel de este camión no están comprobados',
+    );
+    expect(m.estado.texto).not.toMatch(/faltan \d/i);
+    const balance = m.comprobaciones.find((c) => c.nombre === 'Balance');
+    expect(balance?.resultado).toBe(
+      'No se puede confirmar: la calibración del camión no está comprobada',
+    );
+    expect(balance?.dato).toContain('hay que revisar la capacidad declarada del estanque');
+    expect(balance?.tono).toBe('neutro');
+  });
+
   it('sin cargas cerca dice el lapso que mira el balance', () => {
     const carga = modeloInformeDesviacion(entrada(CON_CONTADOR)).comprobaciones.find(
       (c) => c.nombre === 'Carga cercana',

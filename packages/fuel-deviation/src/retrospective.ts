@@ -48,6 +48,8 @@ export interface SimulationResult {
   notCandidate: number;
   noData: number;
   refuelNearby: number;
+  /** The balance says litres are missing, with a calibration nobody verified. */
+  unverifiedCalibration: number;
   /** Unconfirmed for another reason: no engine counter or no calibration. */
   other: number;
 }
@@ -56,8 +58,11 @@ export interface RetrospectiveCounts {
   stops: { normal: number; evaluable: number };
   /** Of the evaluable stops: what the before/after balance could say. */
   balance: { computable: number; noData: number; refuelNearby: number; notApplicable: number };
-  /** Evaluable stops where nothing happened, and how many the balance would confirm. */
-  controlNoDrop: { stops: number; confirmed: number };
+  /**
+   * Evaluable stops where nothing happened: how many the balance confirms, and
+   * how many it would confirm if the calibration of the window were verified.
+   */
+  controlNoDrop: { stops: number; confirmed: number; unverifiedCalibration: number };
   refuels: {
     detected: number;
     withLaterData: number;
@@ -74,12 +79,17 @@ export interface WindowRetrospective extends RetrospectiveCounts {
   hasEngineCounter: boolean;
   litersPerPoint: number | null;
   calibrationSource: FuelAnalysis['calibration']['source'];
+  drivingLitersPerPoint: number | null;
+  calibrationVerified: boolean;
 }
 
 export interface RetrospectiveTotals extends RetrospectiveCounts {
   windows: number;
   windowsWithLevel: number;
   windowsWithEngineCounter: number;
+  /** Of the windows with a calibration: how many have it verified. */
+  windowsWithCalibration: number;
+  windowsWithVerifiedCalibration: number;
 }
 
 function firstIndexAt(points: readonly FuelPoint[], tMs: number): number {
@@ -147,6 +157,7 @@ function emptySimulation(liters: number | null, points: number | null): Simulati
     notCandidate: 0,
     noData: 0,
     refuelNearby: 0,
+    unverifiedCalibration: 0,
     other: 0,
   };
 }
@@ -198,6 +209,8 @@ function simulate(
     into.noData++;
   } else if (found.reason === 'refuel_nearby') {
     into.refuelNearby++;
+  } else if (found.reason === 'unverified_calibration') {
+    into.unverifiedCalibration++;
   } else {
     into.other++;
   }
@@ -220,9 +233,11 @@ export function retrospectiveWindow(
     hasEngineCounter,
     litersPerPoint: lpp,
     calibrationSource: analysis.calibration.source,
+    drivingLitersPerPoint: analysis.calibration.drivingLitersPerPoint,
+    calibrationVerified: analysis.calibration.verified,
     stops: { normal: normal.length, evaluable: evaluable.length },
     balance: { computable: 0, noData: 0, refuelNearby: 0, notApplicable: 0 },
-    controlNoDrop: { stops: 0, confirmed: 0 },
+    controlNoDrop: { stops: 0, confirmed: 0, unverifiedCalibration: 0 },
     refuels: { detected: refuels.length, withLaterData: 0, notSustained: 0, notSustainedSmall: 0 },
     candidates: { total: analysis.deviations.length, withLaterData: 0, lateRecovery: 0 },
     deviations: { confirmed: 0, unconfirmed: 0, discarded: 0 },
@@ -230,12 +245,19 @@ export function retrospectiveWindow(
   };
 
   for (const stop of evaluable) {
-    const balance = confirmStop(points, stop, refuels, lpp, hasEngineCounter);
+    const balance = confirmStop(
+      points,
+      stop,
+      refuels,
+      lpp,
+      hasEngineCounter,
+      analysis.calibration.verified,
+    );
     if (balance.reason === 'no_data') {
       out.balance.noData++;
     } else if (balance.reason === 'refuel_nearby') {
       out.balance.refuelNearby++;
-    } else if (balance.status === 'unconfirmed') {
+    } else if (balance.status === 'unconfirmed' && balance.reason !== 'unverified_calibration') {
       out.balance.notApplicable++;
     } else {
       out.balance.computable++;
@@ -244,6 +266,8 @@ export function retrospectiveWindow(
       out.controlNoDrop.stops++;
       if (balance.status === 'confirmed') {
         out.controlNoDrop.confirmed++;
+      } else if (balance.reason === 'unverified_calibration') {
+        out.controlNoDrop.unverifiedCalibration++;
       }
     }
   }
@@ -302,9 +326,11 @@ export function sumRetrospectives(windows: readonly WindowRetrospective[]): Retr
     windows: windows.length,
     windowsWithLevel: windows.filter((w) => w.hasLevel).length,
     windowsWithEngineCounter: windows.filter((w) => w.hasEngineCounter).length,
+    windowsWithCalibration: windows.filter((w) => w.litersPerPoint != null).length,
+    windowsWithVerifiedCalibration: windows.filter((w) => w.calibrationVerified).length,
     stops: { normal: 0, evaluable: 0 },
     balance: { computable: 0, noData: 0, refuelNearby: 0, notApplicable: 0 },
-    controlNoDrop: { stops: 0, confirmed: 0 },
+    controlNoDrop: { stops: 0, confirmed: 0, unverifiedCalibration: 0 },
     refuels: { detected: 0, withLaterData: 0, notSustained: 0, notSustainedSmall: 0 },
     candidates: { total: 0, withLaterData: 0, lateRecovery: 0 },
     deviations: { confirmed: 0, unconfirmed: 0, discarded: 0 },

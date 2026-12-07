@@ -63,6 +63,8 @@ function analisis(extra: Partial<AnalisisCombustible> = {}): AnalisisCombustible
       capacidad_implicita_l: 528,
       capacidad_declarada_l: 560,
       revisar_capacidad: false,
+      litros_por_punto_marcha: null,
+      comprobada: true,
       ruido_puntos: 1.5,
       sigma_puntos: 2.3,
     },
@@ -251,6 +253,8 @@ describe('PlatformAdminCombustibleRoute', () => {
       capacidad_implicita_l: 602,
       capacidad_declarada_l: 760,
       revisar_capacidad: true,
+      litros_por_punto_marcha: null,
+      comprobada: true,
     };
     vi.spyOn(api, 'get').mockResolvedValue({
       vehiculos: [fila({ patente: 'JLKT54', analisis: porCargas })],
@@ -262,6 +266,45 @@ describe('PlatformAdminCombustibleRoute', () => {
     expect(
       filaDom.getByText('Revisar capacidad: declarada 760 L, los datos dan 602 L'),
     ).toBeInTheDocument();
+  });
+
+  it('con la calibración sin comprobar lo dice en el camión y en la baja, con sus litros', async () => {
+    const a = analisis();
+    a.calibracion = {
+      ...a.calibracion,
+      litros_por_punto: 6,
+      origen: 'declarada',
+      ciclos: 0,
+      litros_por_punto_marcha: 4.75,
+      comprobada: false,
+    };
+    const primera = a.desviaciones[0];
+    if (!primera) {
+      throw new Error('el análisis de prueba no tiene desviaciones');
+    }
+    a.desviaciones = [
+      {
+        ...primera,
+        estado: 'sin_confirmar',
+        motivo: 'calibracion_sin_comprobar',
+        faltante_l: 52.4,
+        tolerancia_l: 10.6,
+      },
+    ];
+    vi.spyOn(api, 'get').mockResolvedValue({ vehiculos: [fila({ analisis: a })] });
+    const user = userEvent.setup();
+    wrap(<PlatformAdminCombustibleRoute />);
+    expect(await screen.findByTestId('calibracion-sin-comprobar-KFKW23')).toHaveTextContent(
+      'Sin comprobar: revisar la capacidad declarada; en marcha los datos dan 4,75 L por punto',
+    );
+    await user.click(screen.getByRole('button', { name: 'Ver el detalle de KFKW23' }));
+    const detalle = within(screen.getByTestId('detalle-KFKW23'));
+    expect(
+      detalle.getByText(
+        'Sin confirmar: la calibración no está comprobada, revisar la capacidad declarada',
+      ),
+    ).toBeInTheDocument();
+    expect(detalle.getByText('52,4 L (± 10,6 L)')).toBeInTheDocument();
   });
 
   it('el detalle compara el consumo por nivel con el del contador en los mismos tramos', async () => {

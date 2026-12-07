@@ -31,6 +31,7 @@ function extraction(
     ignitionOff?: readonly [number, number] | null;
     records?: (stopStartMs: number) => RefuelRecord[];
     periodPtsPer100Km?: number | null;
+    declaredCapacityL?: number;
   } = {},
 ): Case {
   const s = honestCycles(truck(opts), 4);
@@ -42,7 +43,10 @@ function extraction(
   }).drive(240, 70, 32);
   honestCycles(s, 1);
   const records = opts.records?.(stopStartMs) ?? [];
-  const analysis = analyzeFuel(s.points, { declaredCapacityL: 560, records });
+  const analysis = analyzeFuel(s.points, {
+    declaredCapacityL: opts.declaredCapacityL ?? 560,
+    records,
+  });
   const deviation = analysis.deviations.find((d) => d.startMs === stopStartMs);
   if (!deviation) {
     throw new Error('the fixture has no deviation at the extraction stop');
@@ -148,6 +152,16 @@ describe('deviationEvidence: what each check says in other cases', () => {
     expect(c.evidence.checks.engine.engineL).toBeNull();
     expect(c.evidence.checks.engine.expectedDropPts).toBeLessThan(1);
     expect(c.evidence.checks.engine.result).toBe('does_not_explain');
+  });
+
+  it('with an unverified calibration the balance settles nothing, and keeps its litres', () => {
+    const c = extraction({ declaredCapacityL: 200 });
+    expect(c.analysis.calibration.verified).toBe(false);
+    expect(c.deviation.status).toBe('unconfirmed');
+    expect(c.deviation.reason).toBe('unverified_calibration');
+    expect(c.evidence.checks.balance.result).toBe('not_computable');
+    expect(c.evidence.checks.balance.reason).toBe('unverified_calibration');
+    expect(c.evidence.checks.balance.missingL).toBeGreaterThan(30);
   });
 
   it('without counter nor period consumption, the engine check is unknown', () => {

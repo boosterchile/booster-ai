@@ -86,6 +86,7 @@ const MOTIVO: Record<DeviationReason, MotivoDesviacion> = {
   balance_ok: 'balance_cuadra',
   no_engine_counter: 'sin_contador_motor',
   no_calibration: 'sin_calibracion',
+  unverified_calibration: 'calibracion_sin_comprobar',
   no_data: 'sin_datos',
   refuel_nearby: 'carga_cercana',
 };
@@ -720,6 +721,11 @@ export function armarAnalisisYDesviaciones(opts: OpcionesAnalisis): {
       capacidad_implicita_l: cal.impliedCapacityL,
       capacidad_declarada_l: opts.capacidadDeclaradaL,
       revisar_capacidad: cal.capacityMismatch,
+      litros_por_punto_marcha:
+        cal.drivingLitersPerPoint != null
+          ? Math.round(cal.drivingLitersPerPoint * 100) / 100
+          : null,
+      comprobada: cal.verified,
       ruido_puntos: redondear1(cal.stopNoisePts),
       sigma_puntos: redondear1(cal.stopSigmaPts),
     },

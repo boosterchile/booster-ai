@@ -38,6 +38,8 @@ function analisisConConfirmada(): AnalisisCombustible {
       capacidad_implicita_l: 560,
       capacidad_declarada_l: 560,
       revisar_capacidad: false,
+      litros_por_punto_marcha: null,
+      comprobada: true,
       ruido_puntos: 0.5,
       sigma_puntos: 1,
     },

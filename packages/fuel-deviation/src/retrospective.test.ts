@@ -105,11 +105,28 @@ describe('retrospective of one truck window', () => {
           sim.notCandidate +
           sim.noData +
           sim.refuelNearby +
+          sim.unverifiedCalibration +
           sim.other,
       ).toBe(sim.stops);
     }
     const big = r.simulations.find((x) => x.liters === 80);
     expect(big?.confirmed).toBeGreaterThan(0);
+  });
+
+  it('with an unverified calibration nothing is confirmed, and it says how many would be', () => {
+    const s = honestCycles(truck(), 2);
+    s.refuel(560).drive(240, 70, 32).stop(40, { extractL: 60 }).drive(240, 70, 32);
+    const r = retrospectiveWindow(s.points, { declaredCapacityL: 760 });
+    expect(r.calibrationSource).toBe('declared');
+    expect(r.calibrationVerified).toBe(false);
+    expect(r.drivingLitersPerPoint).toBeLessThan(6);
+    expect(r.deviations.confirmed).toBe(0);
+    expect(r.deviations.unconfirmed).toBe(1);
+    expect(r.controlNoDrop.confirmed).toBe(0);
+    expect(r.balance.notApplicable).toBe(0);
+    const big = r.simulations.find((x) => x.liters === 80);
+    expect(big?.confirmed).toBe(0);
+    expect(big?.unverifiedCalibration).toBeGreaterThan(0);
   });
 
   it('without calibration it simulates in level points', () => {
@@ -145,6 +162,8 @@ describe('sum of retrospectives', () => {
     expect(total.windows).toBe(2);
     expect(total.windowsWithLevel).toBe(2);
     expect(total.windowsWithEngineCounter).toBe(2);
+    expect(total.windowsWithCalibration).toBe(2);
+    expect(total.windowsWithVerifiedCalibration).toBe(2);
     expect(total.stops.evaluable).toBe(a.stops.evaluable + b.stops.evaluable);
     expect(total.balance.computable).toBe(a.balance.computable + b.balance.computable);
     expect(total.deviations.confirmed).toBe(1);
