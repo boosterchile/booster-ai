@@ -118,6 +118,8 @@ describe('capacidadParaLitrosDe (.specs/combustible-claro, entrega 3)', () => {
         capacidad_implicita_l: capacidadImplicita,
         capacidad_declarada_l: capacidadDeclarada,
         revisar_capacidad: false,
+        litros_por_punto_marcha: null,
+        comprobada: true,
         ruido_puntos: 1,
         sigma_puntos: 0.5,
       },

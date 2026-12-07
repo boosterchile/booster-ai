@@ -51,6 +51,18 @@ export interface Calibration {
   impliedCapacityL: number | null;
   /** The declared capacity differs more than 15 % from the implied one. */
   capacityMismatch: boolean;
+  /**
+   * Litres per point from all the driving of the window between refuels: what
+   * the engine burned over what the level dropped. It needs no full cycles, so
+   * it can check a declared capacity. Null with too little driving.
+   */
+  drivingLitersPerPoint: number | null;
+  /**
+   * The balance confirms only with a verified calibration: measured in the
+   * truck and not contradicting the declared capacity, or declared and backed
+   * by the driving of the window.
+   */
+  verified: boolean;
   /** Robust per-stop noise in points (1.4826 × MAD). Drives the event threshold. */
   stopNoisePts: number;
   /** Per-stop standard deviation in points, without |net| ≥ 8. Drives the period floor. */
@@ -69,6 +81,8 @@ export type DeviationReason =
   | 'balance_ok'
   | 'no_engine_counter'
   | 'no_calibration'
+  /** The balance says litres are missing, with a calibration nobody verified. */
+  | 'unverified_calibration'
   | 'no_data'
   | 'refuel_nearby';
 

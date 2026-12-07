@@ -55,6 +55,9 @@ export interface CamionRetrospectiva {
     ventana: number;
     litros_por_punto: number | null;
     fuente_calibracion: WindowRetrospective['calibrationSource'];
+    /** Lo que dan los tramos de marcha de la ventana; null con poca marcha. */
+    litros_por_punto_marcha: number | null;
+    calibracion_comprobada: boolean;
     con_contador: boolean;
   }[];
   total: RetrospectiveTotals;
@@ -132,6 +135,11 @@ async function main(): Promise<void> {
           litros_por_punto:
             r.litersPerPoint != null ? Math.round(r.litersPerPoint * 100) / 100 : null,
           fuente_calibracion: r.calibrationSource,
+          litros_por_punto_marcha:
+            r.drivingLitersPerPoint != null
+              ? Math.round(r.drivingLitersPerPoint * 100) / 100
+              : null,
+          calibracion_comprobada: r.calibrationVerified,
           con_contador: r.hasEngineCounter,
         });
       }

@@ -77,3 +77,67 @@ Sin contador no se puede descontar lo que quemó el motor, así que en esas vent
 | I | 5 | 5 | 5 | 5 (declarada), 5 (declarada), 5 (declarada), 5 (declarada), 5 (declarada) | 345 | 161 | 0 |
 | J | 8 | 1 | 0 | 6 (declarada), 6 (declarada), 6 (declarada), 6 (declarada), 6 (declarada), 6 (declarada), 6 (declarada), 6 (declarada) | 28 | 0 | 0 |
 | K | 5 | 5 | 5 | 6 (declarada), 6 (declarada), 6 (declarada), 6 (declarada), 6 (declarada) | 239 | 70 | 1 |
+
+---
+
+# Tras la Entrega G — guarda de calibración (versión 7)
+
+Corrida el 2026-12-07 con el mismo script, ya con la guarda (Mejora 0). Es la línea base del control para las entregas 1 a 3. Las ventanas se movieron unas horas respecto de la corrida anterior, así que algunos totales difieren en una o dos detenciones.
+
+## Cómo se comprueba una calibración declarada (D6, opción a)
+
+Se probaron tres formas de leer los tramos de marcha, y solo la tercera separa al camión I del K:
+
+| Forma | Camión I (declarada 5,0) | Camión K (declarada 6,0) | |
+|---|---|---|---|
+| De punta a punta entre cargas | 6,4 a 57 | 6,2 a 74 | No sirve: una carga que el equipo no vio queda dentro del tramo |
+| Suma de los tramos entre detenciones | 4,4 a 5,0 | 4,8 a 6,5 | Acepta al K en una ventana |
+| **Mediana de los tramos largos** | 4,72, 4,76, 4,95 | 4,90, 4,57, 4,74 | Acepta al I y rechaza al K en todas |
+
+La que quedó: por cada tramo entre dos detenciones consecutivas, sin huecos de más de 10 minutos y con 20 L o más quemados, litros del motor sobre puntos que bajó el nivel; la mediana de esos tramos, con un mínimo de cinco. Está comprobada si queda a 15 % o menos de la declarada.
+
+El margen del camión K en la ventana más reciente es estrecho: 4,90 contra un límite de 5,10.
+
+## Calibración por ventana
+
+De las 18 ventanas con contador y calibración, 9 quedan comprobadas.
+
+| Camión | Litros por punto (y lo que dan los tramos de marcha), de la ventana más reciente a la más antigua | Comprobada |
+|---|---|---|
+| B | 4,46 (4,50), 5,15 (4,90) | Sí, sí |
+| G | 5,31 (4,72), 6,04 (4,56), 6,48 (5,09), 5,6 declarada (4,63) | Sí, sí, no, no |
+| H | 5,72 (5,27), 5,63 (5,50) | Sí, sí |
+| I | 5 declarada (4,72), 5 declarada (4,76), 5 declarada (4,95), 5 declarada (sin marcha suficiente), 5 declarada (sin marcha suficiente) | Sí, sí, sí, no, no |
+| K | 6 declarada (4,90), 6 declarada (4,57), 6 declarada (—), 6 declarada (—), 6 declarada (4,74) | No en las cinco |
+
+Los camiones C y J tienen calibración declarada y no envían el contador del motor: no hay con qué comprobarla, y sin contador el método ya no confirmaba.
+
+## Control: detenciones sin baja
+
+De las 1.370 detenciones evaluables sin baja, el balance confirmaría **3** (antes 15). Otras 10 tendrían faltante sobre el umbral, pero su calibración no está comprobada y ya no pueden confirmarse.
+
+| Camión | Detenciones sin baja | Con faltante y calibración comprobada | Con faltante, calibración sin comprobar |
+|---|---|---|---|
+| B | 161 | 1 | 0 |
+| G | 313 | 2 | 2 |
+| H | 323 | 0 | 0 |
+| I | 338 | 0 | 0 |
+| K | 235 | 0 | 8 |
+
+Las 3 que quedan son las de lectura alterada (dos del camión G y una del B), que la guarda no toca. La spec contaba 12 de 15 por calibración; en esta corrida son 10 de 13, porque en el camión G la ventana se corrió y dos detenciones dejaron de dar faltante.
+
+## Desviaciones del método
+
+0 confirmadas, 26 por analizar, 12 descartadas. Ninguna cambia de estado por la guarda: no había confirmadas.
+
+## Lo que cuesta: extracciones simuladas
+
+En las ventanas con contador y calibración (165 detenciones por tamaño):
+
+| Extracción | Confirmada antes | Confirmada con la guarda | Por analizar por calibración sin comprobar |
+|---|---|---|---|
+| 30 L | 9 | 6 | 6 |
+| 50 L | 37 | 24 | 13 |
+| 80 L | 47 | 31 | 17 |
+
+Lo que deja de confirmarse está en las ventanas sin comprobar: las cinco del camión K, dos del G y dos del I. Esas detenciones quedan a la vista de Booster con sus litros.

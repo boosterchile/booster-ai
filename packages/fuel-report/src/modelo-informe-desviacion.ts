@@ -149,6 +149,8 @@ function textoEstado(d: DesviacionGuardada, tipo: EstadoInformeDesviacion): stri
   switch (detalle.motivo) {
     case 'sin_calibracion':
       return `${baja} Todavía no se sabe cuántos litros vale un punto de nivel de este camión, así que los datos no permiten confirmarla ni descartarla.`;
+    case 'calibracion_sin_comprobar':
+      return `${baja} Los litros que vale un punto de nivel de este camión no están comprobados, así que los datos no permiten confirmarla ni descartarla.`;
     case 'sin_datos':
       return `${baja} Faltan lecturas antes o después de la detención para calcular el balance, así que los datos no permiten confirmarla ni descartarla.`;
     case 'carga_cercana':
@@ -447,6 +449,9 @@ function comprobacionesDe(d: DesviacionGuardada): FilaComprobacion[] {
     if (balance.motivo === 'sin_datos') {
       resultado = 'No se puede calcular: faltan lecturas antes o después de la detención';
       dato = 'El balance compara el nivel entre 2 y 2,5 horas antes y después de la detención.';
+    } else if (balance.motivo === 'calibracion_sin_comprobar') {
+      resultado = 'No se puede confirmar: la calibración del camión no está comprobada';
+      dato = `${ventana} Los litros que vale un punto de nivel no están comprobados: hay que revisar la capacidad declarada del estanque.`;
     } else if (balance.motivo === 'carga_cercana') {
       resultado = 'No se puede calcular: hay una carga en esas horas';
       dato = 'Con una carga dentro de la ventana del balance, el nivel no se puede comparar.';

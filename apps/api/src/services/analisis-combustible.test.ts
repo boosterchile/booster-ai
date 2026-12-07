@@ -95,6 +95,26 @@ describe('armarAnalisisCombustible', () => {
     expect(d?.lat).toBeCloseTo(-33.45, 2);
   });
 
+  it('con la calibración sin comprobar la misma baja queda sin confirmar, con sus litros', () => {
+    const s = honestCycles(camion(), 4);
+    s.refuel(560).drive(240, 70, 32).stop(40, { extractL: 60 }).drive(240, 70, 32);
+    // Declarados 200 L en un estanque de 560: lo medido en el camión lo contradice.
+    const analisis = armar(s, { capacidadDeclaradaL: 200 });
+    expect(analisis.calibracion.revisar_capacidad).toBe(true);
+    expect(analisis.calibracion.comprobada).toBe(false);
+    expect(analisis.calibracion.litros_por_punto_marcha ?? 0).toBeGreaterThan(5);
+    expect(analisis.desviaciones.map((d) => [d.estado, d.motivo])).toEqual([
+      ['sin_confirmar', 'calibracion_sin_comprobar'],
+    ]);
+    expect(analisis.desviaciones[0]?.faltante_l ?? 0).toBeGreaterThan(45);
+    expect(analisisCombustibleSchema.safeParse(analisis).success).toBe(true);
+  });
+
+  it('con la calibración comprobada el análisis lo dice', () => {
+    const analisis = armar(honestCycles(camion(), 5));
+    expect(analisis.calibracion.comprobada).toBe(true);
+  });
+
   it('sin contador del motor la misma baja queda sin confirmar (D2)', () => {
     const s = honestCycles(camion({ motor: false }), 4);
     s.refuel(560).drive(240, 70, 32).stop(40, { extractL: 60 }).drive(240, 70, 32);
@@ -251,8 +271,8 @@ describe('consumo por nivel en el análisis (plan 3c)', () => {
     expect(armar(camion().drive(60, 60, 20)).consumo_nivel).toBeNull();
   });
 
-  it('la versión del método es la 6: guarda lo que muestra el informe del período', () => {
-    expect(VERSION_METODO_COMBUSTIBLE).toBe(6);
+  it('la versión del método es la 7: el balance confirma solo con la calibración comprobada', () => {
+    expect(VERSION_METODO_COMBUSTIBLE).toBe(7);
   });
 });
 

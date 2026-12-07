@@ -9,7 +9,7 @@ import { z } from 'zod';
  */
 
 /** Sube cuando cambia el método: un análisis de otra versión se trata como ausente. */
-export const VERSION_METODO_COMBUSTIBLE = 6;
+export const VERSION_METODO_COMBUSTIBLE = 7;
 
 /** Días de telemetría que mira el análisis. */
 export const DIAS_ANALISIS_COMBUSTIBLE = 30;
@@ -22,6 +22,8 @@ export const motivoDesviacionSchema = z.enum([
   'balance_cuadra',
   'sin_contador_motor',
   'sin_calibracion',
+  /** El balance dice que faltan litros, con unos litros por punto que nadie comprobó. */
+  'calibracion_sin_comprobar',
   'sin_datos',
   'carga_cercana',
 ]);
@@ -190,6 +192,14 @@ export const analisisCombustibleSchema = z.object({
     capacidad_implicita_l: z.number().nullable(),
     capacidad_declarada_l: z.number().nullable(),
     revisar_capacidad: z.boolean(),
+    /** Lo que dan los tramos de marcha de la ventana. Null con poca marcha o sin contador. */
+    litros_por_punto_marcha: z.number().nullable(),
+    /**
+     * El balance confirma solo con la calibración comprobada: medida en el
+     * camión sin contradecir la capacidad declarada, o declarada y respaldada
+     * por los tramos de marcha (`.specs/metodo-combustible-cobertura`, Mejora 0).
+     */
+    comprobada: z.boolean(),
     ruido_puntos: z.number(),
     sigma_puntos: z.number(),
   }),
