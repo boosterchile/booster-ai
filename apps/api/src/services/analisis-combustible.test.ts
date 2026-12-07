@@ -279,8 +279,8 @@ describe('consumo por nivel en el análisis (plan 3c)', () => {
     expect(armar(camion().drive(60, 60, 20)).consumo_nivel).toBeNull();
   });
 
-  it('la versión del método es la 9: una subida chica es carga solo si se sostiene', () => {
-    expect(VERSION_METODO_COMBUSTIBLE).toBe(9);
+  it('la versión del método es la 10: la recuperación se mira hasta 90 minutos', () => {
+    expect(VERSION_METODO_COMBUSTIBLE).toBe(10);
   });
 });
 

@@ -469,7 +469,7 @@ export function modeloInformePeriodo(entrada: EntradaInformePeriodo): ModeloInfo
     comoSeDecide: g
       ? [
           'Detenciones. Se compara el nivel al detenerse y al partir, en el mismo lugar.',
-          `Candidatas. Una baja de ${umbral} puntos o más que no se recupera al retomar la marcha queda como candidata, con fecha, hora y lugar.`,
+          `Candidatas. Una baja de ${umbral} puntos o más que el nivel no recupera en los 90 minutos siguientes queda como candidata, con fecha, hora y lugar.`,
           'Balance del período. Las bajas pequeñas se suman; si el total supera lo que la lectura varía sola, también se informa.',
         ]
       : [],
