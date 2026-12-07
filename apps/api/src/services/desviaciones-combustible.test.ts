@@ -15,8 +15,12 @@ import {
 import {
   desviacionDeVehiculo,
   desviacionGuardadaDeFila,
+  desviacionListadaDe,
+  desviacionPlataforma,
   guardarDesviaciones,
   listarDesviacionesDeVehiculo,
+  listarDesviacionesPlataforma,
+  resolverDesviacion,
 } from './desviaciones-combustible.js';
 
 const DETECCION: DeteccionFuente = {
@@ -422,8 +426,9 @@ describe('leer desviaciones guardadas', () => {
     const tablas: unknown[] = [];
     const cadena = {
       leftJoin: () => cadena,
+      innerJoin: () => cadena,
       where: () => cadena,
-      orderBy: async () => filas,
+      orderBy: () => Object.assign(Promise.resolve(filas), { limit: async () => filas }),
       limit: async () => filas,
     };
     const db = {
@@ -449,5 +454,103 @@ describe('leer desviaciones guardadas', () => {
       VEHICULO,
     );
     expect(await desviacionDeVehiculo(dbLectura([]).db, VEHICULO, 'x')).toBeNull();
+  });
+
+  it('para Booster lista todas, sin las que no validan', async () => {
+    const { db, tablas } = dbLectura([
+      fila(),
+      fila({ estado: 'sin_confirmar' }),
+      fila({ datos: {} }),
+    ]);
+    const lista = await listarDesviacionesPlataforma(db);
+    expect(lista.map((d) => d.estado)).toEqual(['confirmada', 'sin_confirmar']);
+    expect(tablas).toEqual([desviacionesCombustible]);
+  });
+
+  it('para Booster lee una con su camión y su empresa; null si no existe o no valida', async () => {
+    const con = { patente: 'ABCD12', empresa: 'Transportes de Prueba SpA' };
+    const leida = await desviacionPlataforma(dbLectura([fila(con)]).db, 'x');
+    expect(leida?.patente).toBe('ABCD12');
+    expect(leida?.empresa).toBe('Transportes de Prueba SpA');
+    expect(leida?.desviacion.vehiculo_id).toBe(VEHICULO);
+    expect(await desviacionPlataforma(dbLectura([]).db, 'x')).toBeNull();
+    expect(await desviacionPlataforma(dbLectura([fila({ ...con, datos: {} })]).db, 'x')).toBeNull();
+  });
+
+  it('la fila de una lista trae el estado del informe: manda la resolución', () => {
+    const d = desviacionGuardadaDeFila(
+      fila({
+        estado: 'sin_confirmar',
+        resolucion: 'explicada',
+        causa: 'Lectura alta después de una carga parcial.',
+        resueltaEn: new Date('2026-12-05T15:00:00Z'),
+      }),
+    );
+    if (!d) {
+      throw new Error('la fila debía validar');
+    }
+    expect(desviacionListadaDe(d)).toMatchObject({ id: d.id, estado: 'explicada' });
+    expect(desviacionListadaDe({ ...d, resolucion: null }).estado).toBe('por_analizar');
+  });
+
+  describe('resolverDesviacion', () => {
+    const ahora = new Date('2026-12-06T12:00:00Z');
+    const entrada = {
+      desviacionId: '33333333-3333-4333-8333-333333333333',
+      resolucion: 'explicada' as const,
+      causa: 'Lectura alta después de una carga parcial.',
+      usuarioId: 'u-booster',
+      ahora,
+    };
+    function dbResolver(actualizadas: unknown[], filas: unknown[]) {
+      const cambios: Record<string, unknown>[] = [];
+      const lectura = dbLectura(filas).db as unknown as { select: unknown };
+      const db = {
+        select: lectura.select,
+        update: (tabla: unknown) => {
+          expect(tabla).toBe(desviacionesCombustible);
+          return {
+            set: (valores: Record<string, unknown>) => {
+              cambios.push(valores);
+              return { where: () => ({ returning: async () => actualizadas }) };
+            },
+          };
+        },
+      };
+      return { db: db as never, cambios };
+    }
+
+    it('escribe la conclusión, la causa, quién y cuándo, y devuelve la desviación', async () => {
+      const resuelta = fila({
+        patente: 'ABCD12',
+        empresa: 'Transportes de Prueba SpA',
+        resolucion: 'explicada',
+        causa: entrada.causa,
+        resueltaEn: ahora,
+        resueltaPorNombre: 'Persona de Booster',
+      });
+      const { db, cambios } = dbResolver([{ id: entrada.desviacionId }], [resuelta]);
+      const d = await resolverDesviacion(db, entrada);
+      expect(cambios).toEqual([
+        {
+          resolucion: 'explicada',
+          causa: entrada.causa,
+          resueltaEn: ahora,
+          resueltaPor: 'u-booster',
+          actualizadaEn: ahora,
+        },
+      ]);
+      expect(d?.resolucion).toEqual({
+        tipo: 'explicada',
+        causa: entrada.causa,
+        resuelta_en: ahora.toISOString(),
+        resuelta_por: 'Persona de Booster',
+      });
+    });
+
+    it('una desviación que no existe → null, sin leer', async () => {
+      const { db } = dbResolver([], [fila()]);
+      expect(await resolverDesviacion(db, entrada)).toBeNull();
+    });
   });
 });

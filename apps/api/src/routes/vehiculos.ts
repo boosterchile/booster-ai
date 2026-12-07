@@ -15,7 +15,6 @@ import {
   crearCargaCombustibleBodySchema,
   derivarUnidadDesdeTipoLegacy,
   desviacionVisibleParaCliente,
-  estadoInformeDe,
   interpretCanLvcan,
   interpretDallasTemperature,
   listaDesviacionesVehiculoSchema,
@@ -66,6 +65,7 @@ import {
 import { obtenerTemperaturaAmbiente } from '../services/clima-ambiente-cache.js';
 import {
   desviacionDeVehiculo,
+  desviacionListadaDe,
   listarDesviacionesDeVehiculo,
 } from '../services/desviaciones-combustible.js';
 import { obtenerTrazaVehiculo } from '../services/obtener-traza-vehiculo.js';
@@ -1129,18 +1129,7 @@ export function createVehiculosRoutes(opts: {
           .filter(({ d, resolucion }) =>
             desviacionVisibleParaCliente({ estado: d.estado, resolucion }),
           )
-          .map(({ d, resolucion }) => ({
-            id: d.id,
-            desde: d.desde,
-            hasta: d.hasta,
-            lat: d.datos.detalle.lat,
-            lng: d.datos.detalle.lng,
-            lugar: d.datos.lugar,
-            baja_puntos: d.datos.detalle.baja_puntos,
-            faltante_l: d.datos.detalle.faltante_l,
-            tolerancia_l: d.datos.detalle.tolerancia_l,
-            estado: estadoInformeDe({ estado: d.estado, resolucion }),
-          }));
+          .map(({ d }) => desviacionListadaDe(d));
         desviacionesListadasCounter.add(1);
         setResultAttributes(span, {
           'booster.desviaciones_combustible.total': desviaciones.length,

@@ -1,9 +1,10 @@
 import type { AnalisisCombustible } from '@booster-ai/shared-schemas';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { axe } from 'vitest-axe';
 import { api } from '../lib/api-client.js';
 
 /**
@@ -411,5 +412,203 @@ describe('PlatformAdminCombustibleRoute', () => {
     vi.spyOn(api, 'get').mockResolvedValue({ vehiculos: [{ patente: 1 }] });
     wrap(<PlatformAdminCombustibleRoute />);
     expect(await screen.findByRole('alert')).toHaveTextContent('no es válida');
+  });
+});
+
+describe('desviaciones guardadas en la revisión', () => {
+  const VEHICULO = '22222222-2222-4222-8222-222222222222';
+  const POR_ANALIZAR = '33333333-3333-4333-8333-333333333333';
+  const RESUELTA = '44444444-4444-4444-8444-444444444444';
+  const CAUSA = 'Lectura alta después de una carga parcial: la boleta es de 100 litros.';
+  const guardada = (extra: Record<string, unknown> = {}) => ({
+    id: POR_ANALIZAR,
+    vehiculo_id: VEHICULO,
+    desde: '2026-11-04T16:02:00.000Z',
+    hasta: '2026-11-04T16:40:00.000Z',
+    lat: -29.4873,
+    lng: -71.2194,
+    lugar: 'Bodega Norte',
+    baja_puntos: 12,
+    faltante_l: null,
+    tolerancia_l: null,
+    estado: 'por_analizar',
+    resolucion: null,
+    ...extra,
+  });
+  const resuelta = guardada({
+    id: RESUELTA,
+    desde: '2026-10-20T14:05:00.000Z',
+    hasta: '2026-10-20T15:10:00.000Z',
+    lugar: null,
+    faltante_l: 46.5,
+    tolerancia_l: 11.4,
+    estado: 'explicada',
+    resolucion: {
+      tipo: 'explicada',
+      causa: CAUSA,
+      resuelta_en: '2026-12-05T15:00:00.000Z',
+      resuelta_por: 'Ana Pérez',
+    },
+  });
+
+  function entrar(desviaciones: unknown = { desviaciones: [guardada(), resuelta] }) {
+    const get = vi.spyOn(api, 'get').mockImplementation(async (url: string) => {
+      if (url.endsWith('/desviaciones')) {
+        if (desviaciones instanceof Error) {
+          throw desviaciones;
+        }
+        return desviaciones as never;
+      }
+      return { vehiculos: [fila(), fila({ vehiculo_id: 'otro', patente: 'ZZZZ99' })] } as never;
+    });
+    const vista = wrap(<PlatformAdminCombustibleRoute />);
+    return { ...vista, get };
+  }
+
+  async function abrir() {
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Ver el detalle de KFKW23' }));
+    const seccion = await screen.findByRole('region', { name: 'Desviaciones guardadas' });
+    return { user, seccion: within(seccion) };
+  }
+
+  it('el detalle lista las guardadas del camión con su estado y su conclusión', async () => {
+    const { get } = entrar();
+    const { seccion } = await abrir();
+    expect(get).toHaveBeenCalledWith('/admin/plataforma/combustible/desviaciones');
+    const filas = seccion.getAllByRole('listitem');
+    expect(filas).toHaveLength(2);
+    expect(filas[0]).toHaveTextContent('4 nov, 13:02');
+    expect(filas[0]).toHaveTextContent('Bodega Norte');
+    expect(filas[0]).toHaveTextContent('Bajó 12 puntos');
+    expect(filas[0]).toHaveTextContent('Por analizar');
+    expect(filas[1]).toHaveTextContent('-29.4873, -71.2194');
+    expect(filas[1]).toHaveTextContent('Faltan 46,5 L (± 11,4 L)');
+    expect(filas[1]).toHaveTextContent('Explicada');
+    expect(filas[1]).toHaveTextContent(CAUSA);
+    expect(filas[1]).toHaveTextContent('Resuelta por Ana Pérez el 5 dic, 12:00');
+  });
+
+  it('las de otro camión no salen en este; sin guardadas lo dice', async () => {
+    entrar({ desviaciones: [guardada({ vehiculo_id: 'otro' })] });
+    const { seccion } = await abrir();
+    expect(seccion.queryByRole('listitem')).not.toBeInTheDocument();
+    expect(seccion.getByText('Este camión no tiene desviaciones guardadas.')).toBeInTheDocument();
+  });
+
+  it('descarga el informe de una «por analizar»', async () => {
+    const pdf = new Blob(['%PDF-1.7'], { type: 'application/pdf' });
+    const getBlob = vi.spyOn(api, 'getBlob').mockResolvedValue(pdf);
+    vi.stubGlobal(
+      'URL',
+      Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:d'), revokeObjectURL: vi.fn() }),
+    );
+    let nombre = '';
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      nombre = this.download;
+    });
+    entrar();
+    const { user, seccion } = await abrir();
+    await user.click(
+      seccion.getByRole('button', { name: 'Descargar informe de la desviación del 4 nov, 13:02' }),
+    );
+    await waitFor(() => expect(click).toHaveBeenCalled());
+    expect(getBlob).toHaveBeenCalledWith(
+      `/admin/plataforma/combustible/desviaciones/${POR_ANALIZAR}/informe`,
+    );
+    expect(nombre).toBe('informe-desviacion-KFKW23-2026-11-04.pdf');
+  });
+
+  it('si la descarga falla, lo dice', async () => {
+    vi.spyOn(api, 'getBlob').mockRejectedValue(new Error('sin red'));
+    entrar();
+    const { user, seccion } = await abrir();
+    await user.click(
+      seccion.getByRole('button', { name: 'Descargar informe de la desviación del 4 nov, 13:02' }),
+    );
+    expect(await seccion.findByRole('alert')).toHaveTextContent(
+      'No se pudo descargar el informe. Inténtalo de nuevo.',
+    );
+  });
+
+  it('resuelve una desviación con su conclusión y su causa, y vuelve a leer la lista', async () => {
+    const { get } = entrar();
+    const post = vi.spyOn(api, 'post').mockResolvedValue({ desviacion: resuelta });
+    const { user, seccion } = await abrir();
+    await user.click(
+      seccion.getByRole('button', { name: 'Resolver la desviación del 4 nov, 13:02' }),
+    );
+    const guardar = seccion.getByRole('button', { name: 'Guardar la resolución' });
+    // Sin conclusión o con una causa corta no se envía.
+    expect(guardar).toBeDisabled();
+    await user.click(seccion.getByRole('radio', { name: 'Explicada' }));
+    await user.type(seccion.getByRole('textbox', { name: 'Causa' }), 'corta');
+    expect(guardar).toBeDisabled();
+    await user.clear(seccion.getByRole('textbox', { name: 'Causa' }));
+    await user.type(seccion.getByRole('textbox', { name: 'Causa' }), CAUSA);
+    const lecturas = get.mock.calls.length;
+    await user.click(guardar);
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith(
+        `/admin/plataforma/combustible/desviaciones/${POR_ANALIZAR}/resolucion`,
+        { resolucion: 'explicada', causa: CAUSA },
+      ),
+    );
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(lecturas));
+    await waitFor(() =>
+      expect(seccion.queryByRole('textbox', { name: 'Causa' })).not.toBeInTheDocument(),
+    );
+  });
+
+  it('una ya resuelta se puede corregir: el formulario parte con lo que tenía', async () => {
+    entrar();
+    const { user, seccion } = await abrir();
+    await user.click(
+      seccion.getByRole('button', {
+        name: 'Cambiar la resolución de la desviación del 20 oct, 11:05',
+      }),
+    );
+    expect(seccion.getByRole('radio', { name: 'Explicada' })).toBeChecked();
+    expect(seccion.getByRole('textbox', { name: 'Causa' })).toHaveValue(CAUSA);
+    await user.click(seccion.getByRole('button', { name: 'Cancelar' }));
+    expect(seccion.queryByRole('textbox', { name: 'Causa' })).not.toBeInTheDocument();
+  });
+
+  it('si guardar falla, lo dice y deja el formulario', async () => {
+    entrar();
+    vi.spyOn(api, 'post').mockRejectedValue(new Error('sin red'));
+    const { user, seccion } = await abrir();
+    await user.click(
+      seccion.getByRole('button', { name: 'Resolver la desviación del 4 nov, 13:02' }),
+    );
+    await user.click(seccion.getByRole('radio', { name: 'Confirmada' }));
+    await user.type(seccion.getByRole('textbox', { name: 'Causa' }), CAUSA);
+    await user.click(seccion.getByRole('button', { name: 'Guardar la resolución' }));
+    expect(await seccion.findByRole('alert')).toHaveTextContent(
+      'No se pudo guardar la resolución. Inténtalo de nuevo.',
+    );
+    expect(seccion.getByRole('textbox', { name: 'Causa' })).toHaveValue(CAUSA);
+  });
+
+  it('si la lista de guardadas falla, lo dice y el resto del detalle sigue', async () => {
+    entrar(new Error('sin red'));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Ver el detalle de KFKW23' }));
+    const detalle = within(screen.getByTestId('detalle-KFKW23'));
+    expect(
+      await detalle.findByText('No se pudieron leer las desviaciones guardadas.'),
+    ).toBeInTheDocument();
+    expect(detalle.getByText('Bajas en una detención')).toBeInTheDocument();
+  });
+
+  it('con el formulario abierto no hay violaciones de accesibilidad', async () => {
+    const { container } = entrar();
+    const { user, seccion } = await abrir();
+    await user.click(
+      seccion.getByRole('button', { name: 'Resolver la desviación del 4 nov, 13:02' }),
+    );
+    expect((await axe(container)).violations).toEqual([]);
   });
 });

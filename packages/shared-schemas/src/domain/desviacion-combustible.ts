@@ -216,3 +216,26 @@ export const listaDesviacionesVehiculoSchema = z.object({
   desviaciones: z.array(desviacionListadaSchema),
 });
 export type ListaDesviacionesVehiculo = z.infer<typeof listaDesviacionesVehiculoSchema>;
+
+/** Largo de la causa que escribe Booster al resolver. */
+export const CAUSA_DESVIACION_MIN = 10;
+export const CAUSA_DESVIACION_MAX = 1000;
+
+/** `POST /admin/plataforma/combustible/desviaciones/:desviacionId/resolucion`. */
+export const resolverDesviacionBodySchema = z.object({
+  resolucion: resolucionDesviacionSchema,
+  causa: z.string().trim().min(CAUSA_DESVIACION_MIN).max(CAUSA_DESVIACION_MAX),
+});
+export type ResolverDesviacionBody = z.infer<typeof resolverDesviacionBodySchema>;
+
+/** Una desviación guardada como la ve Booster: todas, con su resolución. */
+export const desviacionPlataformaSchema = desviacionListadaSchema.extend({
+  vehiculo_id: z.string(),
+  resolucion: desviacionGuardadaSchema.shape.resolucion,
+});
+export type DesviacionPlataforma = z.infer<typeof desviacionPlataformaSchema>;
+
+/** `GET /admin/plataforma/combustible/desviaciones`. */
+export const listaDesviacionesPlataformaSchema = z.object({
+  desviaciones: z.array(desviacionPlataformaSchema),
+});

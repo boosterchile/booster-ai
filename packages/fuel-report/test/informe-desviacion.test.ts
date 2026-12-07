@@ -169,6 +169,34 @@ describe('modeloInformeDesviacion: los otros estados', () => {
       }),
     );
     expect(m.estado.titulo).toBe('Explicada');
+    expect(m.conclusion).toEqual({
+      resultado: 'Explicada',
+      causa: 'Lectura alta tras una carga parcial.',
+      firma: 'Resuelta por Booster el 5 dic 2026.',
+    });
+    expect(m.nota).not.toContain('no concluye una causa');
+  });
+
+  it('la conclusión dice quién la resolvió, si se sabe', () => {
+    const m = modeloInformeDesviacion(
+      entrada({
+        ...CON_CONTADOR,
+        resolucion: {
+          tipo: 'confirmada',
+          causa: 'El conductor reconoció una descarga no autorizada.',
+          resuelta_en: '2026-12-05T15:00:00.000Z',
+          resuelta_por: 'Ana Pérez',
+        },
+      }),
+    );
+    expect(m.conclusion?.resultado).toBe('Confirmada');
+    expect(m.conclusion?.firma).toBe('Resuelta por Ana Pérez, de Booster, el 5 dic 2026.');
+  });
+
+  it('sin resolución no hay conclusión y el informe dice que no concluye una causa', () => {
+    const m = modeloInformeDesviacion(entrada(CON_CONTADOR));
+    expect(m.conclusion).toBeNull();
+    expect(m.nota).toContain('no concluye una causa');
   });
 
   it('una carga registrada 30 minutos antes sale en su comprobación', () => {
@@ -266,6 +294,29 @@ describe('informeDesviacionPdf', () => {
     ]) {
       expect(texto).toContain(esperado);
     }
+  });
+
+  it('con resolución trae la sección «Conclusión de Booster» con la causa; sin ella, no', async () => {
+    const causa = 'Lectura alta tras una carga parcial: la boleta es de 100 litros.';
+    const resuelta = await informeDesviacionPdf(
+      entrada({
+        ...CON_CONTADOR,
+        resolucion: {
+          tipo: 'explicada',
+          causa,
+          resuelta_en: '2026-12-05T15:00:00.000Z',
+          resuelta_por: 'Ana Pérez',
+        },
+      }),
+    );
+    const texto = (await textoPorPagina(resuelta)).join(' ').replace(/\s+/g, ' ');
+    expect(texto).toContain('Conclusión de Booster');
+    expect(texto).toContain(causa);
+    expect(texto).toContain('Resuelta por Ana Pérez, de Booster, el 5 dic 2026.');
+    const sinResolver = (
+      await textoPorPagina(await informeDesviacionPdf(entrada(CON_CONTADOR)))
+    ).join(' ');
+    expect(sinResolver).not.toContain('Conclusión de Booster');
   });
 
   it('cada coordenada lleva su enlace al mapa', async () => {
