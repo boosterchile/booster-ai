@@ -1,8 +1,8 @@
 # Estado actual del proyecto — Booster AI
 
-**Última actualización**: 2026-12-07 · America/Santiago (frente 10 del rediseño en `main`, sin desplegar; antes: release de `80930de3` en prod; PLFL57 vuelto a Scania mk2 en FOTA).
-**Prod**: `80930de3` (Release on request [47723241695](https://github.com/boosterchile/booster-ai/actions/runs/47723241695), aprobado por el PO y terminado con éxito el 2026-12-06 22:30, solicitud #1258). Lleva #1243, #1247 y las entregas 2 y 3 del informe de combustible (#1252 con la **migración 0104 expand-only**, y #1255). **Comprobado tras desplegar** (22:30): los 8 servicios en `80930de3` al 100 % (api `00530-d5x`), 105 migraciones aplicadas y la tabla `desviaciones_combustible` presente, sin 5xx en ningún servicio desde las 21:49 ni errores en el api desde las 22:00. Ninguna de las cuatro funciones se probó en la interfaz de prod. Antes: `769b8afa` (2026-12-05 22:54, solicitud #1249) y `55117759` (2026-12-05 21:32Z, frente 4 con la migración 0103).
-**`main`**: igual a prod, más documentación. Ningún release en espera. Con un release en espera no se fusiona nada a `main`: cada fusión lo vence (pasó dos veces el 2026-12-05). **`terraform apply` pendiente del PO**: el Scheduler `cierre-plazos-asignacion` (#1160, una alta, sin IAM). El bucket de #1204 está aplicado en prod y staging (2026-12-01).
+**Última actualización**: 2026-12-07 · America/Santiago (frente 10 del rediseño en prod con `17ab6f81`; antes: release de `80930de3`; PLFL57 vuelto a Scania mk2 en FOTA).
+**Prod**: `17ab6f81` (Release on request [47805463489](https://github.com/boosterchile/booster-ai/actions/runs/47805463489), aprobado por el PO y terminado con éxito el 2026-12-07 08:42, solicitud #1268). Lleva el frente 10 (#1267), #1262 y #1265; sin migraciones, Terraform ni variables nuevas. **Comprobado tras desplegar** (08:45): los 8 servicios en `17ab6f81` al 100 % y en su última revisión (api `00531-bhh`), `/health` y `/ready` en 200, `GET /admin/plataforma/pendientes` sin sesión responde 401, el trozo del panel que sirve la web trae «Por atender», y ningún ERROR en la revisión nueva del api. El Inicio del panel no se vio con sesión en prod. Antes: `80930de3` (2026-12-06 22:30, solicitud #1258, con la migración 0104), `769b8afa` (2026-12-05 22:54, solicitud #1249) y `55117759` (2026-12-05 21:32Z, frente 4 con la migración 0103).
+**`main`**: prod más #1269 (`b21982ea`, el balance de combustible confirma solo con calibración comprobada), sin desplegar, y documentación. Ningún release en espera. Con un release en espera no se fusiona nada a `main`: cada fusión lo vence (pasó dos veces el 2026-12-05). **`terraform apply` pendiente del PO**: el Scheduler `cierre-plazos-asignacion` (#1160, una alta, sin IAM). El bucket de #1204 está aplicado en prod y staging (2026-12-01).
 **Contrato**: `CLAUDE.md`. Frentes: `docs/frentes-vivos.md`.
 
 ## Restablecer la clave desde el panel
@@ -19,13 +19,13 @@ Panel (#1236) y autoservicio por correo (#1237) en prod desde el 2026-12-05 (`76
 
 ## Rediseño, frente 10: el panel muestra lo pendiente
 
-En `main`, **sin desplegar** (goal del PO del 2026-12-07; `.specs/frente10-panel-pendientes/`). Sin migraciones ni variables nuevas.
+En prod desde el 2026-12-07 (`17ab6f81`, #1267), **sin ver** con sesión real (goal del PO del 2026-12-07; `.specs/frente10-panel-pendientes/`). Sin migraciones ni variables nuevas.
 
 - **«Por atender» en el Inicio del panel**: `GET /admin/plataforma/pendientes` devuelve siete contadores con su antigüedad (solicitudes de acceso, invitaciones que vencen en 7 días, camiones con equipo sin lectura de combustible, equipos conectados sin vehículo, solicitudes a Booster, desistimientos por resolver, desviaciones de combustible por revisar). La sección se vuelve a leer cada minuto; cada contador enlaza a donde se atiende.
 - **Aviso de solicitud nueva**: sigue saliendo por correo dentro de la petición (frente 4); ahora con prueba del plazo de cinco minutos (integración y E2E `panel-pendientes.spec.ts`). **Sin reintento**: si el proveedor de correo falla, el aviso no se reenvía; la solicitud se ve igual en el contador.
 - **Observatorio**: una sección sin datos dice «Falta 1 camión con un viaje entregado en esta región.» Las cuatro vistas de prod tienen `HAVING COUNT(DISTINCT vehiculo_id) >= 1` y publican grupos de 1 camión (leído con `bq` el 2026-12-07).
 - **Fuera**: la etiqueta «Atrasadas» (falta el plazo de respuesta, que fija el PO), reordenar Equipos Teltonika, el «estado real» pantalla por pantalla y la comparación de las trece pantallas con sus maquetas.
-- **Tras desplegar**: entrar al panel y ver «Por atender» con las cifras de prod.
+- **Falta ver en prod**: entrar al panel y comprobar «Por atender» con las cifras de prod, el 403 de una sesión que no es del panel, y que una solicitud real suba el contador y haga llegar el correo.
 
 ## Rediseño, frente 4: del alta al primer viaje
 
