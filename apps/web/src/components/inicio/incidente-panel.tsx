@@ -1,17 +1,14 @@
 import { Button } from '@booster-ai/ui-components';
-import { useState } from 'react';
-import {
-  INCIDENT_TYPES,
-  INCIDENT_TYPE_LABELS,
-  type IncidentType,
-  useReportarIncidenteMutation,
-} from '../../hooks/use-reportar-incidente.js';
+import { Phone } from 'lucide-react';
+import { AvisosDeUnToque, MOTIVOS_DE_INCIDENTE } from '../conductor/AvisosDeUnToque.js';
 
-function esTipo(valor: string): valor is IncidentType {
-  return (INCIDENT_TYPES as readonly string[]).includes(valor);
-}
-
-/** El conductor avisa un incidente. No cancela el viaje. */
+/**
+ * El conductor avisa un incidente con un toque (rediseño, frente 9;
+ * `.specs/frente9-conductor/` salida 6). No cancela el viaje.
+ *
+ * Booster no llama a nadie por su cuenta: ante una emergencia, el enlace marca
+ * el 133 desde el teléfono.
+ */
 export function IncidentePanel({
   assignmentId,
   onClose,
@@ -19,52 +16,30 @@ export function IncidentePanel({
   assignmentId: string;
   onClose: () => void;
 }) {
-  const [tipo, setTipo] = useState<IncidentType>('demora');
-  const reporte = useReportarIncidenteMutation();
   return (
-    <form
+    <section
       data-testid="incidente-panel"
-      className="space-y-2 rounded-md border border-neutral-200 p-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-        reporte.mutate({ assignmentId, incidentType: tipo });
-      }}
+      aria-label="Avisar un incidente"
+      className="space-y-3 rounded-md border border-neutral-200 p-3"
     >
-      <label className="block text-neutral-700 text-sm" htmlFor="incidente-tipo">
-        Qué pasó
-      </label>
-      <select
-        id="incidente-tipo"
-        value={tipo}
-        onChange={(event) => {
-          if (esTipo(event.target.value)) {
-            setTipo(event.target.value);
-          }
-        }}
-        className="w-full rounded-md border border-neutral-300 px-2 py-2 text-sm"
-      >
-        {INCIDENT_TYPES.map((item) => (
-          <option key={item} value={item}>
-            {INCIDENT_TYPE_LABELS[item]}
-          </option>
-        ))}
-      </select>
-      {reporte.isSuccess ? (
-        <p className="text-sm text-success-800">Quedó avisado. El viaje sigue.</p>
-      ) : null}
-      {reporte.isError ? (
-        <p role="alert" className="text-danger-700 text-sm">
-          No pudimos avisar el incidente. Revisa tu señal e intenta de nuevo.
+      <div>
+        <h3 className="font-semibold text-base text-neutral-900">¿Qué pasó?</h3>
+        <p className="text-neutral-700 text-sm">
+          Un toque y queda avisado, con la hora. El viaje sigue.
         </p>
-      ) : null}
-      <div className="flex gap-2">
-        <Button variant="primary" type="submit" disabled={reporte.isPending}>
-          {reporte.isPending ? 'Avisando…' : 'Avisar'}
-        </Button>
-        <Button variant="secondary" onClick={onClose}>
-          Cerrar
-        </Button>
       </div>
-    </form>
+      <AvisosDeUnToque assignmentId={assignmentId} motivos={MOTIVOS_DE_INCIDENTE} />
+      <a
+        href="tel:133"
+        data-testid="emergencia-133"
+        className="flex min-h-12 items-center justify-center gap-2 rounded-md border border-danger-300 bg-danger-50 px-3 py-2 font-semibold text-danger-800 text-sm"
+      >
+        <Phone className="h-4 w-4" aria-hidden />
+        Emergencia: llamar al 133
+      </a>
+      <Button variant="secondary" onClick={onClose} className="w-full">
+        Cerrar
+      </Button>
+    </section>
   );
 }
