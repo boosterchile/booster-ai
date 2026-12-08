@@ -236,6 +236,8 @@ async function desviacionesPorRevisar(db: Db_): Promise<Cuenta> {
       and(
         ne(desviacionesCombustible.estado, 'descartada'),
         isNull(desviacionesCombustible.resolucion),
+        // La que el método retiró ya no espera a nadie (`.specs/desviaciones-fuera-del-metodo`, D1).
+        sql`coalesce(${desviacionesCombustible.datos}->'marca'->>'tipo', '') <> 'retirada_por_metodo'`,
       ),
     );
   return leerCuenta(filas[0]);

@@ -2,6 +2,7 @@ import { SeriesBuilder, honestCycles } from '@booster-ai/fuel-deviation/fixture'
 import {
   type DeteccionFuente,
   datosDesviacionSchema,
+  desviacionVisibleParaCliente,
   evidenciaDesviacionSchema,
 } from '@booster-ai/shared-schemas';
 import { describe, expect, it, vi } from 'vitest';
@@ -250,6 +251,242 @@ describe('analizarCombustibleFlota guarda las desviaciones', () => {
     expect(resultado.desviacionesGuardadas).toBe(0);
     expect(error).toHaveBeenCalledTimes(1);
     expect(error.mock.calls[0]?.[1]).toMatch(/desviaciones/);
+  });
+});
+
+describe('analizarCombustibleFlota marca las que el método deja de detectar', () => {
+  const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+  const vehiculos = [
+    { id: 'v-1', empresaId: 'e-1', capacidadEstanqueL: 560, fuenteCombustibleCan: '83' },
+  ];
+  const censo = {
+    recentReadings: 500,
+    recentWhileMoving: true,
+    recentCounterReadings: 500,
+    recentLevelReadings: 500,
+    counterLastMs: 0,
+    counterAdvanceL: 3000,
+    levelLastMs: 0,
+    levelDistinct: 90,
+  };
+  const sinMarcas = {
+    marcas: { retirada_por_metodo: 0, cerrada_por_antiguedad: 0, confirmada_sin_deteccion: 0 },
+    omitidas: [],
+  };
+
+  it('le pasa los inicios de la corrida, la ventana y lo que cubre la serie', async () => {
+    const { s, inicioMs } = conExtraccion();
+    const ahora = new Date(s.nowMs);
+    const orden: string[] = [];
+    const marcarAusentes = vi.fn(async () => {
+      orden.push('marcas');
+      return { ...sinMarcas, marcas: { ...sinMarcas.marcas, retirada_por_metodo: 2 } };
+    });
+    const resultado = await analizarCombustibleFlota({
+      ahora,
+      logger,
+      deps: {
+        listarVehiculos: async () => vehiculos,
+        leerCenso: async () => censo,
+        leerSerie: async () => s.points,
+        leerCargas: async () => [],
+        guardar: async () => undefined,
+        guardarDesviaciones: async () => {
+          orden.push('desviaciones');
+          return 1;
+        },
+        marcarAusentes,
+      },
+    });
+    expect(orden).toEqual(['desviaciones', 'marcas']);
+    expect(resultado.desviacionesMarcadas).toEqual({
+      retirada_por_metodo: 2,
+      cerrada_por_antiguedad: 0,
+      confirmada_sin_deteccion: 0,
+    });
+    const [llamada] = marcarAusentes.mock.calls[0] as unknown as [
+      {
+        vehiculoId: string;
+        iniciosEnCorrida: Date[];
+        ventanaDesde: Date;
+        cobertura: {
+          primerNivelMs: number | null;
+          ultimoNivelMs: number | null;
+          tieneNivel: boolean;
+        };
+        ahora: Date;
+      },
+    ];
+    expect(llamada.vehiculoId).toBe('v-1');
+    expect(llamada.iniciosEnCorrida.map((d) => d.getTime())).toEqual([inicioMs]);
+    expect(llamada.ventanaDesde.getTime()).toBe(ahora.getTime() - 30 * 24 * HORA);
+    expect(llamada.cobertura).toEqual({
+      primerNivelMs: s.points.find((p) => p.levelPct != null)?.tMs,
+      ultimoNivelMs: s.points.filter((p) => p.levelPct != null).at(-1)?.tMs,
+      tieneNivel: true,
+    });
+    expect(llamada.ahora).toBe(ahora);
+  });
+
+  it('también corre cuando el camión no trae ninguna desviación', async () => {
+    const s = honestCycles(
+      new SeriesBuilder({ capacityL: 560, startLiters: 200, withEngineCounter: true }),
+      3,
+    );
+    const guardarDesviaciones = vi.fn(async () => 0);
+    const marcarAusentes = vi.fn(async () => sinMarcas);
+    await analizarCombustibleFlota({
+      ahora: new Date(s.nowMs),
+      logger,
+      deps: {
+        listarVehiculos: async () => vehiculos,
+        leerCenso: async () => censo,
+        leerSerie: async () => s.points,
+        leerCargas: async () => [],
+        guardar: async () => undefined,
+        guardarDesviaciones,
+        marcarAusentes,
+      },
+    });
+    expect(guardarDesviaciones).not.toHaveBeenCalled();
+    expect(marcarAusentes).toHaveBeenCalledTimes(1);
+    const [llamada] = marcarAusentes.mock.calls[0] as unknown as [{ iniciosEnCorrida: Date[] }];
+    expect(llamada.iniciosEnCorrida).toEqual([]);
+  });
+
+  it('un camión sin serie dice que no tiene nivel', async () => {
+    const marcarAusentes = vi.fn(async () => sinMarcas);
+    await analizarCombustibleFlota({
+      ahora: new Date('2026-12-08T18:07:00Z'),
+      logger,
+      deps: {
+        listarVehiculos: async () => vehiculos,
+        leerCenso: async () => censo,
+        leerSerie: async () => [],
+        leerCargas: async () => [],
+        guardar: async () => undefined,
+        marcarAusentes,
+      },
+    });
+    const [llamada] = marcarAusentes.mock.calls[0] as unknown as [{ cobertura: unknown }];
+    expect(llamada.cobertura).toEqual({
+      primerNivelMs: null,
+      ultimoNivelMs: null,
+      tieneNivel: false,
+    });
+  });
+
+  it('las que la guarda dejó sin tocar quedan en el log con su motivo', async () => {
+    const { s } = conExtraccion();
+    const info = vi.fn();
+    await analizarCombustibleFlota({
+      ahora: new Date(s.nowMs),
+      logger: { ...logger, info },
+      deps: {
+        listarVehiculos: async () => vehiculos,
+        leerCenso: async () => censo,
+        leerSerie: async () => s.points,
+        leerCargas: async () => [],
+        guardar: async () => undefined,
+        marcarAusentes: async () => ({
+          ...sinMarcas,
+          omitidas: [{ id: 'd-9', motivo: 'serie_no_cubre' as const }],
+        }),
+      },
+    });
+    const aviso = info.mock.calls.find((c) => /sin tocar/.test(String(c[1])));
+    expect(aviso?.[0]).toMatchObject({
+      vehiculoId: 'v-1',
+      omitidas: [{ id: 'd-9', motivo: 'serie_no_cubre' }],
+    });
+  });
+
+  it('si marcar falla, el camión cuenta como analizado y el error se registra', async () => {
+    const { s } = conExtraccion();
+    const error = vi.fn();
+    const resultado = await analizarCombustibleFlota({
+      ahora: new Date(s.nowMs),
+      logger: { ...logger, error },
+      deps: {
+        listarVehiculos: async () => vehiculos,
+        leerCenso: async () => censo,
+        leerSerie: async () => s.points,
+        leerCargas: async () => [],
+        guardar: async () => undefined,
+        marcarAusentes: async () => {
+          throw new Error('la tabla no responde');
+        },
+      },
+    });
+    expect(resultado.analizados).toBe(1);
+    expect(resultado.fallidos).toBe(0);
+    expect(resultado.desviacionesMarcadas).toEqual(sinMarcas.marcas);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error.mock.calls[0]?.[1]).toMatch(/dejó de detectar/);
+  });
+});
+
+describe('una desviación marcada', () => {
+  it('el cliente la ve igual que antes: la marca no cambia ni su estado ni si la ve', () => {
+    const { s } = conExtraccion();
+    const [d] = armar(s).desviaciones;
+    if (!d) {
+      throw new Error('sin desviación de prueba');
+    }
+    const fila = (datos: unknown) => ({
+      id: '33333333-3333-4333-8333-333333333333',
+      vehiculoId: VEHICULO,
+      inicio: d.inicio,
+      fin: d.fin,
+      estado: 'sin_confirmar',
+      datos,
+      evidencia: d.evidencia,
+      resolucion: null,
+      causa: null,
+      resueltaEn: null,
+      resueltaPorNombre: null,
+    });
+    const sin = desviacionGuardadaDeFila(fila(d.datos));
+    for (const tipo of ['retirada_por_metodo', 'cerrada_por_antiguedad'] as const) {
+      const marca = { tipo, en: '2026-12-08T18:07:00.000Z', version_metodo: 10 };
+      const con = desviacionGuardadaDeFila(fila({ ...d.datos, marca }));
+      expect(con?.datos.marca).toEqual(marca);
+      if (!con || !sin) {
+        throw new Error('la fila no valida');
+      }
+      expect(desviacionListadaDe(con)).toEqual(desviacionListadaDe(sin));
+      expect(desviacionVisibleParaCliente({ estado: con.estado, resolucion: null })).toBe(false);
+    }
+  });
+
+  it('refrescarla desde una corrida le quita la marca: vuelve a quedar abierta', async () => {
+    const [d] = desviacionesDePrueba();
+    if (!d) {
+      throw new Error('sin desviación de prueba');
+    }
+    const escritos: Record<string, unknown>[] = [];
+    const db = {
+      insert: () => ({
+        values: (valores: Record<string, unknown>) => ({
+          onConflictDoUpdate: async (conflicto: { set: Record<string, unknown> }) => {
+            escritos.push(valores, conflicto.set);
+          },
+        }),
+      }),
+      update: () => {
+        throw new Error('no debería actualizar');
+      },
+    };
+    await guardarDesviaciones(db as never, {
+      vehiculoId: VEHICULO,
+      empresaId: EMPRESA,
+      desviaciones: [{ ...d, estado: 'sin_confirmar' }],
+      ahora: new Date('2026-12-08T19:07:00Z'),
+    });
+    expect(escritos).toHaveLength(2);
+    for (const e of escritos) {
+      expect(e.datos).not.toHaveProperty('marca');
+    }
   });
 });
 

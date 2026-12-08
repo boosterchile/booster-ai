@@ -122,6 +122,32 @@ export const evidenciaDesviacionSchema = z.object({
 });
 export type EvidenciaDesviacion = z.infer<typeof evidenciaDesviacionSchema>;
 
+/**
+ * Lo que el trabajo deja dicho en una desviación abierta que no vino en la
+ * corrida (`.specs/desviaciones-fuera-del-metodo`):
+ * - `retirada_por_metodo`: sigue en la ventana y el método ya no la da como
+ *   candidata. Deja de contar como pendiente.
+ * - `cerrada_por_antiguedad`: salió de la ventana; su estado y su evidencia
+ *   son definitivos y sigue pendiente hasta que Booster la resuelva.
+ * - `confirmada_sin_deteccion`: una confirmada, todavía sin congelar, que el
+ *   método dejó de detectar. No se retira sola: el cliente ya la vio.
+ */
+export const tipoMarcaDesviacionSchema = z.enum([
+  'retirada_por_metodo',
+  'cerrada_por_antiguedad',
+  'confirmada_sin_deteccion',
+]);
+export type TipoMarcaDesviacion = z.infer<typeof tipoMarcaDesviacionSchema>;
+
+export const marcaDesviacionSchema = z.object({
+  tipo: tipoMarcaDesviacionSchema,
+  /** Cuándo la marcó el trabajo. */
+  en: z.string(),
+  /** La versión del método de la corrida que la marcó. */
+  version_metodo: z.number().int().min(1),
+});
+export type MarcaDesviacion = z.infer<typeof marcaDesviacionSchema>;
+
 /** Lo que se sabía del camión cuando se guardó la desviación. */
 export const datosDesviacionSchema = z.object({
   detalle: desviacionDetencionSchema,
@@ -133,6 +159,8 @@ export const datosDesviacionSchema = z.object({
   origen_calibracion: z.enum(['camion', 'cargas', 'declarada', 'ninguna']),
   /** Cuándo se calculó el análisis del que sale. */
   analisis_calculado_en: z.string(),
+  /** Ausente mientras el trabajo la sigue encontrando: refrescarla la quita. */
+  marca: marcaDesviacionSchema.optional(),
 });
 export type DatosDesviacion = z.infer<typeof datosDesviacionSchema>;
 
@@ -232,6 +260,8 @@ export type ResolverDesviacionBody = z.infer<typeof resolverDesviacionBodySchema
 export const desviacionPlataformaSchema = desviacionListadaSchema.extend({
   vehiculo_id: z.string(),
   resolucion: desviacionGuardadaSchema.shape.resolucion,
+  /** Lo que el trabajo dejó dicho al dejar de encontrarla. Null si sigue vigente. */
+  marca: marcaDesviacionSchema.nullable().default(null),
 });
 export type DesviacionPlataforma = z.infer<typeof desviacionPlataformaSchema>;
 
