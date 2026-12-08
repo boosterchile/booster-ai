@@ -1380,7 +1380,10 @@ describe('ConductorDashboardRoute — voz honesta y orden del Inicio (frente 9)'
     apiGetSpy.mockResolvedValue({ assignments: [{ ...sampleAssignment, status: 'recogido' }] });
     render(<ConductorDashboardRoute />);
     await screen.findByTestId('bloque-fase');
-    expect(screen.getByTestId('saludo-conductor')).toHaveTextContent('Buen camino, Pedro');
+    // El saludo se entera de la fase en un efecto posterior al render del viaje.
+    await waitFor(() =>
+      expect(screen.getByTestId('saludo-conductor')).toHaveTextContent('Buen camino, Pedro'),
+    );
   });
 
   it('decir «confirmar retiro» abre la confirmación y no confirma por sí solo', async () => {
