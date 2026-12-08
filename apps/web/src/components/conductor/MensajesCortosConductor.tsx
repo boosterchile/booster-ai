@@ -10,6 +10,7 @@ import {
   type CoachingVoiceController,
   createCoachingVoice,
 } from '../../services/coaching-voice.js';
+import { leerPreferenciasConductor, perfilDeVoz } from '../../services/preferencias-conductor.js';
 
 export const MENSAJES_POLL_MS = 15_000;
 
@@ -42,7 +43,11 @@ export function MensajesCortosConductor({
       api.get<{ mensajes: MensajeCorto[] }>(`/assignments/${assignmentId}/mensajes-cortos`),
     refetchInterval: MENSAJES_POLL_MS,
   });
-  const controlador = useMemo(() => voz ?? createCoachingVoice(), [voz]);
+  // Con la voz que quien conduce eligió en «Tu Booster».
+  const controlador = useMemo(
+    () => voz ?? createCoachingVoice(perfilDeVoz(leerPreferenciasConductor().voz)),
+    [voz],
+  );
   const mensajes = consulta.data?.mensajes ?? [];
   // Los ya dichos en esta pantalla: un sondeo que llega antes de que el api
   // registre la lectura no los repite.

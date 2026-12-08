@@ -262,3 +262,97 @@
 [data-density='compacta'] {
   --density-scale: 0.8;
 }
+
+html[data-letra-conductor='grande'] {
+  font-size: 112.5%;
+}
+html[data-letra-conductor='muy-grande'] {
+  font-size: 125%;
+}
+html[data-color-conductor='azul-led'] {
+  --color-primary-50: #E0EDFF;
+  --color-primary-100: #C2D8FF;
+  --color-primary-200: #93BCFB;
+  --color-primary-300: #5F97F5;
+  --color-primary-400: #3570E0;
+  --color-primary-500: #2559CC;
+  --color-primary-600: #1E4FBA;
+  --color-primary-700: #1C3F93;
+  --color-primary-800: #1E3A8A;
+  --color-primary-900: #16265C;
+  --color-primary-950: #16265C;
+}
+html[data-color-conductor='ambar-led'] {
+  --color-primary-50: #FEF3C7;
+  --color-primary-100: #FDE49A;
+  --color-primary-200: #FBD24F;
+  --color-primary-300: #EFB528;
+  --color-primary-400: #CF9412;
+  --color-primary-500: #AE7B0E;
+  --color-primary-600: #8F650C;
+  --color-primary-700: #75530E;
+  --color-primary-800: #5E4310;
+  --color-primary-900: #43300C;
+  --color-primary-950: #43300C;
+}
+html[data-color-conductor='naranjo-led'] {
+  --color-primary-50: #FFEDD5;
+  --color-primary-100: #FED7AA;
+  --color-primary-200: #FDBA74;
+  --color-primary-300: #F7913A;
+  --color-primary-400: #E06614;
+  --color-primary-500: #C24E10;
+  --color-primary-600: #A5410E;
+  --color-primary-700: #87360F;
+  --color-primary-800: #6E2E10;
+  --color-primary-900: #4C2010;
+  --color-primary-950: #4C2010;
+}
+html[data-color-conductor='rojo-led'] {
+  --color-primary-50: #FCE7E7;
+  --color-primary-100: #F9CFCF;
+  --color-primary-200: #F0A3A3;
+  --color-primary-300: #E17070;
+  --color-primary-400: #CE3F3F;
+  --color-primary-500: #B92B2B;
+  --color-primary-600: #9E2222;
+  --color-primary-700: #831D1D;
+  --color-primary-800: #6B1B1B;
+  --color-primary-900: #4C1414;
+  --color-primary-950: #4C1414;
+}
+html[data-color-conductor='fluor'] {
+  --color-primary-50: #D6F7F7;
+  --color-primary-100: #A5EFEF;
+  --color-primary-200: #5FE0E0;
+  --color-primary-300: #22C2C2;
+  --color-primary-400: #0F9E9E;
+  --color-primary-500: #0D8686;
+  --color-primary-600: #0C7A7A;
+  --color-primary-700: #0A6262;
+  --color-primary-800: #0A4A4A;
+  --color-primary-900: #073232;
+  --color-primary-950: #073232;
+}
+html[data-color-conductor='negro'] {
+  --color-primary-50: #EDEDEC;
+  --color-primary-100: #DBDBD9;
+  --color-primary-200: #B9B9B6;
+  --color-primary-300: #909090;
+  --color-primary-400: #6B6B67;
+  --color-primary-500: #4E4E4A;
+  --color-primary-600: #3A3A37;
+  --color-primary-700: #2C2C2A;
+  --color-primary-800: #1C1C1B;
+  --color-primary-900: #111110;
+  --color-primary-950: #111110;
+}
+html[data-contraste-conductor='alto'] {
+  --color-neutral-50: #FFFFFF;
+  --color-neutral-200: #73706A;
+  --color-neutral-300: #56544F;
+  --color-neutral-400: #3F3D39;
+  --color-neutral-500: #2A2926;
+  --color-neutral-600: #1A1917;
+  --color-neutral-700: #1A1917;
+}
