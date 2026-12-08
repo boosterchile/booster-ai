@@ -158,6 +158,25 @@ describe('GET /admin/plataforma/combustible/desviaciones', () => {
       baja_puntos: 11,
     });
   });
+
+  it('trae la marca de la que el método dejó de detectar; la vigente va sin marca', async () => {
+    const marca = {
+      tipo: 'retirada_por_metodo' as const,
+      en: '2026-12-08T18:07:00.000Z',
+      version_metodo: 10,
+    };
+    const retirada = {
+      ...SIN_CONFIRMAR,
+      id: '66666666-6666-4666-8666-666666666666',
+      datos: { ...SIN_CONFIRMAR.datos, marca },
+    };
+    listarDesviaciones.mockResolvedValue([SIN_CONFIRMAR, retirada]);
+    const res = await (await app()).request(BASE);
+    const cuerpo = (await res.json()) as { desviaciones: { marca: unknown; estado: string }[] };
+    expect(cuerpo.desviaciones.map((d) => d.marca)).toEqual([null, marca]);
+    // La marca no cambia el estado: sigue «por analizar» hasta que Booster la resuelva.
+    expect(cuerpo.desviaciones.map((d) => d.estado)).toEqual(['por_analizar', 'por_analizar']);
+  });
 });
 
 describe('GET /admin/plataforma/combustible/desviaciones/:id/informe', () => {

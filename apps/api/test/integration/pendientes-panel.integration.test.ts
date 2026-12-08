@@ -424,4 +424,45 @@ describe('integration: pendientes del panel de administración', () => {
     expect(despues.cantidad - antes.cantidad).toBe(2);
     expect(despues.desde).toBe(MAS_ANTIGUA.toISOString());
   });
+
+  test('desviaciones por revisar: la retirada por el método no cuenta; la cerrada por antigüedad sí', async () => {
+    const antes = (await leer())('desviaciones_por_revisar');
+    const empresa = await crearEmpresa();
+    const camion = await crearCamion(empresa.id);
+    const marca = (tipo: string) => ({
+      marca: { tipo, en: '2026-12-08T18:07:00.000Z', version_metodo: 10 },
+    });
+    const base = { vehiculoId: camion.id, empresaId: empresa.id, evidencia: {} };
+    const fin = (inicio: Date) => new Date(inicio.getTime() + 3_600_000);
+    const retirada = new Date('2000-02-01T00:00:00Z');
+    const cerrada = new Date('2000-02-02T00:00:00Z');
+    const confirmada = new Date('2000-02-03T00:00:00Z');
+    await handle.db.insert(schema.desviacionesCombustible).values([
+      {
+        ...base,
+        inicio: retirada,
+        fin: fin(retirada),
+        estado: 'sin_confirmar',
+        datos: marca('retirada_por_metodo'),
+      },
+      {
+        ...base,
+        inicio: cerrada,
+        fin: fin(cerrada),
+        estado: 'sin_confirmar',
+        datos: marca('cerrada_por_antiguedad'),
+      },
+      {
+        ...base,
+        inicio: confirmada,
+        fin: fin(confirmada),
+        estado: 'confirmada',
+        datos: marca('confirmada_sin_deteccion'),
+      },
+    ]);
+    const despues = (await leer())('desviaciones_por_revisar');
+    expect(despues.cantidad - antes.cantidad).toBe(2);
+    // La más antigua que cuenta es la cerrada, no la retirada.
+    expect(despues.desde).toBe(cerrada.toISOString());
+  });
 });

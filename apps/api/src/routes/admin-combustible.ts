@@ -51,6 +51,7 @@ const paraPlataforma = (d: DesviacionGuardada) => ({
   ...desviacionListadaDe(d),
   vehiculo_id: d.vehiculo_id,
   resolucion: d.resolucion,
+  marca: d.datos.marca ?? null,
 });
 
 export function createAdminCombustibleRoutes(opts: { db: Db; logger: Logger }): Hono {

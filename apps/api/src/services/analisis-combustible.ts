@@ -57,7 +57,13 @@ import {
   telemetryPoints,
   vehicles,
 } from '../db/schema.js';
-import { guardarDesviaciones } from './desviaciones-combustible.js';
+import {
+  type CoberturaCorrida,
+  type ResultadoMarcas,
+  guardarDesviaciones,
+  marcarDesviacionesAusentes,
+  sinMarcas,
+} from './desviaciones-combustible.js';
 
 /**
  * Análisis de combustible por camión (`.specs/desviacion-combustible-confiable`,
@@ -877,6 +883,31 @@ export interface DepsAnalisisFlota {
     desviaciones: DesviacionParaGuardar[];
     ahora: Date;
   }) => Promise<number>;
+  /**
+   * Marca las desviaciones abiertas del camión que no vinieron en la corrida
+   * (`.specs/desviaciones-fuera-del-metodo`).
+   */
+  marcarAusentes?: (fila: {
+    vehiculoId: string;
+    iniciosEnCorrida: Date[];
+    ventanaDesde: Date;
+    cobertura: CoberturaCorrida;
+    ahora: Date;
+  }) => Promise<ResultadoMarcas>;
+}
+
+/** El primer y el último punto con nivel de la serie de la corrida. */
+function coberturaDe(puntos: readonly FuelPoint[], nivelDetectado: boolean): CoberturaCorrida {
+  let primerNivelMs: number | null = null;
+  let ultimoNivelMs: number | null = null;
+  for (const p of puntos) {
+    if (p.levelPct == null) {
+      continue;
+    }
+    primerNivelMs ??= p.tMs;
+    ultimoNivelMs = p.tMs;
+  }
+  return { primerNivelMs, ultimoNivelMs, tieneNivel: nivelDetectado && primerNivelMs != null };
 }
 
 interface LoggerMinimo {
@@ -898,6 +929,8 @@ export async function analizarCombustibleFlota(opts: {
   confirmadas: number;
   /** Desviaciones escritas en `desviaciones_combustible` en esta corrida. */
   desviacionesGuardadas: number;
+  /** Desviaciones abiertas que no vinieron en la corrida y quedaron marcadas, por tipo. */
+  desviacionesMarcadas: ResultadoMarcas['marcas'];
   detectadas: Record<FuenteDetectada, number>;
 }> {
   const hasta = opts.ahora;
@@ -906,6 +939,7 @@ export async function analizarCombustibleFlota(opts: {
   let fallidos = 0;
   let confirmadas = 0;
   let desviacionesGuardadas = 0;
+  const desviacionesMarcadas = sinMarcas();
   const detectadas: Record<FuenteDetectada, number> = {
     contador_y_nivel: 0,
     contador: 0,
@@ -961,6 +995,36 @@ export async function analizarCombustibleFlota(opts: {
           );
         }
       }
+      if (opts.deps.marcarAusentes) {
+        // Va también sin desviaciones en la corrida: es justo el caso en que
+        // una guardada dejó de detectarse. Si falla, el análisis ya quedó
+        // guardado y la corrida siguiente lo vuelve a intentar.
+        try {
+          const r = await opts.deps.marcarAusentes({
+            vehiculoId: vehiculo.id,
+            iniciosEnCorrida: desviaciones.map((d) => d.inicio),
+            ventanaDesde: desde,
+            cobertura: coberturaDe(puntos, deteccion.nivel.detectado),
+            ahora: opts.ahora,
+          });
+          for (const tipo of Object.keys(
+            desviacionesMarcadas,
+          ) as (keyof typeof desviacionesMarcadas)[]) {
+            desviacionesMarcadas[tipo] += r.marcas[tipo];
+          }
+          if (r.omitidas.length > 0) {
+            opts.logger.info(
+              { vehiculoId: vehiculo.id, omitidas: r.omitidas },
+              'desviaciones que no vinieron en la corrida quedaron sin tocar: la serie no alcanza para retirarlas',
+            );
+          }
+        } catch (err) {
+          opts.logger.error(
+            { err, vehiculoId: vehiculo.id },
+            'marcar las desviaciones que el método dejó de detectar falló para un camión',
+          );
+        }
+      }
     } catch (err) {
       fallidos += 1;
       opts.logger.error(
@@ -970,10 +1034,17 @@ export async function analizarCombustibleFlota(opts: {
     }
   }
   opts.logger.info(
-    { analizados, fallidos, confirmadas, desviacionesGuardadas, detectadas },
+    { analizados, fallidos, confirmadas, desviacionesGuardadas, desviacionesMarcadas, detectadas },
     'análisis de combustible de la flota listo',
   );
-  return { analizados, fallidos, confirmadas, desviacionesGuardadas, detectadas };
+  return {
+    analizados,
+    fallidos,
+    confirmadas,
+    desviacionesGuardadas,
+    desviacionesMarcadas,
+    detectadas,
+  };
 }
 
 /** Las dependencias reales del trabajo, contra la base. */
@@ -1043,6 +1114,7 @@ export function depsAnalisisDb(db: Db): DepsAnalisisFlota {
     },
     guardar: (fila) => guardarAnalisisCombustible(db, fila),
     guardarDesviaciones: (fila) => guardarDesviaciones(db, fila),
+    marcarAusentes: (fila) => marcarDesviacionesAusentes(db, fila),
   };
 }
 
