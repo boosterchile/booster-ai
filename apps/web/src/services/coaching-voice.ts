@@ -150,6 +150,8 @@ export interface CreateCoachingVoiceOpts {
    * el conductor no puede re-leer; preferimos claridad).
    */
   rate?: number;
+  /** Tono. Default 1.0. La voz «animada» del conductor lo sube (frente 9). */
+  pitch?: number;
 }
 
 export function createCoachingVoice(opts: CreateCoachingVoiceOpts = {}): CoachingVoiceController {
@@ -168,6 +170,7 @@ export function createCoachingVoice(opts: CreateCoachingVoiceOpts = {}): Coachin
         ? window.SpeechSynthesisUtterance
         : null;
   const rate = opts.rate ?? 0.95;
+  const pitch = opts.pitch ?? 1.0;
 
   let state: VoiceState = synth && UtteranceCtor ? 'idle' : 'unsupported';
   const listeners = new Set<(s: VoiceState) => void>();
@@ -202,7 +205,7 @@ export function createCoachingVoice(opts: CreateCoachingVoiceOpts = {}): Coachin
 
     const utter = new UtteranceCtor(trimmed);
     utter.rate = rate;
-    utter.pitch = 1.0;
+    utter.pitch = pitch;
     utter.volume = 1.0;
     utter.lang = 'es-CL';
 

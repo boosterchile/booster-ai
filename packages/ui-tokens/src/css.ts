@@ -18,6 +18,13 @@
 
 import { type AccentPresetKey, OPERATOR_DEFAULT, allAccentPresets } from './accent-presets.js';
 import { colors } from './colors.js';
+import {
+  COLOR_CONDUCTOR_KEYS,
+  LETRA_CONDUCTOR_KEYS,
+  contrasteAltoNeutral,
+  letraConductor,
+  rampaDeColorConductor,
+} from './conductor-personalizacion.js';
 import { radius } from './radius.js';
 import {
   DENSITY_DEFAULT,
@@ -132,6 +139,37 @@ export function renderThemeCss(): string {
     lines.push(`  --density-scale: ${densityScales[key]};`);
     lines.push('}');
   }
+  lines.push('');
+
+  // Personalización del conductor (DESIGN.md §6; rediseño, frente 9). Los
+  // atributos van en <html> solo mientras una pantalla del conductor está
+  // montada. `html[...]` gana en especificidad al `:root` del theme.
+  for (const key of LETRA_CONDUCTOR_KEYS) {
+    if (letraConductor[key] === '100%') {
+      continue;
+    }
+    lines.push(`html[data-letra-conductor='${key}'] {`);
+    lines.push(`  font-size: ${letraConductor[key]};`);
+    lines.push('}');
+  }
+  for (const key of COLOR_CONDUCTOR_KEYS) {
+    if (key === 'booster') {
+      continue;
+    }
+    const ramp = rampaDeColorConductor(key);
+    lines.push(`html[data-color-conductor='${key}'] {`);
+    for (const stop of ACCENT_STOPS) {
+      lines.push(`  --color-primary-${stop}: ${ramp[stop]};`);
+    }
+    // La rampa de acento llega hasta 900; el 950 de marca toma su tono más oscuro.
+    lines.push(`  --color-primary-950: ${ramp[900]};`);
+    lines.push('}');
+  }
+  lines.push("html[data-contraste-conductor='alto'] {");
+  for (const [de, a] of Object.entries(contrasteAltoNeutral)) {
+    lines.push(`  --color-neutral-${de}: ${colors.neutral[a]};`);
+  }
+  lines.push('}');
   lines.push('');
 
   return lines.join('\n');

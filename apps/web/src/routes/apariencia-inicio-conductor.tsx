@@ -37,8 +37,10 @@ export function AparienciaInicioConductorRoute() {
         </div>
       </div>
       <section className="mt-4 rounded-lg border border-neutral-200 bg-white p-3">
-        <p className="font-semibold text-neutral-900 text-sm">Di «Oye Booster»</p>
-        <p className="mt-0.5 text-neutral-600 text-sm">Maneja con la voz, sin mirar el teléfono.</p>
+        <p className="font-semibold text-neutral-900 text-sm">Toca y dilo con la voz</p>
+        <p className="mt-0.5 text-neutral-600 text-sm">
+          «Confirmar retiro», «incidente», «repetir».
+        </p>
       </section>
       <h2 className="mt-6 font-semibold text-neutral-500 text-xs uppercase tracking-wider">
         Después
