@@ -35,6 +35,7 @@ import { useDriverPositionReporter } from '../hooks/use-driver-position-reporter
 import { useFeatureFlags } from '../hooks/use-feature-flags.js';
 import { entregaActiva, useLlegadaDestino } from '../hooks/use-llegada-destino.js';
 import type { MeResponse } from '../hooks/use-me.js';
+import { usePreferenciasConductor } from '../hooks/use-preferencias-conductor.js';
 import { ApiError, api } from '../lib/api-client.js';
 import { flagsDe } from '../lib/capacidades.js';
 import { respuestaDesdeUrl } from '../lib/eco-routing.js';
@@ -46,6 +47,7 @@ import {
   type PermissionStatus,
   queryDriverPermissions,
 } from '../services/driver-mode-permissions.js';
+import { leerPreferenciasConductor, perfilDeVoz } from '../services/preferencias-conductor.js';
 import { isWakeWordEnabled } from '../services/wake-word-preference.js';
 
 type MeOnboarded = Extract<MeResponse, { needs_onboarding: false }>;
@@ -196,6 +198,8 @@ const SIN_VIAJE: ContextoViaje = { fase: null, patente: null };
 
 function ConductorDashboardPage({ me }: { me: MeOnboarded }) {
   const [contexto, setContexto] = useState<ContextoViaje>(SIN_VIAJE);
+  // Letra, color y contraste elegidos en «Tu Booster» (frente9-conductor salida 4).
+  usePreferenciasConductor();
   return (
     <div className="flex min-h-screen flex-col bg-neutral-50">
       {/* frente9-conductor salida 3: primero el saludo, enseguida el viaje. */}
@@ -919,7 +923,10 @@ export function AssignmentCard({
     avisarFase.current?.(faseViaje);
   }, [faseViaje]);
   // «Repetir» se dice en voz alta; sin síntesis en el navegador queda el texto.
-  const vozAlta = useMemo(() => createCoachingVoice(), []);
+  const vozAlta = useMemo(
+    () => createCoachingVoice(perfilDeVoz(leerPreferenciasConductor().voz)),
+    [],
+  );
 
   // La hora del retiro para el bloque «En camino»: la del API si ya venía
   // retirado; si se confirma en esta pantalla, el momento en que cambió la fase.

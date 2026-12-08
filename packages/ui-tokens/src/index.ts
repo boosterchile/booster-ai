@@ -23,6 +23,7 @@ export * from './duration.js';
 export * from './accent-presets.js';
 export * from './register.js';
 export * from './contrast.js';
+export * from './conductor-personalizacion.js';
 
 import { ACCENT_PALETTES, allAccentPresets } from './accent-presets.js';
 import { breakpoint } from './breakpoint.js';
