@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MeResponse } from '../hooks/use-me.js';
@@ -8,7 +8,7 @@ import type { MeResponse } from '../hooks/use-me.js';
  *
  * Superficie principal del conductor logueado. Contiene:
  *   - Header con full name + ícono engranaje (navega a configuración).
- *   - Banner sticky de seguridad (no usar WhatsApp manejando).
+ *   - Aviso de seguridad al pie, en tono de copiloto (frente 9).
  *   - Lista de servicios asignados con GPS reporter inline.
  *   - Empty state amable cuando el carrier no le ha asignado nada.
  *
@@ -88,6 +88,52 @@ let wakeWordPreferido = false;
 vi.mock('../services/wake-word-preference.js', () => ({
   isWakeWordEnabled: () => wakeWordPreferido,
   setWakeWordEnabled: vi.fn(),
+}));
+
+// frente9-conductor: el reconocimiento de voz no existe en jsdom. Por defecto
+// queda «no soportado» (la tarjeta de voz no se monta); una prueba puntual lo
+// reemplaza por un reconocedor que puede «decir» comandos.
+type Reconocedor = import('../services/voice-commands.js').VoiceCommandController;
+type Comando = import('../services/voice-commands.js').RecognizedCommand;
+let reconocedorDePrueba: Reconocedor | null = null;
+vi.mock('../services/voice-commands.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../services/voice-commands.js')>();
+  return {
+    ...real,
+    createVoiceCommandRecognizer: () => reconocedorDePrueba ?? real.createVoiceCommandRecognizer(),
+  };
+});
+
+function reconocedorQueHabla() {
+  const alComando = new Set<(c: Comando) => void>();
+  const ctrl: Reconocedor = {
+    start: vi.fn(),
+    stop: vi.fn(),
+    abort: vi.fn(),
+    getState: () => 'idle',
+    subscribe: (l) => {
+      l('idle');
+      return () => undefined;
+    },
+    onCommand: (l) => {
+      alComando.add(l);
+      return () => alComando.delete(l);
+    },
+    onUnrecognized: () => () => undefined,
+  };
+  return {
+    ctrl,
+    decir: (intent: Comando['intent']) => {
+      for (const l of alComando) {
+        l({ intent, transcript: intent, confidence: 1 });
+      }
+    },
+  };
+}
+
+// El panel real usa una mutación de react-query; aquí solo importa que se abra.
+vi.mock('../components/inicio/incidente-panel.js', () => ({
+  IncidentePanel: () => <div data-testid="incidente-panel" />,
 }));
 
 const reporterStartSpy = vi.fn();
@@ -286,6 +332,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   wakeWordFlag = false;
   wakeWordPreferido = false;
+  reconocedorDePrueba = null;
 });
 
 describe('ConductorDashboardRoute', () => {
@@ -302,7 +349,7 @@ describe('ConductorDashboardRoute', () => {
     providedContext = { kind: 'onboarded', me };
     render(<ConductorDashboardRoute />);
     expect(screen.queryByTestId('navigate')).not.toBeInTheDocument();
-    expect(screen.getByText('Pedro Conductor')).toBeInTheDocument();
+    expect(screen.getByTestId('saludo-conductor')).toHaveTextContent(/, Pedro$/);
   });
 
   it('gate por rol: un dueño onboarded NO ve el panel del conductor, va a /app', () => {
@@ -314,11 +361,13 @@ describe('ConductorDashboardRoute', () => {
     expect(screen.queryByText('Tu próximo viaje')).toBeNull();
   });
 
-  it('header muestra full_name del usuario y link a configuración', async () => {
+  it('la cabecera saluda por el nombre de pila, dice la empresa y enlaza a la configuración', async () => {
     providedContext = { kind: 'onboarded', me: makeMe() };
     render(<ConductorDashboardRoute />);
-    expect(screen.getByText('Pedro Conductor')).toBeInTheDocument();
-    expect(screen.getByText('Conductor')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      /^(Buenos días|Buenas tardes|Buenas noches), Pedro$/,
+    );
+    expect(screen.getByTestId('conductor-empresa')).toHaveTextContent('Transportes Demo Sur S.A.');
     const cogLink = screen.getByTestId('link-configuracion-conductor');
     // El mock ahora mapea `to` → `href`, como hace el Link real.
     expect(cogLink).toHaveAttribute('href', '/app/conductor/configuracion');
@@ -330,13 +379,14 @@ describe('ConductorDashboardRoute', () => {
     expect(screen.getByRole('banner')).toHaveClass('pt-safe');
   });
 
-  it('banner sticky de WhatsApp es visible siempre (no oculto en config)', () => {
+  it('el aviso de seguridad sigue presente, al pie y en tono de copiloto', () => {
     providedContext = { kind: 'onboarded', me: makeMe() };
     render(<ConductorDashboardRoute />);
-    expect(screen.getByText(/No uses WhatsApp manejando/i)).toBeInTheDocument();
-    expect(
-      screen.getByText(/Booster te avisa por audio cuando hay algo importante/i),
-    ).toBeInTheDocument();
+    const pie = screen.getByTestId('pie-seguridad');
+    expect(pie).toHaveAttribute('role', 'note');
+    expect(pie).toHaveTextContent(
+      'Con el camión en marcha, Booster te habla. El teléfono se queda quieto.',
+    );
   });
 
   it('sin servicios → empty state amable, NO crash', async () => {
@@ -499,7 +549,7 @@ describe('ConductorDashboardRoute', () => {
     queryDriverPermissionsSpy.mockResolvedValue({ mic: 'granted', geo: 'granted' });
     render(<ConductorDashboardRoute />);
     expect(
-      await screen.findByText(/Tu camión reporta la posición automáticamente/i),
+      await screen.findByText('Tu camión reporta la posición solo. No tienes que hacer nada.'),
     ).toBeInTheDocument();
     expect(screen.queryByTestId('gps-start')).toBeNull();
     expect(screen.queryByTestId('aviso-maps-pausa')).toBeNull();
@@ -1283,6 +1333,87 @@ describe('ConductorDashboardRoute — mantenerse al día', () => {
   });
 });
 
+describe('ConductorDashboardRoute — voz honesta y orden del Inicio (frente 9)', () => {
+  beforeEach(() => {
+    providedContext = { kind: 'onboarded', me: makeMe() };
+  });
+
+  it('con la activación por voz apagada, el Inicio no nombra «Oye Booster»: sin viaje y con viaje', async () => {
+    const { unmount } = render(<ConductorDashboardRoute />);
+    await screen.findByText('Camino despejado.');
+    expect(document.body.textContent).not.toMatch(/oye booster/i);
+    unmount();
+
+    reconocedorDePrueba = reconocedorQueHabla().ctrl;
+    apiGetSpy.mockResolvedValue({ assignments: [sampleAssignment] });
+    render(<ConductorDashboardRoute />);
+    await screen.findByTestId('voz-conductor');
+    expect(document.body.textContent).not.toMatch(/oye booster/i);
+    expect(screen.queryByTestId('wake-word-active-banner')).toBeNull();
+  });
+
+  it('con la bandera encendida y la preferencia apagada, tampoco la nombra', async () => {
+    wakeWordFlag = true;
+    render(<ConductorDashboardRoute />);
+    await screen.findByText('Camino despejado.');
+    expect(document.body.textContent).not.toMatch(/oye booster/i);
+  });
+
+  it('lo primero es el saludo y enseguida el viaje; la voz y el aviso van después', async () => {
+    reconocedorDePrueba = reconocedorQueHabla().ctrl;
+    apiGetSpy.mockResolvedValue({ assignments: [sampleAssignment] });
+    render(<ConductorDashboardRoute />);
+    const bloque = await screen.findByTestId('bloque-fase');
+    const saludo = screen.getByTestId('saludo-conductor');
+    const sigue = Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(saludo.compareDocumentPosition(bloque) & sigue).toBeTruthy();
+    expect(
+      bloque.compareDocumentPosition(screen.getByTestId('voz-conductor')) & sigue,
+    ).toBeTruthy();
+    // El primer texto de la pantalla es la línea de la empresa o el saludo.
+    const primerTexto = document.body.textContent?.trim() ?? '';
+    expect(primerTexto.startsWith('Transportes Demo Sur S.A. · DEMO01')).toBe(true);
+    expect(screen.getByTestId('conductor-empresa').nextElementSibling).toBe(saludo);
+  });
+
+  it('el saludo sigue la fase: «Buen camino» al retirar', async () => {
+    apiGetSpy.mockResolvedValue({ assignments: [{ ...sampleAssignment, status: 'recogido' }] });
+    render(<ConductorDashboardRoute />);
+    await screen.findByTestId('bloque-fase');
+    // El saludo se entera de la fase en un efecto posterior al render del viaje.
+    await waitFor(() =>
+      expect(screen.getByTestId('saludo-conductor')).toHaveTextContent('Buen camino, Pedro'),
+    );
+  });
+
+  it('decir «confirmar retiro» abre la confirmación y no confirma por sí solo', async () => {
+    const reconocedor = reconocedorQueHabla();
+    reconocedorDePrueba = reconocedor.ctrl;
+    apiGetSpy.mockResolvedValue({ assignments: [sampleAssignment] });
+    render(<ConductorDashboardRoute />);
+    await screen.findByTestId('voz-conductor');
+    act(() => reconocedor.decir('confirmar_retiro'));
+    expect(await screen.findByTestId('confirmacion-inline')).toHaveTextContent(
+      '¿Confirmas que ya cargaste esta carga en el camión?',
+    );
+    expect(apiPatchSpy).not.toHaveBeenCalled();
+  });
+
+  it('decir «incidente» abre el panel y «repetir» dice a dónde va el viaje', async () => {
+    const reconocedor = reconocedorQueHabla();
+    reconocedorDePrueba = reconocedor.ctrl;
+    apiGetSpy.mockResolvedValue({ assignments: [sampleAssignment] });
+    render(<ConductorDashboardRoute />);
+    await screen.findByTestId('voz-conductor');
+    act(() => reconocedor.decir('marcar_incidente'));
+    expect(await screen.findByTestId('incidente-panel')).toBeInTheDocument();
+    act(() => reconocedor.decir('repetir'));
+    expect(screen.getByTestId('voz-conductor-aviso')).toHaveTextContent(
+      'Tu próximo viaje va a Av. Brasil 2345, Valparaíso.',
+    );
+  });
+});
+
 describe('ConductorDashboardRoute — el wake-word no miente sobre el micrófono', () => {
   it('con el flag ON y la preferencia activa, NO afirma que está escuchando', async () => {
     providedContext = { kind: 'onboarded', me: makeMe() };
@@ -1489,7 +1620,7 @@ describe('ConductorDashboardRoute — el viaje por fases', () => {
     expect(bloque).toHaveAttribute('data-fase', 'proximo');
     expect(bloque).toHaveTextContent('Tu próximo viaje');
     expect(bloque).toHaveTextContent('Maipú → Valparaíso');
-    const aviso = screen.getByText('No uses WhatsApp manejando');
+    const aviso = screen.getByTestId('pie-seguridad');
     expect(bloque.compareDocumentPosition(aviso) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 

@@ -27,6 +27,17 @@ describe('parseCommand', () => {
     expect(parseCommand('confirmar    entrega')?.intent).toBe('confirmar_entrega');
   });
 
+  it('confirmar_retiro: "confirmar retiro" y "ya cargué"', () => {
+    expect(parseCommand('confirmar retiro')?.intent).toBe('confirmar_retiro');
+    expect(parseCommand('Ya cargué todo')?.intent).toBe('confirmar_retiro');
+    expect(parseCommand('confirmo   recogida')?.intent).toBe('confirmar_retiro');
+  });
+
+  it('una negación no es confirmar_retiro, y el retiro no se confunde con la entrega', () => {
+    expect(parseCommand('no, ya cargué')).toBeNull();
+    expect(parseCommand('confirmar entrega')?.intent).toBe('confirmar_entrega');
+  });
+
   it('marcar_incidente: "incidente"', () => {
     expect(parseCommand('hay un incidente en ruta')?.intent).toBe('marcar_incidente');
   });

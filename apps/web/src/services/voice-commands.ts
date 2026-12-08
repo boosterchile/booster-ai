@@ -35,6 +35,7 @@
  */
 
 export type CommandIntent =
+  | 'confirmar_retiro'
   | 'confirmar_entrega'
   | 'marcar_incidente'
   | 'aceptar_oferta'
@@ -83,6 +84,21 @@ const PATTERNS: IntentPattern[] = [
   {
     intent: 'cancelar',
     tokens: ['cancelar', 'cancelo', 'detener', 'detente', 'parar', 'olvídalo', 'olvidalo'],
+  },
+  // Antes que la entrega: «ya cargué» no comparte palabras con ella, pero el
+  // retiro ocurre primero y así el catálogo se lee en el orden del viaje.
+  {
+    intent: 'confirmar_retiro',
+    tokens: [
+      'confirmar retiro',
+      'confirmo retiro',
+      'confirmar el retiro',
+      'confirmar recogida',
+      'confirmo recogida',
+      'ya cargué',
+      'ya cargue',
+      'carga arriba',
+    ],
   },
   {
     intent: 'confirmar_entrega',
@@ -175,7 +191,12 @@ export function parseCommand(transcript: string, confidence = 1.0): RecognizedCo
 
   for (const { intent, tokens } of PATTERNS) {
     // «no acepto la oferta» y «no entregué» no son el verbo afirmativo.
-    if ((intent === 'aceptar_oferta' || intent === 'confirmar_entrega') && esNegacion(normalized)) {
+    if (
+      (intent === 'aceptar_oferta' ||
+        intent === 'confirmar_entrega' ||
+        intent === 'confirmar_retiro') &&
+      esNegacion(normalized)
+    ) {
       continue;
     }
     for (const token of tokens) {

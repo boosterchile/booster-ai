@@ -1,7 +1,6 @@
 import { Button } from '@booster-ai/ui-components';
 import { Link, Navigate } from '@tanstack/react-router';
 import {
-  AlertTriangle,
   CheckCircle2,
   Inbox,
   MapPin,
@@ -18,7 +17,9 @@ import { ChatPanel } from '../components/chat/ChatPanel.js';
 import { DocumentosViajeConductor } from '../components/conductor/DocumentosViajeConductor.js';
 import { MensajesCortosConductor } from '../components/conductor/MensajesCortosConductor.js';
 import { ResultadoViaje } from '../components/conductor/ResultadoViaje.js';
+import { VozConductor } from '../components/conductor/VozConductor.js';
 import { WakeWordBanner } from '../components/conductor/WakeWordBanner.js';
+import { saludoConductor } from '../components/conductor/saludo.js';
 import { SugerenciaRutaCard } from '../components/eco-routing/SugerenciaRutaCard.js';
 import { comunaDesdeDireccion } from '../components/inicio-transportista/modelo.js';
 import { partesCuando } from '../components/inicio/cuando.js';
@@ -40,6 +41,7 @@ import { respuestaDesdeUrl } from '../lib/eco-routing.js';
 import { type EvidenciaEntrega, type FaseViaje, textoFase } from '../lib/fase-viaje.js';
 import { logger } from '../lib/logger.js';
 import { type LatLng, decodePolyline } from '../lib/polyline.js';
+import { createCoachingVoice } from '../services/coaching-voice.js';
 import {
   type PermissionStatus,
   queryDriverPermissions,
@@ -56,9 +58,9 @@ type MeOnboarded = Extract<MeResponse, { needs_onboarding: false }>;
  * /app/conductor/configuracion. Aquí el conductor ve solo lo que
  * importa cuando está por manejar:
  *
- *   1. **Aviso sticky de seguridad** — recordatorio preventivo de no
- *      usar WhatsApp manejando. Visible siempre, no escondido en
- *      configuración. Booster lo avisa antes de que sea un problema.
+ *   1. **Saludo** — empresa y patente en chico, y el saludo según la fase
+ *      del viaje (`.specs/frente9-conductor/` salida 3). El aviso de
+ *      seguridad sigue presente, al pie y en tono de copiloto.
  *
  *   2. **Próximo servicio asignado** — el viaje que tienes que ejecutar
  *      ahora (origen → destino, carga, ventana de recogida, vehículo), con
@@ -69,7 +71,7 @@ type MeOnboarded = Extract<MeResponse, { needs_onboarding: false }>;
  *
  *   3. **Acceso a configuración** — icono de engranaje en la esquina,
  *      lleva a /app/conductor/configuracion. Solo se entra ahí si
- *      necesitas cambiar permisos del navegador o el audio coaching.
+ *      necesitas cambiar permisos del navegador, la letra, el color o la voz.
  *
  * Si no hay servicios asignados aún, el estado vacío de la maqueta
  * `ConductorSinViajes`: "No tienes viajes asignados. Cuando tu empresa te
@@ -183,19 +185,29 @@ export function ConductorDashboardRoute() {
   );
 }
 
+/** Lo que la cabecera necesita saber del viaje destacado. */
+interface ContextoViaje {
+  /** Null = sin viaje asignado (o todavía cargando). */
+  fase: FaseViaje | null;
+  patente: string | null;
+}
+
+const SIN_VIAJE: ContextoViaje = { fase: null, patente: null };
+
 function ConductorDashboardPage({ me }: { me: MeOnboarded }) {
+  const [contexto, setContexto] = useState<ContextoViaje>(SIN_VIAJE);
   return (
     <div className="flex min-h-screen flex-col bg-neutral-50">
-      <ConductorHeader fullName={me.user.full_name} />
+      {/* frente9-conductor salida 3: primero el saludo, enseguida el viaje. */}
+      <ConductorHeader
+        fullName={me.user.full_name}
+        empresa={me.active_membership?.empresa?.legal_name ?? null}
+        contexto={contexto}
+      />
       <main className="mx-auto w-full max-w-2xl flex-1 px-4 py-4 sm:px-6 sm:py-6">
-        {/* viaje-por-fases §3.4: el viaje abre la pantalla; el aviso de
-            seguridad y la voz siguen presentes, debajo. */}
-        <AssignmentsSection />
-        <div className="mt-6">
-          <WhatsAppSafetyBanner />
-          <WakeWordActiveBanner />
-          <OyeBoosterCard />
-        </div>
+        <AssignmentsSection onContexto={setContexto} />
+        <WakeWordActiveBanner />
+        <PieSeguridad />
       </main>
     </div>
   );
@@ -223,40 +235,45 @@ function WakeWordActiveBanner() {
 // Header del conductor — su propia identidad visual, sin Layout del carrier.
 // ---------------------------------------------------------------------------
 
-function ConductorHeader({ fullName }: { fullName: string }) {
+function ConductorHeader({
+  fullName,
+  empresa,
+  contexto,
+}: {
+  fullName: string;
+  empresa: string | null;
+  contexto: ContextoViaje;
+}) {
+  // La hora se lee al montar y al cambiar la fase: el saludo no necesita un reloj.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: la fase es la que renueva la hora.
+  const ahora = useMemo(() => new Date(), [contexto.fase]);
+  const quien = [empresa, contexto.patente].filter(Boolean).join(' · ');
   return (
     <header className="border-neutral-200 border-b bg-white pt-safe">
       <div className="mx-auto flex max-w-2xl items-center justify-between gap-2 px-4 py-3 sm:px-6">
         <div className="min-w-0 flex-1">
-          <div className="text-neutral-500 text-xs">Conductor</div>
-          <div className="truncate font-semibold text-neutral-900">{fullName}</div>
+          {quien ? (
+            <p data-testid="conductor-empresa" className="truncate text-neutral-600 text-xs">
+              {quien}
+            </p>
+          ) : null}
+          <h1
+            data-testid="saludo-conductor"
+            className="font-bold text-neutral-900 text-xl tracking-tight"
+          >
+            {saludoConductor(contexto.fase, fullName, ahora)}
+          </h1>
         </div>
         <Link
           to="/app/conductor/configuracion"
           className="inline-flex h-10 w-10 items-center justify-center rounded-full text-neutral-600 transition hover:bg-neutral-100"
-          aria-label="Configuración del Modo Conductor"
+          aria-label="Letra, color y voz"
           data-testid="link-configuracion-conductor"
         >
           <Settings className="h-5 w-5" aria-hidden />
         </Link>
       </div>
     </header>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Banner sticky de seguridad — preventivo, no oculto en configuración.
-// ---------------------------------------------------------------------------
-
-function OyeBoosterCard() {
-  return (
-    <section
-      data-testid="oye-booster"
-      className="mt-4 rounded-lg border border-neutral-200 bg-white p-3"
-    >
-      <p className="font-semibold text-neutral-900 text-sm">Di «Oye Booster»</p>
-      <p className="mt-0.5 text-neutral-600 text-sm">Maneja con la voz, sin mirar el teléfono.</p>
-    </section>
   );
 }
 
@@ -275,27 +292,17 @@ function ChipGps({ permiso }: { permiso: PermissionStatus }) {
   );
 }
 
-function WhatsAppSafetyBanner() {
+/**
+ * Aviso de seguridad, al pie y en tono de copiloto (frente9-conductor salida 3).
+ * `role="note"`, no `alert`: es permanente, no algo que acaba de pasar; con
+ * `alert` el lector de pantalla lo anunciaba en cada montaje y enseñaba a
+ * ignorar las alertas reales.
+ */
+function PieSeguridad() {
   return (
-    // `role="note"`, no `role="alert"`: esto es una advertencia permanente, no
-    // algo que acaba de pasar. Con `alert` el lector de pantalla lo anunciaba
-    // en cada montaje y entrenaba al conductor a ignorar las alertas reales
-    // —justo las que sí importan cuando va manejando—.
-    <div
-      className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900 text-sm"
-      role="note"
-    >
-      <div className="flex items-start gap-2">
-        <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
-        <div>
-          <div className="font-medium">No uses WhatsApp manejando</div>
-          <p className="mt-1 text-amber-800 text-sm leading-snug">
-            Booster te avisa por audio cuando hay algo importante. Si necesitas coordinar con tu
-            carga o destino, hazlo solo con el vehículo detenido.
-          </p>
-        </div>
-      </div>
-    </div>
+    <p role="note" data-testid="pie-seguridad" className="mt-6 text-neutral-600 text-sm">
+      Con el camión en marcha, Booster te habla. El teléfono se queda quieto.
+    </p>
   );
 }
 
@@ -303,8 +310,15 @@ function WhatsAppSafetyBanner() {
 // Sección de servicios asignados (carga + GPS reporter inline).
 // ---------------------------------------------------------------------------
 
-function AssignmentsSection() {
+function AssignmentsSection({
+  onContexto,
+}: {
+  onContexto: (contexto: ContextoViaje) => void;
+}) {
   const [assignments, setAssignments] = useState<DriverAssignment[]>([]);
+  // La fase la conoce la tarjeta destacada (el retiro y la entrega se
+  // confirman ahí); sube hasta la cabecera para el saludo.
+  const [faseDestacada, setFaseDestacada] = useState<FaseViaje>('proximo');
   const [hojas, setHojas] = useState<HojaDeRutaConductor[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -371,6 +385,13 @@ function AssignmentsSection() {
       cancelled = true;
     };
   }, [cargarServicios]);
+
+  const destacado = assignments[0] ?? null;
+  const patenteDestacada = destacado?.vehicle?.plate ?? null;
+  const hayViaje = destacado !== null;
+  useEffect(() => {
+    onContexto(hayViaje ? { fase: faseDestacada, patente: patenteDestacada } : SIN_VIAJE);
+  }, [onContexto, hayViaje, faseDestacada, patenteDestacada]);
 
   if (loading) {
     return (
@@ -449,6 +470,7 @@ function AssignmentsSection() {
         assignment={primero}
         geoPermission={geoPermission}
         versionCarga={versionCarga}
+        onFase={setFaseDestacada}
       />
       {resto.length > 0 ? (
         <div>
@@ -819,8 +841,10 @@ export function AssignmentCard({
   instruccionesRetiro = true,
   comprobarLlegada = true,
   mensajesCortos = true,
+  voz = true,
   destacado = false,
   versionCarga,
+  onFase,
 }: {
   assignment: DriverAssignment;
   geoPermission: PermissionStatus;
@@ -834,7 +858,11 @@ export function AssignmentCard({
   mensajesCortos?: boolean;
   /** instrucciones-retiro: false en la preview pública, que no tiene sesión ni viaje real. */
   instruccionesRetiro?: boolean;
+  /** frente9-conductor: false en la preview pública, que no tiene viaje que confirmar. */
+  voz?: boolean;
   destacado?: boolean;
+  /** Avisa la fase del viaje cada vez que cambia (la cabecera saluda según ella). */
+  onFase?: (fase: FaseViaje) => void;
 }) {
   const reporter = useDriverPositionReporter();
   const a = assignment;
@@ -883,6 +911,15 @@ export function AssignmentCard({
     : recogida.recogida
       ? 'en_ruta'
       : 'por_recoger';
+  const faseViaje: FaseViaje =
+    fase === 'entregada' ? 'entregado' : fase === 'en_ruta' ? 'en_camino' : 'proximo';
+  const avisarFase = useRef(onFase);
+  avisarFase.current = onFase;
+  useEffect(() => {
+    avisarFase.current?.(faseViaje);
+  }, [faseViaje]);
+  // «Repetir» se dice en voz alta; sin síntesis en el navegador queda el texto.
+  const vozAlta = useMemo(() => createCoachingVoice(), []);
 
   // La hora del retiro para el bloque «En camino»: la del API si ya venía
   // retirado; si se confirma en esta pantalla, el momento en que cambió la fase.
@@ -1026,7 +1063,7 @@ export function AssignmentCard({
       {destacado ? (
         <HeroViaje
           assignment={a}
-          fase={fase === 'entregada' ? 'entregado' : fase === 'en_ruta' ? 'en_camino' : 'proximo'}
+          fase={faseViaje}
           retiradoEn={retiradoEn}
           entregadoEn={entregadoEn}
           evidencia={evidencia}
@@ -1117,7 +1154,7 @@ export function AssignmentCard({
         </div>
         {hasTeltonika ? (
           <output data-testid="posicion-camion" className="mt-2 block text-neutral-700 text-sm">
-            Tu camión reporta la posición automáticamente. No necesitas hacer nada.
+            Tu camión reporta la posición solo. No tienes que hacer nada.
           </output>
         ) : reporter.isWatching ? (
           reporter.enSegundoPlano || reporter.avisoPausa ? (
@@ -1406,6 +1443,37 @@ export function AssignmentCard({
           </>
         )}
 
+        {voz && destacado && fase !== 'entregada' ? (
+          <VozConductor
+            fase={fase}
+            onRetiro={() => {
+              if (recogida.bloqueadaPorCambio) {
+                return 'Hay un cambio pendiente. Espera la respuesta de tu transportista.';
+              }
+              setConfirmando('recogida');
+              return undefined;
+            }}
+            onEntrega={() => {
+              if (!llegada.activa) {
+                return 'La entrega se activa cuando llegues y el camión esté detenido.';
+              }
+              setConfirmando('entrega');
+              return undefined;
+            }}
+            onIncidente={() => {
+              setIncidenteAbierto(true);
+              return undefined;
+            }}
+            onRepetir={() => {
+              const texto =
+                fase === 'por_recoger'
+                  ? `Tu próximo viaje va a ${a.trip.destination.address_raw}. El retiro es en ${a.trip.origin.address_raw}. Cuando la carga esté arriba del camión, confirma el retiro.`
+                  : `Vas a ${a.trip.destination.address_raw}. Cuando llegues y el camión esté detenido, confirma la entrega.`;
+              vozAlta.play(texto);
+              return texto;
+            }}
+          />
+        ) : null}
         {entregaError && (
           <div
             role="alert"
