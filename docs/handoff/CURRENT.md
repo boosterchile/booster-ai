@@ -17,6 +17,18 @@ Panel (#1236) y autoservicio por correo (#1237) en prod desde el 2026-12-05 (`76
 - **Caso que lo originó**: una usuaria de TransJavier. Seguía entrando con la sesión abierta desde su activación; se le emitió una clave temporal que aún no ha usado. Decisión del PO (2026-12-06): no obligar el cambio de clave ni construir nada más; la cambia por correo cuando quiera y la temporal sirve hasta entonces. Caso cerrado.
 - **Fuera**: recuperación por WhatsApp, aviso de «tu clave cambió» y listar miembros activos en el panel.
 
+## Rediseño, frente 9: el conductor
+
+En `main` desde el 2026-12-07 (#1286, #1287, #1288), **sin desplegar**: solicitud de release `2026-12-07-frente9-conductor.md` (goal del PO; `.specs/frente9-conductor/`). Solo web; sin migraciones, variables ni cambios en el API.
+
+- **Voz honesta**: con `wake_word_voice_activated` apagada (así está en prod) ninguna pantalla del conductor nombra «Oye Booster». El viaje muestra un micrófono «Toca y dilo con la voz»; los comandos abren la misma confirmación que su botón, nunca confirman solos.
+- **Inicio**: saludo primero (cambia con la fase), enseguida el viaje o el estado vacío, aviso de seguridad al pie. Sin viajes: «Antes de salir».
+- **«Tu Booster»** (`/app/conductor/configuracion`): letra, color (verde Booster o seis de `conductorPresets`), contraste alto y voz. Vive en `localStorage` (`booster:conductor:preferencias`) y se aplica como atributos de `<html>` solo con una pantalla del conductor montada.
+- **Avisos de un toque**: «Voy con demora» y «Falla mecánica» en ruta; incidente de cinco motivos y enlace al 133. **«Tu manejo en este viaje»** usa `GET /assignments/:id/coaching`; sin mensaje, no se muestra.
+- **Hecho cuando**: E2E `conductor-voz-honesta.spec.ts` (sin la frase, saludo primero, la letra se conserva al volver a entrar).
+- **Fuera**: preferencias en la cuenta, documentos del conductor y del camión, «Avisar a mi oficina», motivo por voz, modo una mano y encender la activación por voz.
+- **Falta ver**: «Tu manejo en este viaje» con un mensaje real, y las pantallas en un teléfono con sesión de conductor en prod.
+
 ## Rediseño, frente 10: el panel muestra lo pendiente
 
 En prod desde el 2026-12-07 (`17ab6f81`, #1267), **sin ver** con sesión real (goal del PO del 2026-12-07; `.specs/frente10-panel-pendientes/`). Sin migraciones ni variables nuevas.
