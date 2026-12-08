@@ -2,7 +2,6 @@ import { Button } from '@booster-ai/ui-components';
 import { Link, Navigate } from '@tanstack/react-router';
 import {
   CheckCircle2,
-  Inbox,
   MapPin,
   MessageCircle,
   Navigation,
@@ -14,7 +13,10 @@ import {
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
 import { ChatPanel } from '../components/chat/ChatPanel.js';
+import { AntesDeSalir } from '../components/conductor/AntesDeSalir.js';
+import { AvisosDeUnToque } from '../components/conductor/AvisosDeUnToque.js';
 import { DocumentosViajeConductor } from '../components/conductor/DocumentosViajeConductor.js';
+import { ManejoDelViaje } from '../components/conductor/ManejoDelViaje.js';
 import { MensajesCortosConductor } from '../components/conductor/MensajesCortosConductor.js';
 import { ResultadoViaje } from '../components/conductor/ResultadoViaje.js';
 import { VozConductor } from '../components/conductor/VozConductor.js';
@@ -195,6 +197,9 @@ interface ContextoViaje {
 }
 
 const SIN_VIAJE: ContextoViaje = { fase: null, patente: null };
+
+/** Los dos avisos que la maqueta `ConductorEnCamino` deja a un toque. */
+const AVISOS_EN_RUTA = ['demora', 'falla_mecanica'] as const;
 
 function ConductorDashboardPage({ me }: { me: MeOnboarded }) {
   const [contexto, setContexto] = useState<ContextoViaje>(SIN_VIAJE);
@@ -435,7 +440,7 @@ function AssignmentsSection({
     return (
       <section>
         <div className="rounded-lg border border-neutral-200 bg-white p-8 text-center">
-          <Inbox className="mx-auto h-12 w-12 text-neutral-300" aria-hidden />
+          <Truck className="mx-auto h-12 w-12 text-neutral-300" aria-hidden />
           {/* Maqueta `ConductorSinViajes` (`.specs/frente4-alta-primer-viaje` §5). */}
           <h2 className="mt-3 font-semibold text-base text-neutral-900">Camino despejado.</h2>
           <p className="mt-2 text-neutral-600 text-sm">
@@ -454,7 +459,8 @@ function AssignmentsSection({
           <RefreshCw className="h-4 w-4" aria-hidden />
           {refrescando ? 'Actualizando…' : 'Actualizar'}
         </Button>
-        <ChipGps permiso={geoPermission} />
+        {/* frente9-conductor salida 7: qué dejar listo mientras no hay viaje. */}
+        <AntesDeSalir ubicacion={geoPermission} />
       </section>
     );
   }
@@ -493,6 +499,11 @@ function AssignmentsSection({
             ))}
           </ul>
         </div>
+      ) : faseDestacada === 'entregado' ? (
+        // frente9-conductor salida 8: entregó y no le queda otro viaje.
+        <p data-testid="cierre-del-dia" className="text-center text-base text-neutral-700">
+          Por hoy, eso es todo.
+        </p>
       ) : null}
       <Button
         variant="secondary"
@@ -1093,6 +1104,7 @@ export function AssignmentCard({
                 assignmentId={a.id}
                 onResultado={(r) => setEvidencia(r.assignment.evidencia_entrega ?? null)}
               />
+              <ManejoDelViaje assignmentId={a.id} />
             </div>
           ) : null}
         </HeroViaje>
@@ -1342,6 +1354,18 @@ export function AssignmentCard({
             <output className="block rounded-md border border-neutral-200 bg-neutral-50 p-2 text-neutral-700 text-sm">
               Retiro confirmado. Cuando llegues a destino, confirma la entrega.
             </output>
+            {destacado ? (
+              // frente9-conductor salida 5: lo más frecuente en ruta, sin formulario.
+              <section data-testid="avisos-en-ruta" aria-labelledby={`avisos-en-ruta-${a.id}`}>
+                <h3
+                  id={`avisos-en-ruta-${a.id}`}
+                  className="mb-2 font-semibold text-neutral-600 text-xs uppercase tracking-wider"
+                >
+                  Si pasa algo, un toque
+                </h3>
+                <AvisosDeUnToque assignmentId={a.id} motivos={AVISOS_EN_RUTA} />
+              </section>
+            ) : null}
             {/* T10-23: sugerencia de eco-routing ante congestión (push + sondeo). */}
             {sugerenciasRuta && (
               <SugerenciaRutaCard

@@ -136,6 +136,18 @@ vi.mock('../components/inicio/incidente-panel.js', () => ({
   IncidentePanel: () => <div data-testid="incidente-panel" />,
 }));
 
+// Igual que el panel: mutación y consulta de react-query, probadas en su archivo.
+vi.mock('../components/conductor/AvisosDeUnToque.js', () => ({
+  AvisosDeUnToque: ({ motivos }: { motivos: readonly string[] }) => (
+    <div data-testid="avisos-de-un-toque" data-motivos={motivos.join(',')} />
+  ),
+}));
+vi.mock('../components/conductor/ManejoDelViaje.js', () => ({
+  ManejoDelViaje: ({ assignmentId }: { assignmentId: string }) => (
+    <div data-testid="manejo-del-viaje" data-assignment={assignmentId} />
+  ),
+}));
+
 const reporterStartSpy = vi.fn();
 const reporterStopSpy = vi.fn();
 const reporterFlushSpy = vi.fn(async () => ({ enviados: 0, restantes: 0 }));
@@ -399,6 +411,44 @@ describe('ConductorDashboardRoute', () => {
         'No tienes viajes asignados. Cuando tu empresa te pase uno, aparece aquí y Booster te avisa.',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('sin viajes: «Antes de salir», la voz de un toque y el enlace, sin nombrar «Oye Booster»', async () => {
+    providedContext = { kind: 'onboarded', me: makeMe() };
+    apiGetSpy.mockResolvedValue({ assignments: [] });
+    const { container } = render(<ConductorDashboardRoute />);
+    await screen.findByText('Camino despejado.');
+    expect(screen.getByTestId('antes-de-salir')).toHaveTextContent('Ubicación del teléfono');
+    expect(screen.getByTestId('antes-de-salir')).toHaveTextContent('Avisos por audio');
+    expect(screen.getByTestId('voz-con-un-toque')).toHaveTextContent(
+      'La voz, por ahora, con un toque.',
+    );
+    expect(screen.getByTestId('enlace-letra-color-voz')).toHaveAttribute(
+      'href',
+      '/app/conductor/configuracion',
+    );
+    expect(container).not.toHaveTextContent(/oye,? booster/i);
+    expect(screen.queryByTestId('cierre-del-dia')).toBeNull();
+  });
+
+  it('en ruta ofrece «Voy con demora» y «Falla mecánica» a un toque; por recoger, no', async () => {
+    providedContext = { kind: 'onboarded', me: makeMe() };
+    apiGetSpy.mockResolvedValue({ assignments: [sampleAssignment] });
+    const { unmount } = render(<ConductorDashboardRoute />);
+    await screen.findByText('Tu próximo viaje');
+    expect(screen.queryByTestId('avisos-en-ruta')).toBeNull();
+    unmount();
+
+    apiGetSpy.mockResolvedValue({ assignments: [{ ...sampleAssignment, status: 'recogido' }] });
+    render(<ConductorDashboardRoute />);
+    const avisos = await screen.findByTestId('avisos-en-ruta');
+    expect(avisos).toHaveTextContent('Si pasa algo, un toque');
+    expect(within(avisos).getByTestId('avisos-de-un-toque')).toHaveAttribute(
+      'data-motivos',
+      'demora,falla_mecanica',
+    );
+    expect(screen.queryByTestId('cierre-del-dia')).toBeNull();
+    expect(screen.queryByTestId('manejo-del-viaje')).toBeNull();
   });
 
   it('un servicio → muestra "Tu próximo servicio" (singular) con detalles', async () => {
@@ -1700,6 +1750,13 @@ describe('ConductorDashboardRoute — el viaje por fases', () => {
     expect(bloque).toHaveTextContent('Entregado · 24 nov a las 16:48');
     expect(bloque).toHaveTextContent('Entrega confirmada. ¡Gracias!');
     expect(within(bloque).getByTestId('resultado-viaje')).toBeInTheDocument();
+    // frente9-conductor salida 8: su manejo y, sin más viajes, el cierre del día.
+    expect(within(bloque).getByTestId('manejo-del-viaje')).toHaveAttribute(
+      'data-assignment',
+      enRuta.id,
+    );
+    expect(screen.getByTestId('cierre-del-dia')).toHaveTextContent('Por hoy, eso es todo.');
+    expect(screen.queryByTestId('avisos-en-ruta')).toBeNull();
     await waitFor(() =>
       expect(within(bloque).getByTestId('bloque-fase-detalle')).toHaveTextContent(
         'Recibió Marta Rojas. Entrega sin evidencia de posición.',
