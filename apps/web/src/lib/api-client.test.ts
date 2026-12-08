@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Mock firebase ANTES del import de api-client (que importa firebase).
 const getIdTokenMock = vi.fn(async () => 'firebase-id-token');
-const currentUserMock = { getIdToken: getIdTokenMock };
+const currentUserMock: { getIdToken: typeof getIdTokenMock; uid?: string } = {
+  getIdToken: getIdTokenMock,
+};
 vi.mock('./firebase.js', () => ({
   firebaseAuth: {
     get currentUser() {
@@ -14,7 +16,14 @@ vi.mock('./firebase.js', () => ({
 // Estado mutable para currentUser
 const currentUserState: { value: typeof currentUserMock | null } = { value: currentUserMock };
 
-const { ApiError, api, getActiveEmpresaId, setActiveEmpresaId } = await import('./api-client.js');
+const {
+  ApiError,
+  api,
+  avisarEmpresaActiva,
+  getActiveEmpresaId,
+  setActiveEmpresaId,
+  subscribeActiveEmpresaId,
+} = await import('./api-client.js');
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -40,6 +49,53 @@ describe('getActiveEmpresaId / setActiveEmpresaId', () => {
     setActiveEmpresaId('emp-1');
     setActiveEmpresaId(null);
     expect(getActiveEmpresaId()).toBeNull();
+  });
+});
+
+// .specs/cambio-de-cuenta-mismo-navegador SC1
+describe('la empresa activa tiene dueño', () => {
+  it('guarda el uid de la sesión junto a la empresa', () => {
+    currentUserState.value = { getIdToken: getIdTokenMock, uid: 'uid-a' };
+    setActiveEmpresaId('emp-de-a');
+    expect(localStorage.getItem('booster.activeEmpresaUid')).toBe('uid-a');
+    expect(getActiveEmpresaId()).toBe('emp-de-a');
+  });
+
+  it('con otro usuario en sesión no devuelve la empresa del anterior', () => {
+    currentUserState.value = { getIdToken: getIdTokenMock, uid: 'uid-a' };
+    setActiveEmpresaId('emp-de-a');
+    currentUserState.value = { getIdToken: getIdTokenMock, uid: 'uid-b' };
+    expect(getActiveEmpresaId()).toBeNull();
+  });
+
+  it('con otro usuario en sesión el pedido sale sin X-Empresa-Id', async () => {
+    currentUserState.value = { getIdToken: getIdTokenMock, uid: 'uid-a' };
+    setActiveEmpresaId('emp-de-a');
+    currentUserState.value = { getIdToken: getIdTokenMock, uid: 'uid-b' };
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    await api.get('/me');
+    const call = fetchSpy.mock.calls[0]?.[1] as RequestInit;
+    expect(new Headers(call.headers).has('x-empresa-id')).toBe(false);
+  });
+
+  it('set null borra también el dueño', () => {
+    currentUserState.value = { getIdToken: getIdTokenMock, uid: 'uid-a' };
+    setActiveEmpresaId('emp-de-a');
+    setActiveEmpresaId(null);
+    expect(localStorage.getItem('booster.activeEmpresaUid')).toBeNull();
+  });
+
+  it('avisarEmpresaActiva llama a quienes están suscritos', () => {
+    const listener = vi.fn();
+    const baja = subscribeActiveEmpresaId(listener);
+    avisarEmpresaActiva();
+    expect(listener).toHaveBeenCalledTimes(1);
+    baja();
   });
 });
 

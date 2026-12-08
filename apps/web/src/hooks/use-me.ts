@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { ApiError, api } from '../lib/api-client.js';
+import { ApiError, api, getActiveEmpresaId, setActiveEmpresaId } from '../lib/api-client.js';
 
 /**
  * Forma de la respuesta de GET /me. Cuando el user no está registrado en
@@ -104,10 +104,35 @@ export interface MeRegistered {
 
 export type MeResponse = MeNeedsOnboarding | MeRegistered;
 
+/**
+ * `GET /me`. Responde aunque la empresa guardada no sea de quien pregunta: cae
+ * a su primera membresía. El resto del API sí la rechaza (403
+ * `empresa_forbidden`), así que la persona veía su menú y ningún dato. Si la
+ * empresa guardada no está entre sus membresías activas (era de otro usuario,
+ * o la membresía ya no existe), se borra: los pedidos siguientes salen sin
+ * `X-Empresa-Id` y el API usa la misma membresía que acaba de devolver
+ * (`.specs/cambio-de-cuenta-mismo-navegador` SC4).
+ */
+export async function fetchMe(): Promise<MeResponse> {
+  const me = await api.get<MeResponse>('/me');
+  const guardada = getActiveEmpresaId();
+  if (guardada !== null && !me.needs_onboarding) {
+    const esSuya = me.memberships.some(
+      (m) =>
+        m.status === 'activa' &&
+        (m.empresa?.id === guardada || m.organizacion_stakeholder?.id === guardada),
+    );
+    if (!esSuya) {
+      setActiveEmpresaId(null);
+    }
+  }
+  return me;
+}
+
 export function useMe(opts: { enabled: boolean }) {
   return useQuery<MeResponse>({
     queryKey: ['me'],
-    queryFn: () => api.get<MeResponse>('/me'),
+    queryFn: fetchMe,
     enabled: opts.enabled,
     staleTime: 30_000,
     retry: (failureCount, error) => {
