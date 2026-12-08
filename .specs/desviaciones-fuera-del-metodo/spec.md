@@ -2,7 +2,7 @@
 
 **Slug:** `desviaciones-fuera-del-metodo`
 **Pedido:** PO, 2026-12-08: «Prepara la spec», tras ver que una desviación guardada siguió contando como «por revisar» cuando el método dejó de detectarla.
-**Estado:** propuesta. Espera las decisiones D1 a D4 del PO. Sin código hasta que se acepte.
+**Estado:** aceptada por el PO el 2026-12-08 («Sí, como vienen»): D1 a D4 con la opción recomendada.
 **No cambia:** el método (`packages/fuel-deviation`) ni su versión; la regla D1 de `.specs/desviacion-combustible-confiable` (el cliente ve solo lo confirmado o lo que Booster resolvió); la resolución de Booster con causa escrita (D2 de `.specs/informe-combustible-descargable`); las desviaciones congeladas o ya resueltas.
 **Se apoya en:** `.specs/informe-combustible-descargable` (las desviaciones guardadas y su evidencia), `.specs/metodo-combustible-cobertura` (la entrega 3, que sacó candidatas), el frente 10 del rediseño (el contador «desviaciones por revisar» del Inicio del panel).
 
@@ -97,7 +97,7 @@ Una confirmada se congela cuando su evidencia está completa, unas horas despué
 - **a) Dentro de los datos de la fila, sin migración (recomendada).** Un campo opcional en los datos guardados dice qué pasó, cuándo y con qué versión del método. El estado `descartada`, que hoy significa «el balance la descartó», no se reutiliza para esto: en el informe ese estado se lee como «Explicada», y una retirada no está explicada.
 - b) Columnas nuevas en `desviaciones_combustible` (migración `expand`, sin tocar datos). Más fácil de consultar por SQL; el contador del panel filtra por columna en vez de leer el JSON.
 
-## Contratos que cambian (si se acepta)
+## Contratos que cambian
 
 - `packages/shared-schemas`: los datos de una desviación guardada ganan la marca opcional (retirada por el método o cerrada por antigüedad, con fecha y versión del método). La desviación que ve Booster (`DesviacionPlataforma`) la expone. Lo que ve el cliente no cambia de forma.
 - `apps/api`, trabajo `analisis-combustible`: después de guardar las desviaciones de un camión, marca las abiertas que no vinieron en la corrida. Corre también cuando el camión no tiene ninguna desviación. Si falla, no detiene el análisis del camión ni de los demás, y queda en el log.
