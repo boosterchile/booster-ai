@@ -33,7 +33,11 @@ vi.mock('@tanstack/react-router', () => ({
 vi.mock('../../hooks/use-auth.js', () => ({ signOutUser: vi.fn(async () => undefined) }));
 
 let meData: MeResponse | undefined;
-vi.mock('../../hooks/use-me.js', () => ({ useMe: () => ({ data: meData }) }));
+let meCargando = false;
+let meError: Error | null = null;
+vi.mock('../../hooks/use-me.js', () => ({
+  useMe: () => ({ data: meData, isLoading: meCargando, error: meError }),
+}));
 
 const { PlatformAdminFrame } = await import('./PlatformAdminFrame.js');
 
@@ -84,6 +88,8 @@ function renderFrame() {
 beforeEach(() => {
   window.sessionStorage.clear();
   meData = undefined;
+  meCargando = false;
+  meError = null;
 });
 
 afterEach(() => {
@@ -154,6 +160,56 @@ describe('PlatformAdminFrame — Ir a mi empresa (SC9)', () => {
   it('mientras /me no responde no aparece y el panel se muestra igual', () => {
     renderFrame();
     expect(screen.queryByTestId('platform-admin-ir-a-mi-empresa')).not.toBeInTheDocument();
+    expect(screen.getByText('contenido')).toBeInTheDocument();
+  });
+});
+
+// .specs/defectos-recorrido-2026-12-08 SC1
+describe('PlatformAdminFrame — solo personal de Booster', () => {
+  it('quien no es de Booster ve el aviso y no el contenido del panel', () => {
+    const me = adminDeBooster(MEMBRESIA);
+    meData = { ...me, user: { ...me.user, is_platform_admin: false } };
+    renderFrame();
+    expect(screen.getByTestId('panel-solo-booster')).toHaveTextContent(
+      'Esta sección es del personal de Booster.',
+    );
+    expect(screen.getByRole('link', { name: 'Ir al Inicio' })).toHaveAttribute('href', '/app');
+    expect(screen.queryByText('contenido')).not.toBeInTheDocument();
+  });
+
+  it('sin registro en Booster tampoco ve el contenido', () => {
+    meData = {
+      needs_onboarding: true,
+      firebase: {
+        uid: 'f1',
+        email: 'x@y.cl',
+        name: undefined,
+        picture: undefined,
+        email_verified: true,
+      },
+    };
+    renderFrame();
+    expect(screen.getByTestId('panel-solo-booster')).toBeInTheDocument();
+    expect(screen.queryByText('contenido')).not.toBeInTheDocument();
+  });
+
+  it('mientras /me carga no monta el contenido', () => {
+    meCargando = true;
+    renderFrame();
+    expect(screen.getByText('Cargando…')).toBeInTheDocument();
+    expect(screen.queryByText('contenido')).not.toBeInTheDocument();
+  });
+
+  it('la persona de Booster ve el contenido', () => {
+    meData = adminDeBooster(null);
+    renderFrame();
+    expect(screen.getByText('contenido')).toBeInTheDocument();
+    expect(screen.queryByTestId('panel-solo-booster')).not.toBeInTheDocument();
+  });
+
+  it('si /me falla monta el contenido: el API es quien niega', () => {
+    meError = new Error('red');
+    renderFrame();
     expect(screen.getByText('contenido')).toBeInTheDocument();
   });
 });

@@ -14,6 +14,7 @@ import { SolicitudRegistrada } from '../components/SolicitudRegistrada.js';
 import type { MeResponse } from '../hooks/use-me.js';
 import { ApiError, api } from '../lib/api-client.js';
 import { flagsDe } from '../lib/capacidades.js';
+import { esCorreoDeRelleno } from '../lib/correo-de-relleno.js';
 import {
   MENSAJE_ERROR_GENERICO,
   erroresPorCampo,
@@ -185,8 +186,13 @@ export function SeccionEquipo({ me }: { me: MeOnboarded }) {
                       <>
                         <NombreMiembro nombre={m.full_name} pendiente={false} />
                         <div className="text-neutral-500 text-sm">
-                          {m.email}
-                          {m.rut && <span className="ml-2 font-mono text-xs">{m.rut}</span>}
+                          <span>{esCorreoDeRelleno(m.email) ? 'Sin correo' : m.email}</span>
+                          {m.rut && (
+                            <>
+                              <span aria-hidden> · </span>
+                              <span className="font-mono text-xs">{m.rut}</span>
+                            </>
+                          )}
                         </div>
                       </>
                     ) : (
