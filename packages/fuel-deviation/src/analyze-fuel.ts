@@ -84,6 +84,14 @@ export interface AnalyzeFuelOptions {
   lateRecovery?: boolean | undefined;
   /** Default `BALANCE_REACH_MS`. The retrospective measures other reaches. */
   balanceReachMs?: number | undefined;
+  /**
+   * The points before this instant are context only: they give the refuels and
+   * the reference levels of the first stops, and no stop that starts there is
+   * reported, as a deviation or in the accumulated balance. Without it a
+   * window that starts just after a refuel reports the stop that follows it
+   * (`.specs/desviaciones-borde-ventana`). Default: everything is reported.
+   */
+  reportFromMs?: number | undefined;
 }
 
 function isPartial(refuel: Stop): boolean {
@@ -557,7 +565,10 @@ export function analyzeFuel(points: readonly FuelPoint[], opts: AnalyzeFuelOptio
   const stopNoisePts = robustSigma(usable.map((s) => netPts(s, lpp)));
   const threshold = candidateThresholdPts(stopNoisePts);
   const altered = alteredStops(usable, threshold);
-  const candidates = altered.filter((s) => !recovers(s));
+  const reportFromMs = opts.reportFromMs ?? Number.NEGATIVE_INFINITY;
+  const reported = (s: Stop): boolean => s.startMs >= reportFromMs;
+  // The stops before the report still bound the balance of the ones after.
+  const candidates = altered.filter((s) => !recovers(s) && reported(s));
   const deviations = candidates.map((s) =>
     confirmStop(points, s, settling, lpp, hasEngineCounter, {
       verified,
@@ -569,7 +580,7 @@ export function analyzeFuel(points: readonly FuelPoint[], opts: AnalyzeFuelOptio
   // The accumulated balance is for the small drops: a stop that was already a
   // candidate on its own is reported (or discarded) there and does not count twice.
   const enCandidatas = new Set(altered);
-  const balanceStops = usable.filter((s) => !enCandidatas.has(s));
+  const balanceStops = usable.filter((s) => !enCandidatas.has(s) && reported(s));
   const nets = balanceStops.map((s) => netPts(s, lpp));
   const stopSigmaPts = Math.max(
     MIN_SIGMA_PTS,

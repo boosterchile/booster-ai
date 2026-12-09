@@ -126,6 +126,12 @@ export interface PeriodReport {
 export interface PeriodReportOptions {
   /** IANA zone the days are counted in. */
   timeZone: string;
+  /**
+   * The points and the stops before this instant are context only, as in
+   * `analyzeFuel`: they tell whether a stop follows a refuel, and the report
+   * counts and lists from here on. Default: everything is reported.
+   */
+  reportFromMs?: number | undefined;
 }
 
 function dayKey(format: Intl.DateTimeFormat, tMs: number): string {
@@ -215,13 +221,19 @@ function baseOf(stops: readonly Stop[]): { lat: number; lng: number } | null {
 }
 
 export function periodReport(
-  points: readonly FuelPoint[],
+  context: readonly FuelPoint[],
   analysis: FuelAnalysis,
   opts: PeriodReportOptions,
 ): PeriodReport {
   const thresholdPts = candidateThresholdPts(analysis.calibration.stopNoisePts);
-  const consumption = levelConsumption(points);
-  const refuelStops = settlingStops(analysis.stops);
+  const reportFromMs = opts.reportFromMs;
+  const allStops = analysis.stops;
+  const points = reportFromMs != null ? context.filter((p) => p.tMs >= reportFromMs) : context;
+  const stops = reportFromMs != null ? allStops.filter((s) => s.startMs >= reportFromMs) : allStops;
+  // With the context: a rise or a refuel before the report still explains a stop of it.
+  const consumption = levelConsumption(context);
+  const reportedConsumption = reportFromMs != null ? levelConsumption(points) : consumption;
+  const refuelStops = settlingStops(allStops);
 
   const inSustainedRise = (s: Stop) =>
     consumption.rises.some((r) => s.startMs >= r.startMs - RISE_LEAD_MS && s.endMs <= r.endMs);
@@ -274,10 +286,10 @@ export function periodReport(
     return { ...plain('deviation', 'not_recovered'), deviationStatus: deviation.status };
   };
 
-  const base = baseOf(analysis.stops);
+  const base = baseOf(stops);
   const places: Place[] = [];
   const movements: Movement[] = [];
-  for (const s of analysis.stops) {
+  for (const s of stops) {
     if (s.kind !== 'refuel' && !s.riseNotSustained && Math.abs(s.dropPts) < thresholdPts) {
       continue;
     }
@@ -335,11 +347,11 @@ export function periodReport(
       km: first && last ? measureSpan(points, first.tMs, last.tMs).km : 0,
       daysWithReport: daysWithReport.size,
       daysWithLevel: daysWithLevel.size,
-      stopsDetected: analysis.stops.length,
+      stopsDetected: stops.length,
       stopsEvaluated: analysis.stopBalance.stops + analysis.deviations.length,
       thresholdPts,
-      levelDropPts: consumption.dropPts,
-      levelDropKm: consumption.km,
+      levelDropPts: reportedConsumption.dropPts,
+      levelDropKm: reportedConsumption.km,
       gaps: levelGaps(points),
     },
     movements,
