@@ -27,8 +27,8 @@ export function MoneyPair({
 
 function Lado({ lado, regla }: { lado: LadoPlata; regla: boolean }) {
   return (
-    <div>
-      <p className="flex items-center gap-2 text-neutral-500 text-xs">
+    <div className="min-w-0">
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-neutral-500 text-xs">
         {lado.label}
         {regla && lado.valor == null ? <RuleBadge /> : null}
       </p>

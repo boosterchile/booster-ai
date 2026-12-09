@@ -54,9 +54,15 @@ export function PlatformAdminFrame({
   volver: { to: '/login' | '/app/platform-admin'; label: string };
   children: ReactNode;
 }) {
+  const { data: me, isLoading: meCargando } = useMe({ enabled: true });
   async function handleSignOut() {
     await signOutUser();
   }
+  // `/me` usa la misma regla que el API para el panel. A quien no es de
+  // Booster no se le monta el contenido: antes veía el código de error del
+  // API y todas las tarjetas (`.specs/defectos-recorrido-2026-12-08` SC1).
+  // Si `/me` falla se monta como siempre: el API es quien niega.
+  const sinAcceso = me != null && (me.needs_onboarding || !me.user.is_platform_admin);
 
   return (
     <div className="flex min-h-screen flex-col bg-neutral-50">
@@ -88,7 +94,28 @@ export function PlatformAdminFrame({
           </div>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-8">{children}</main>
+      <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-8">
+        {meCargando ? (
+          <p className="text-neutral-600 text-sm">Cargando…</p>
+        ) : sinAcceso ? (
+          <div data-testid="panel-solo-booster">
+            <h1 className="font-bold text-2xl text-neutral-900 tracking-tight">
+              Esta sección es del personal de Booster.
+            </h1>
+            <p className="mt-2 text-neutral-600 text-sm">
+              Tu cuenta no tiene acceso al panel de operaciones.
+            </p>
+            <Link
+              to="/app"
+              className="mt-4 inline-flex rounded-md bg-primary-600 px-4 py-2 font-medium text-sm text-white transition hover:bg-primary-700"
+            >
+              Ir al Inicio
+            </Link>
+          </div>
+        ) : (
+          children
+        )}
+      </main>
     </div>
   );
 }
