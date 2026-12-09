@@ -930,7 +930,8 @@ describe('vehiculos routes', () => {
     /**
      * Stub específico para flota: 2 selects encadenados.
      *   1. select.from(vehicles).where().orderBy() → vehículos de empresa
-     *   2. (si hay vehículos) selectDistinctOn.from(points).where().orderBy() → último punto por veh.
+     *   2. (si hay vehículos) execute(sql) → último punto por vehículo, una consulta por
+     *      fuente. La primera responde `pointRows`; las demás, vacío.
      */
     function makeFlotaStub(opts: {
       vehicleRows: Record<string, unknown>[];
@@ -941,16 +942,18 @@ describe('vehiculos routes', () => {
       const fromSelect = vi.fn(() => ({ where: whereSelect }));
       const selectFn = vi.fn(() => ({ from: fromSelect }));
 
-      const orderByDistinct = vi.fn().mockResolvedValue(opts.pointRows);
-      const whereDistinct = vi.fn(() => ({ orderBy: orderByDistinct }));
-      const fromDistinct = vi.fn(() => ({ where: whereDistinct }));
-      const selectDistinctOnFn = vi.fn(() => ({ from: fromDistinct }));
+      const executeFn = vi
+        .fn()
+        .mockResolvedValue({ rows: [] })
+        .mockResolvedValueOnce({
+          rows: opts.pointRows.map((fila) => ({ ...fila, clave: fila.vehicle_id })),
+        });
 
       return {
-        db: { select: selectFn, selectDistinctOn: selectDistinctOnFn } as unknown as Parameters<
+        db: { select: selectFn, execute: executeFn } as unknown as Parameters<
           typeof import('../../src/routes/vehiculos.js').createVehiculosRoutes
         >[0]['db'],
-        spies: { selectFn, selectDistinctOnFn },
+        spies: { selectFn, executeFn },
       };
     }
 
@@ -969,7 +972,7 @@ describe('vehiculos routes', () => {
       const body = (await res.json()) as { fleet: unknown[] };
       expect(body.fleet).toEqual([]);
       // Cuando no hay vehículos, no tiene sentido ir a buscar puntos.
-      expect(stub.spies.selectDistinctOnFn).not.toHaveBeenCalled();
+      expect(stub.spies.executeFn).not.toHaveBeenCalled();
     });
 
     it('vehículos sin telemetría → position null', async () => {
