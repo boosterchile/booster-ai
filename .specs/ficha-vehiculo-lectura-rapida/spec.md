@@ -1,6 +1,6 @@
 # La ficha del vehículo carga sin esperar la conversión de puntos
 
-**Estado**: propuesta, pendiente del PO · **Fecha**: 2026-12-08 · **Pedido**: PO (Felipe Vicencio), en la sesión del 2026-12-08: «Mide por qué la ficha del vehículo tarda 8 s» y luego «Sí, perfílalo».
+**Estado**: aceptada (PO, 2026-12-08: «Sí, impleméntalo») · **Fecha**: 2026-12-08 · **Pedido**: PO (Felipe Vicencio), en la sesión del 2026-12-08: «Mide por qué la ficha del vehículo tarda 8 s» y luego «Sí, perfílalo».
 
 ## 1. El problema
 
