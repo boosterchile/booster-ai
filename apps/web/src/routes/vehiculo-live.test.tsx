@@ -135,7 +135,7 @@ describe('VehiculoLiveRoute', () => {
   });
 
   describe('stat Temperatura (W3 — IO 72 Dallas)', () => {
-    it('temperatura_c positivo → "X.X °C" + "hace Ns"', async () => {
+    it('temperatura_c positivo → "X,X °C" + "hace Ns"', async () => {
       const registradaEn = new Date(Date.now() - 10_000).toISOString();
       vi.spyOn(api, 'get').mockResolvedValueOnce({
         vehicle_id: 'veh-123',
@@ -165,14 +165,14 @@ describe('VehiculoLiveRoute', () => {
       );
       await waitFor(() => expect(screen.getByTestId('bottom-extra').textContent).toContain('°C'));
       const text = screen.getByTestId('bottom-extra').textContent ?? '';
-      expect(text).toContain('5.5 °C');
+      expect(text).toContain('5,5 °C');
       expect(text).toContain('hace 10s');
       // los 3 stats CAN (motor apagado en este mock) muestran "Sin dato", así
-      // que ya no vale un `not.toContain('Sin dato')` global; el `5.5 °C`
+      // que ya no vale un `not.toContain('Sin dato')` global; el `5,5 °C`
       // prueba que la temperatura no cayó a "Sin dato".
     });
 
-    it('temperatura_c negativo (cadena de frío) → "-X.X °C"', async () => {
+    it('temperatura_c negativo (cadena de frío) → "-X,X °C"', async () => {
       vi.spyOn(api, 'get').mockResolvedValueOnce({
         vehicle_id: 'veh-123',
         plate: 'ABCD12',
@@ -200,7 +200,7 @@ describe('VehiculoLiveRoute', () => {
         </Wrapper>,
       );
       await waitFor(() =>
-        expect(screen.getByTestId('bottom-extra').textContent).toContain('-20.0 °C'),
+        expect(screen.getByTestId('bottom-extra').textContent).toContain('-20,0 °C'),
       );
     });
 
@@ -300,7 +300,7 @@ describe('VehiculoLiveRoute', () => {
         </Wrapper>,
       );
       await waitFor(() =>
-        expect(screen.getByTestId('bottom-extra').textContent).toContain('10.0 °C'),
+        expect(screen.getByTestId('bottom-extra').textContent).toContain('10,0 °C'),
       );
       expect(screen.getByTestId('bottom-extra').textContent).toContain('Sin dato');
     });
@@ -455,7 +455,7 @@ describe('VehiculoLiveRoute', () => {
       expect(screen.queryByTestId('temp-sensor-sospechoso')).toBeNull();
     });
 
-    it('sensor con 0 constante → "0.0 °C" válido + hint "⚠ revisar sensor"', async () => {
+    it('sensor con 0 constante → "0,0 °C" válido + hint "⚠ revisar sensor"', async () => {
       vi.spyOn(api, 'get').mockResolvedValueOnce({
         vehicle_id: 'veh-123',
         plate: 'ABCD12',
@@ -474,7 +474,7 @@ describe('VehiculoLiveRoute', () => {
         </Wrapper>,
       );
       await waitFor(() =>
-        expect(screen.getByTestId('bottom-extra').textContent).toContain('0.0 °C'),
+        expect(screen.getByTestId('bottom-extra').textContent).toContain('0,0 °C'),
       );
       expect(screen.getByTestId('temp-sensor-sospechoso')).toBeInTheDocument();
       expect(screen.getByTestId('bottom-extra').textContent).toContain('revisar sensor');
@@ -499,7 +499,7 @@ describe('VehiculoLiveRoute', () => {
       fuel_pct: null,
     };
 
-    it('temperatura_ambiente_c presente → "X.X °C" + atribución Google obligatoria', async () => {
+    it('temperatura_ambiente_c presente → "X,X °C" + atribución Google obligatoria', async () => {
       vi.spyOn(api, 'get').mockResolvedValueOnce({
         vehicle_id: 'veh-123',
         plate: 'ABCD12',
@@ -513,7 +513,7 @@ describe('VehiculoLiveRoute', () => {
         </Wrapper>,
       );
       await waitFor(() =>
-        expect(screen.getByTestId('bottom-extra').textContent).toContain('17.5 °C'),
+        expect(screen.getByTestId('bottom-extra').textContent).toContain('17,5 °C'),
       );
       const text = screen.getByTestId('bottom-extra').textContent ?? '';
       expect(text).toContain('Temp. ambiente'); // distinta de "Temp. carga"

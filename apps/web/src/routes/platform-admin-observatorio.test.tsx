@@ -18,6 +18,9 @@ vi.mock('@tanstack/react-router', () => ({
 }));
 
 const get = vi.fn();
+// El marco del panel lee `/me`; aquí `api.get` solo devuelve el observatorio.
+vi.mock('../hooks/use-me.js', () => ({ useMe: () => ({ data: undefined }) }));
+
 vi.mock('../lib/api-client.js', () => ({
   api: { get: (...a: unknown[]) => get(...a) },
   ApiError: class ApiError extends Error {

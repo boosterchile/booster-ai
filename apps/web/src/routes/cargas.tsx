@@ -77,6 +77,7 @@ import {
   regionLabel,
 } from '../lib/etiquetas-carga.js';
 import { type EvidenciaEntrega, faseDeViaje, textoFase } from '../lib/fase-viaje.js';
+import { formatoDecimal } from '../lib/formato-decimal.js';
 import { publicTrackingShareUrl } from '../lib/live-tracking.js';
 import { logger } from '../lib/logger.js';
 import {
@@ -916,6 +917,15 @@ export function formDesdeDetalle(t: TripDetail): TripFormValues {
         }
       : {}),
   };
+}
+
+/** Los estados con que el API entrega la posición (`POSITION_VISIBLE_STATUSES`). */
+const ESTADOS_CON_UBICACION: ReadonlySet<TripStatus> = new Set(['asignado', 'en_proceso']);
+
+/** «464,85 km», o la raya si no hay distancia. */
+function textoKm(km: string | null): string {
+  const texto = km ? formatoDecimal(km, { max: 2 }) : null;
+  return texto ? `${texto} km` : '—';
 }
 
 const DOS_HORAS_MS = 2 * 60 * 60 * 1000;
@@ -2583,7 +2593,10 @@ function CargaDetallePage({ me }: { me: MeOnboarded }) {
           {/* HERO: ubicación del vehículo si hay assignment con Teltonika.
               Aparece arriba de todo para que el shipper vea inmediatamente
               dónde va su carga sin scrollear. */}
-          {tripQ.data.assignment?.vehicle_plate && (
+          {/* Solo con el viaje en curso: fuera de eso el API no entrega la
+              posición y el bloque decía «Sin posición GPS aún» sobre una carga
+              ya entregada (`.specs/defectos-recorrido-2026-12-08` SC3). */}
+          {tripQ.data.assignment?.vehicle_plate && ESTADOS_CON_UBICACION.has(trip.status) && (
             <DataCard title="Ubicación del vehículo">
               <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
                 <div className="text-neutral-600 text-sm">
@@ -2754,14 +2767,10 @@ function CargaDetallePage({ me }: { me: MeOnboarded }) {
             <DataCard title="Métricas ESG">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <DataRow label="Distancia estimada">
-                  {tripQ.data.metrics.distance_km_estimated
-                    ? `${tripQ.data.metrics.distance_km_estimated} km`
-                    : '—'}
+                  {textoKm(tripQ.data.metrics.distance_km_estimated)}
                 </DataRow>
                 <DataRow label="Distancia real">
-                  {tripQ.data.metrics.distance_km_actual
-                    ? `${tripQ.data.metrics.distance_km_actual} km`
-                    : '—'}
+                  {textoKm(tripQ.data.metrics.distance_km_actual)}
                 </DataRow>
                 {/* La proyección previa al viaje es siempre «Estimado»; la del
                     cierre lleva la presentación de ADR-091 que calcula el API. */}
