@@ -1,7 +1,7 @@
-import { and, desc, inArray } from 'drizzle-orm';
+import { type SQL, sql } from 'drizzle-orm';
+import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { posicionesMovilConductor, telemetryPoints } from '../db/schema.js';
-import { coordenadaGpsValidaSql } from './coordenada-gps.js';
 
 /**
  * Última posición conocida de un conjunto de vehículos, cada uno desde la
@@ -23,125 +23,157 @@ export interface UltimoPunto {
   angle_deg: number | null;
 }
 
+/**
+ * Lo que devuelve cada búsqueda: una fila por clave (id de vehículo o IMEI)
+ * que tenga al menos una posición. La base entrega `numeric` como texto.
+ */
+const filaUltimoPuntoSchema = z.object({
+  clave: z.string(),
+  timestamp_device: z.coerce.date(),
+  latitude: z.string().nullable(),
+  longitude: z.string().nullable(),
+  speed_kmh: z.union([z.number(), z.string()]).nullable(),
+  angle_deg: z.number().nullable(),
+});
+
+function leerFilas(resultado: { rows: unknown[] }): Map<string, UltimoPunto> {
+  const porClave = new Map<string, UltimoPunto>();
+  for (const fila of z.array(filaUltimoPuntoSchema).parse(resultado.rows)) {
+    porClave.set(fila.clave, {
+      timestamp_device: fila.timestamp_device,
+      latitude: fila.latitude,
+      longitude: fila.longitude,
+      speed_kmh: fila.speed_kmh == null ? null : Number(fila.speed_kmh),
+      angle_deg: fila.angle_deg,
+    });
+  }
+  return porClave;
+}
+
+/** Las claves como filas de una tabla `v(clave)`, cada una un parámetro. */
+function tablaDeClaves(claves: readonly string[], tipo: 'uuid' | 'text'): SQL {
+  const lista = sql.join(
+    claves.map((clave) => sql`${clave}`),
+    sql`, `,
+  );
+  return sql`unnest(ARRAY[${lista}]::${sql.raw(tipo)}[]) AS v(clave)`;
+}
+
+/**
+ * Última posición VÁLIDA de `telemetria_puntos` por cada clave, buscando por
+ * `columna` (id de vehículo o IMEI).
+ *
+ * Una búsqueda por clave con LATERAL y LIMIT 1: cada una baja por el índice
+ * parcial (`idx_telemetria_vehiculo_gps_valido` o `idx_telemetria_imei_gps_valido`)
+ * y lee una fila. Un `DISTINCT ON` sobre todos los puntos recorría la tabla
+ * entera y la ordenaba en disco (5 s en prod para 9 camiones; así, 6 ms).
+ *
+ * El filtro descarta null y "null island" (0,0). El 0 va literal: el índice
+ * parcial predica `<> 0` y un parámetro no implica ese predicado.
+ */
+async function ultimosPuntosDeTelemetria(
+  db: Db,
+  columna: typeof telemetryPoints.vehicleId | typeof telemetryPoints.imei,
+  claves: readonly string[],
+  tipo: 'uuid' | 'text',
+): Promise<Map<string, UltimoPunto>> {
+  if (claves.length === 0) {
+    return new Map();
+  }
+  const t = telemetryPoints;
+  // rls-allowlist: los ids e IMEI vienen de vehículos que la ruta llamadora ya acotó a su empresa.
+  const resultado: { rows: unknown[] } = await db.execute(sql`
+    SELECT v.clave AS clave, p.*
+    FROM ${tablaDeClaves(claves, tipo)}
+    CROSS JOIN LATERAL (
+      SELECT
+        ${t.timestampDevice} AS timestamp_device,
+        ${t.latitude} AS latitude,
+        ${t.longitude} AS longitude,
+        ${t.speedKmh} AS speed_kmh,
+        ${t.angleDeg} AS angle_deg
+      FROM ${t}
+      WHERE ${columna} = v.clave
+        AND ${t.latitude} IS NOT NULL
+        AND ${t.longitude} IS NOT NULL
+        AND ${t.latitude} <> 0
+        AND ${t.longitude} <> 0
+      ORDER BY ${t.timestampDevice} DESC
+      LIMIT 1
+    ) p
+  `);
+  return leerFilas(resultado);
+}
+
+/** Última posición del GPS del teléfono por vehículo (D2), para los que no tienen equipo. */
+async function ultimosPuntosDelTelefono(
+  db: Db,
+  vehiculoIds: readonly string[],
+): Promise<Map<string, UltimoPunto>> {
+  if (vehiculoIds.length === 0) {
+    return new Map();
+  }
+  const m = posicionesMovilConductor;
+  // rls-allowlist: los ids vienen de vehículos que la ruta llamadora ya acotó a su empresa.
+  const resultado: { rows: unknown[] } = await db.execute(sql`
+    SELECT v.clave AS clave, p.*
+    FROM ${tablaDeClaves(vehiculoIds, 'uuid')}
+    CROSS JOIN LATERAL (
+      SELECT
+        ${m.timestampDevice} AS timestamp_device,
+        ${m.latitude} AS latitude,
+        ${m.longitude} AS longitude,
+        ${m.speedKmh} AS speed_kmh,
+        ${m.headingDeg} AS angle_deg
+      FROM ${m}
+      WHERE ${m.vehicleId} = v.clave
+      ORDER BY ${m.timestampDevice} DESC
+      LIMIT 1
+    ) p
+  `);
+  return leerFilas(resultado);
+}
+
 /** Devuelve la última posición por id de vehículo. Sin posición, el id no está. */
 export async function ultimasPosicionesDeVehiculos(
   db: Db,
   vehicleRows: readonly VehiculoConEquipo[],
 ): Promise<Map<string, UltimoPunto>> {
-  type LastPoint = UltimoPunto;
-  // D1/D2 — Particionamos los vehículos en tres grupos:
-  //   - withOwnDevice: tienen teltonika_imei propio → lookup por
-  //     vehicle_id (path histórico, eficiente con indice ya existente).
-  //   - withMirrorImei: solo tienen espejo → lookup por imei. Su data
-  //     pertenece al stream de otro vehículo físico (demo o redundancia).
-  //   - withoutDevice: sin Teltonika → lookup en posiciones_movil_conductor
-  //     por vehicle_id (D2 browser GPS).
-  const withOwnDevice = vehicleRows.filter((v) => v.teltonika_imei != null);
-  const withMirrorImei = vehicleRows.filter(
+  // D1/D2 — tres grupos, cada uno con su fuente:
+  //   - equipo propio → telemetría por id de vehículo.
+  //   - solo espejo → telemetría por IMEI: su dato es del stream de otro
+  //     vehículo físico (demo o redundancia).
+  //   - sin equipo → GPS del teléfono del conductor.
+  const conEquipo = vehicleRows.filter((v) => v.teltonika_imei != null);
+  const conEspejo = vehicleRows.filter(
     (v) => v.teltonika_imei == null && v.teltonika_imei_espejo != null,
   );
-  const withoutDevice = vehicleRows.filter(
+  const sinEquipo = vehicleRows.filter(
     (v) => v.teltonika_imei == null && v.teltonika_imei_espejo == null,
   );
-
-  const ownVehicleIds = withOwnDevice.map((v) => v.id);
-  const ownLastPoints =
-    ownVehicleIds.length === 0
-      ? []
-      : await db
-          .selectDistinctOn([telemetryPoints.vehicleId], {
-            vehicle_id: telemetryPoints.vehicleId,
-            timestamp_device: telemetryPoints.timestampDevice,
-            latitude: telemetryPoints.latitude,
-            longitude: telemetryPoints.longitude,
-            speed_kmh: telemetryPoints.speedKmh,
-            angle_deg: telemetryPoints.angleDeg,
-          })
-          .from(telemetryPoints)
-          // Última posición VÁLIDA por vehículo: descarta null + "null island"
-          // (0,0) para que el marcador de flota no caiga en el Golfo de Guinea.
-          .where(
-            and(
-              inArray(telemetryPoints.vehicleId, ownVehicleIds),
-              coordenadaGpsValidaSql(telemetryPoints.latitude, telemetryPoints.longitude),
-            ),
-          )
-          .orderBy(telemetryPoints.vehicleId, desc(telemetryPoints.timestampDevice));
-  const lastByVehicleId = new Map<string, LastPoint>();
-  for (const p of ownLastPoints) {
-    if (p.vehicle_id != null) {
-      lastByVehicleId.set(p.vehicle_id, p);
-    }
-  }
-
-  const mirrorImeis = [
-    ...new Set(
-      withMirrorImei.map((v) => v.teltonika_imei_espejo).filter((x): x is string => x != null),
-    ),
+  const imeisEspejo = [
+    ...new Set(conEspejo.map((v) => v.teltonika_imei_espejo).filter((x): x is string => x != null)),
   ];
-  const mirrorLastPoints =
-    mirrorImeis.length === 0
-      ? []
-      : await db
-          .selectDistinctOn([telemetryPoints.imei], {
-            imei: telemetryPoints.imei,
-            timestamp_device: telemetryPoints.timestampDevice,
-            latitude: telemetryPoints.latitude,
-            longitude: telemetryPoints.longitude,
-            speed_kmh: telemetryPoints.speedKmh,
-            angle_deg: telemetryPoints.angleDeg,
-          })
-          .from(telemetryPoints)
-          .where(
-            and(
-              inArray(telemetryPoints.imei, mirrorImeis),
-              coordenadaGpsValidaSql(telemetryPoints.latitude, telemetryPoints.longitude),
-            ),
-          )
-          .orderBy(telemetryPoints.imei, desc(telemetryPoints.timestampDevice));
-  const lastByImei = new Map<string, LastPoint>();
-  for (const p of mirrorLastPoints) {
-    lastByImei.set(p.imei, p);
-  }
 
-  // D2 — Browser GPS lookup para vehículos sin Teltonika.
-  const noDeviceVehicleIds = withoutDevice.map((v) => v.id);
-  const browserLastPoints =
-    noDeviceVehicleIds.length === 0
-      ? []
-      : await db
-          .selectDistinctOn([posicionesMovilConductor.vehicleId], {
-            vehicle_id: posicionesMovilConductor.vehicleId,
-            timestamp_device: posicionesMovilConductor.timestampDevice,
-            latitude: posicionesMovilConductor.latitude,
-            longitude: posicionesMovilConductor.longitude,
-            speed_kmh: posicionesMovilConductor.speedKmh,
-            heading_deg: posicionesMovilConductor.headingDeg,
-          })
-          .from(posicionesMovilConductor)
-          .where(inArray(posicionesMovilConductor.vehicleId, noDeviceVehicleIds))
-          .orderBy(
-            posicionesMovilConductor.vehicleId,
-            desc(posicionesMovilConductor.timestampDevice),
-          );
-  const browserByVehicleId = new Map<string, LastPoint>();
-  for (const p of browserLastPoints) {
-    browserByVehicleId.set(p.vehicle_id, {
-      timestamp_device: p.timestamp_device,
-      latitude: p.latitude,
-      longitude: p.longitude,
-      speed_kmh: p.speed_kmh != null ? Number.parseFloat(p.speed_kmh) : null,
-      angle_deg: p.heading_deg,
-    });
-  }
+  const porVehiculo = await ultimosPuntosDeTelemetria(
+    db,
+    telemetryPoints.vehicleId,
+    conEquipo.map((v) => v.id),
+    'uuid',
+  );
+  const porImei = await ultimosPuntosDeTelemetria(db, telemetryPoints.imei, imeisEspejo, 'text');
+  const porTelefono = await ultimosPuntosDelTelefono(
+    db,
+    sinEquipo.map((v) => v.id),
+  );
 
   const posiciones = new Map<string, UltimoPunto>();
   for (const v of vehicleRows) {
     const punto = v.teltonika_imei
-      ? lastByVehicleId.get(v.id)
+      ? porVehiculo.get(v.id)
       : v.teltonika_imei_espejo
-        ? lastByImei.get(v.teltonika_imei_espejo)
-        : browserByVehicleId.get(v.id);
+        ? porImei.get(v.teltonika_imei_espejo)
+        : porTelefono.get(v.id);
     if (punto) {
       posiciones.set(v.id, punto);
     }
