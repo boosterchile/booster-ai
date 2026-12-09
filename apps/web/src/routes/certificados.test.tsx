@@ -182,6 +182,8 @@ describe('CertificadosRoute', () => {
     renderRoute();
     const tabla = await screen.findByRole('table');
     const linea = within(tabla).getByText(/GPS del celular del conductor \(cobertura 100 %\)/);
+    // .specs/defectos-recorrido-2026-12-08 SC5: sin siglas internas para el cliente.
+    expect(linea).toHaveAttribute('title', 'Método de cálculo');
     expect(linea).toBeInTheDocument();
     // La fila muestra la línea tal cual llegó: vocabulario cerrado del API.
     expect(linea.closest('tr')?.textContent).not.toMatch(/verificable/i);

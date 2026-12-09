@@ -1023,6 +1023,92 @@ describe('CargasDetalleRoute', () => {
     expect(link).toHaveAttribute('href', `http://localhost:3000/tracking/${token}`);
   });
 
+  // .specs/defectos-recorrido-2026-12-08 SC3 y SC6
+  function detalleCon(status: string) {
+    return {
+      trip_request: {
+        id: 'trip-1',
+        tracking_code: 'BST-999',
+        status,
+        origin_address_raw: 'A',
+        origin_region_code: 'XIII',
+        destination_address_raw: 'B',
+        destination_region_code: 'V',
+        cargo_type: 'carga_seca',
+        cargo_weight_kg: 5000,
+        cargo_volume_m3: null,
+        pickup_window_start: null,
+        pickup_window_end: null,
+        created_at: '2026-05-10T10:00:00Z',
+      },
+      events: [],
+      assignment: {
+        id: 'a1',
+        status,
+        agreed_price_clp: 1000,
+        accepted_at: '2026-05-10T11:00:00Z',
+        picked_up_at: null,
+        delivered_at: null,
+        cancelled_at: null,
+        empresa_id: 'e2',
+        empresa_legal_name: 'Van Oosterwyk',
+        vehicle_id: 'v1',
+        vehicle_plate: 'ABCD12',
+        vehicle_type: 'camion',
+        driver_user_id: null,
+        driver_name: null,
+        ubicacion_actual: null,
+        public_tracking_token: null,
+      },
+      metrics: {
+        distance_km_estimated: '464.85',
+        distance_km_actual: '1250.50',
+        carbon_emissions_kgco2e_estimated: '40.000',
+        carbon_emissions_kgco2e_actual: '39.120',
+        precision_method: 'modelado',
+        glec_version: 'v3.0',
+        route_data_source: 'movil_gps',
+        coverage_pct: '96.40',
+        certification_level: 'secundario_modeled',
+        linea_metodo: 'Distancia medida · Consumo modelado',
+        certificate_pdf_url: null,
+        certificate_sha256: null,
+        certificate_kms_key_version: null,
+        certificate_issued_at: null,
+      },
+    };
+  }
+
+  it.each(['entregado', 'cancelado'])(
+    'carga en %s → no muestra «Ubicación del vehículo» ni «Ver en vivo»',
+    async (status) => {
+      vi.spyOn(api, 'get').mockResolvedValueOnce(detalleCon(status));
+      providedContext = { kind: 'onboarded', me: makeMe(true) };
+      wrap(<CargasDetalleRoute />);
+      expect(await screen.findByText('Método de cálculo')).toBeInTheDocument();
+      expect(screen.queryByText('Ubicación del vehículo')).toBeNull();
+      expect(screen.queryByRole('link', { name: /Ver en vivo/ })).toBeNull();
+    },
+  );
+
+  it.each(['asignado', 'en_proceso'])(
+    'carga en %s → muestra «Ubicación del vehículo»',
+    async (status) => {
+      vi.spyOn(api, 'get').mockResolvedValueOnce(detalleCon(status));
+      providedContext = { kind: 'onboarded', me: makeMe(true) };
+      wrap(<CargasDetalleRoute />);
+      expect(await screen.findByText('Ubicación del vehículo')).toBeInTheDocument();
+    },
+  );
+
+  it('las distancias se escriben con coma decimal y punto de miles', async () => {
+    vi.spyOn(api, 'get').mockResolvedValueOnce(detalleCon('entregado'));
+    providedContext = { kind: 'onboarded', me: makeMe(true) };
+    wrap(<CargasDetalleRoute />);
+    expect(await screen.findByText('464,85 km')).toBeInTheDocument();
+    expect(screen.getByText('1.250,5 km')).toBeInTheDocument();
+  });
+
   it('con métricas → muestra «Método de cálculo» con la línea que entrega el API (ADR-077 §4)', async () => {
     vi.spyOn(api, 'get').mockResolvedValueOnce({
       trip_request: {
