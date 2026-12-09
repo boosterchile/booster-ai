@@ -3,6 +3,7 @@ import { levelOnlyTruckPoints } from '@booster-ai/fuel-deviation/fixture-level-o
 import {
   type AnalisisCombustible,
   type DeteccionFuente,
+  MARGEN_CONTEXTO_COMBUSTIBLE_HORAS,
   VERSION_METODO_COMBUSTIBLE,
   analisisCombustibleSchema,
 } from '@booster-ai/shared-schemas';
@@ -204,6 +205,7 @@ describe('armarAnalisisCombustible', () => {
     const s = honestCycles(camion(), 3);
     const analisis = armar(s, {
       cargas: [{ id: 'vieja', cargadaEn: new Date('2026-10-20T12:00:00Z'), litros: 300 }],
+      desde: new Date('2026-10-15T12:00:00Z'),
     });
     expect(analisis.balance_mes).toBeNull();
     expect(analisis.cargas.map((c) => c.carga_id)).toEqual(['vieja']);
@@ -279,8 +281,8 @@ describe('consumo por nivel en el análisis (plan 3c)', () => {
     expect(armar(camion().drive(60, 60, 20)).consumo_nivel).toBeNull();
   });
 
-  it('la versión del método es la 10: la recuperación se mira hasta 90 minutos', () => {
-    expect(VERSION_METODO_COMBUSTIBLE).toBe(10);
+  it('la versión del método es la 11: lee un margen de contexto antes de la ventana', () => {
+    expect(VERSION_METODO_COMBUSTIBLE).toBe(11);
   });
 });
 
@@ -610,14 +612,89 @@ describe('analizarCombustibleFlota', () => {
         guardar,
       },
     });
+    // La serie se lee con un día de margen antes de la ventana.
     expect(leerSerie).toHaveBeenCalledWith(
       'v-3',
-      new Date('2026-10-30T12:00:00Z'),
+      new Date('2026-10-29T12:00:00Z'),
       new Date('2026-11-29T12:00:00Z'),
     );
+    expect(guardar.mock.calls[0]?.[0].analisis.desde).toBe('2026-10-30T12:00:00.000Z');
     expect(guardar.mock.calls[0]?.[0].analisis.calibracion.capacidad_declarada_l).toBe(760);
     expect(guardar.mock.calls[0]?.[0].empresaId).toBe('e-2');
     expect(guardar.mock.calls[0]?.[0].analisis.fuente_combustible_can).toBe('89');
+  });
+});
+
+describe('margen de contexto antes de la ventana (.specs/desviaciones-borde-ventana)', () => {
+  const MIN = 60_000;
+  const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+
+  it('el margen es de 24 horas', () => {
+    expect(MARGEN_CONTEXTO_COMBUSTIBLE_HORAS).toBe(24);
+  });
+
+  it('el censo se lee de la ventana; la serie y las cargas, desde un día antes', async () => {
+    const leerCenso = vi.fn().mockResolvedValue(CENSO_CONTADOR_Y_NIVEL);
+    const leerSerie = vi.fn().mockResolvedValue([]);
+    const leerCargas = vi.fn().mockResolvedValue([]);
+    await analizarCombustibleFlota({
+      ahora: new Date('2026-11-29T12:00:00Z'),
+      logger,
+      deps: {
+        listarVehiculos: async () => [
+          { id: 'v-1', empresaId: 'e-1', capacidadEstanqueL: 560, fuenteCombustibleCan: '83' },
+        ],
+        leerCenso,
+        leerSerie,
+        leerCargas,
+        guardar: vi.fn().mockResolvedValue(undefined),
+      },
+    });
+    const hasta = new Date('2026-11-29T12:00:00Z');
+    expect(leerCenso).toHaveBeenCalledWith('v-1', new Date('2026-10-30T12:00:00Z'), hasta);
+    expect(leerSerie).toHaveBeenCalledWith('v-1', new Date('2026-10-29T12:00:00Z'), hasta);
+    expect(leerCargas).toHaveBeenCalledWith('v-1', new Date('2026-10-29T12:00:00Z'), hasta);
+  });
+
+  it('una detención que empieza antes de la ventana no es una desviación de esta ventana', () => {
+    const s = honestCycles(camion(), 4);
+    s.refuel(560).drive(240, 70, 32);
+    const inicio = s.nowMs + MIN;
+    s.stop(40, { extractL: 60 }).drive(240, 70, 32);
+    honestCycles(s, 1);
+    expect(armar(s).desviaciones.map((d) => d.desde)).toEqual([new Date(inicio).toISOString()]);
+    const conMargen = armar(s, { desde: new Date(inicio + 10 * MIN) });
+    expect(conMargen.desviaciones).toEqual([]);
+    expect(conMargen.movimientos.some((m) => m.desde === new Date(inicio).toISOString())).toBe(
+      false,
+    );
+  });
+
+  it('los puntos, el resumen y la serie del nivel cuentan la ventana, no el margen', () => {
+    const s = honestCycles(camion(), 2).drive(30, 70, 32);
+    const desde = new Date(s.nowMs + MIN);
+    honestCycles(s, 2);
+    const dentro = s.points.filter((p) => p.tMs >= desde.getTime());
+    const conMargen = armar(s, { desde });
+    const solo = armar(s, { puntos: dentro, desde });
+    expect(conMargen.puntos).toBe(dentro.length);
+    expect(conMargen.desde).toBe(desde.toISOString());
+    expect(conMargen.resumen.km).toBe(solo.resumen.km);
+    expect(conMargen.resumen.detenciones_detectadas).toBe(solo.resumen.detenciones_detectadas);
+    expect(conMargen.serie_nivel).toEqual(solo.serie_nivel);
+    // Los litros dependen de la calibración, que sí usa el margen: se comparan los tramos.
+    expect(conMargen.consumo_nivel?.tramos).toBe(solo.consumo_nivel?.tramos);
+    expect(conMargen.consumo_nivel?.km).toBe(solo.consumo_nivel?.km);
+  });
+
+  it('una carga registrada en el margen calibra, pero no se lista entre las cargas de la ventana', () => {
+    const s = honestCycles(camion(), 2);
+    const cargadaEn = new Date(s.nowMs - 60 * MIN);
+    const desde = new Date(s.nowMs + MIN);
+    honestCycles(s, 2);
+    const cargas: CargaParaAnalisis[] = [{ id: 'c-margen', cargadaEn, litros: 300 }];
+    expect(armar(s, { cargas }).cargas.map((c) => c.carga_id)).toEqual(['c-margen']);
+    expect(armar(s, { cargas, desde }).cargas).toEqual([]);
   });
 });
 
