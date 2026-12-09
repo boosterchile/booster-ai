@@ -2,7 +2,7 @@
 
 **Slug:** `desviaciones-borde-ventana`
 **Pedido:** PO, 2026-12-09: «Investiga por qué nacen desviaciones en el borde de la ventana» y, con la causa a la vista, «Sí, escríbela».
-**Estado:** borrador. Pendiente de que el PO acepte D1 a D3.
+**Estado:** aceptada por el PO el 2026-12-09 («Sí, como vienen»): D1 a D3 con la opción recomendada (margen de 24 h, versión 11, las tres filas se resuelven desde el panel).
 **No cambia:** los umbrales del método (candidata, confirmación, alcance del balance de 6 h); la ventana de 30 días que ve el cliente; la regla de que el cliente ve solo lo confirmado o lo que Booster resolvió (D1 de `.specs/desviacion-combustible-confiable`); las marcas de `.specs/desviaciones-fuera-del-metodo`.
 **Se apoya en:** `.specs/desviaciones-fuera-del-metodo` (la marca `cerrada_por_antiguedad`), `.specs/metodo-combustible-cobertura` (el balance antes y después), `.specs/informe-combustible-descargable` (las desviaciones guardadas).
 
