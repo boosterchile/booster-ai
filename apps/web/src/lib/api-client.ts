@@ -26,10 +26,31 @@ export class ApiError extends Error {
   }
 }
 
-const ACTIVE_EMPRESA_KEY = 'booster.activeEmpresaId';
+export const ACTIVE_EMPRESA_KEY = 'booster.activeEmpresaId';
+/**
+ * `uid` de Firebase de quien eligió la empresa activa. El navegador guarda una
+ * sola empresa para todas las pestañas y todos los usuarios que entren en él:
+ * sin dueño, quien entra después manda la empresa del anterior
+ * (`.specs/cambio-de-cuenta-mismo-navegador`).
+ */
+const ACTIVE_EMPRESA_OWNER_KEY = 'booster.activeEmpresaUid';
 
+/**
+ * Empresa activa del usuario en sesión. Si la guardada es de otro usuario,
+ * `null`: el pedido sale sin `X-Empresa-Id` aunque `reconciliarEmpresaActiva`
+ * todavía no haya corrido.
+ */
 export function getActiveEmpresaId(): string | null {
-  return localStorage.getItem(ACTIVE_EMPRESA_KEY);
+  const empresaId = localStorage.getItem(ACTIVE_EMPRESA_KEY);
+  if (empresaId === null) {
+    return null;
+  }
+  const owner = localStorage.getItem(ACTIVE_EMPRESA_OWNER_KEY);
+  const uid = firebaseAuth.currentUser?.uid;
+  if (owner !== null && uid !== undefined && owner !== uid) {
+    return null;
+  }
+  return empresaId;
 }
 
 const activeEmpresaListeners = new Set<() => void>();
@@ -46,14 +67,63 @@ export function subscribeActiveEmpresaId(listener: () => void): () => void {
   };
 }
 
-export function setActiveEmpresaId(empresaId: string | null): void {
-  if (empresaId === null) {
-    localStorage.removeItem(ACTIVE_EMPRESA_KEY);
-  } else {
-    localStorage.setItem(ACTIVE_EMPRESA_KEY, empresaId);
-  }
+/**
+ * Avisa a los suscriptores sin escribir. Para cuando el valor ya cambió por
+ * fuera de esta pestaña (`lib/empresa-entre-pestanas.ts`).
+ */
+export function avisarEmpresaActiva(): void {
   for (const listener of activeEmpresaListeners) {
     listener();
+  }
+}
+
+export function setActiveEmpresaId(empresaId: string | null): void {
+  const uid = firebaseAuth.currentUser?.uid;
+  if (empresaId === null) {
+    localStorage.removeItem(ACTIVE_EMPRESA_KEY);
+    localStorage.removeItem(ACTIVE_EMPRESA_OWNER_KEY);
+  } else {
+    localStorage.setItem(ACTIVE_EMPRESA_KEY, empresaId);
+    if (uid === undefined) {
+      localStorage.removeItem(ACTIVE_EMPRESA_OWNER_KEY);
+    } else {
+      localStorage.setItem(ACTIVE_EMPRESA_OWNER_KEY, uid);
+    }
+  }
+  avisarEmpresaActiva();
+}
+
+/**
+ * Deja la empresa guardada coherente con el usuario que Firebase acaba de
+ * informar. La llama `useAuth` en cada cambio de sesión, también el primero
+ * de la pestaña.
+ *
+ *   - Sin sesión: no toca nada. Quien vuelve a entrar con el mismo usuario
+ *     conserva su empresa; «Salir» ya la borra por su cuenta.
+ *   - Empresa de otro usuario: se borra y se avisa.
+ *   - Empresa sin dueño (guardada antes de que existiera el dueño): queda del
+ *     usuario en sesión. Si no era suya, `useMe` la borra al primer 403.
+ */
+export function reconciliarEmpresaActiva(uid: string | null): void {
+  if (uid === null) {
+    return;
+  }
+  const empresaId = localStorage.getItem(ACTIVE_EMPRESA_KEY);
+  const owner = localStorage.getItem(ACTIVE_EMPRESA_OWNER_KEY);
+  if (empresaId === null) {
+    if (owner !== null) {
+      localStorage.removeItem(ACTIVE_EMPRESA_OWNER_KEY);
+    }
+    return;
+  }
+  if (owner === null) {
+    localStorage.setItem(ACTIVE_EMPRESA_OWNER_KEY, uid);
+    return;
+  }
+  if (owner !== uid) {
+    localStorage.removeItem(ACTIVE_EMPRESA_KEY);
+    localStorage.removeItem(ACTIVE_EMPRESA_OWNER_KEY);
+    avisarEmpresaActiva();
   }
 }
 

@@ -18,7 +18,7 @@ import {
   updateProfile,
 } from 'firebase/auth';
 import { useEffect, useRef, useState } from 'react';
-import { setActiveEmpresaId } from '../lib/api-client.js';
+import { reconciliarEmpresaActiva, setActiveEmpresaId } from '../lib/api-client.js';
 import { firebaseAuth, googleProvider } from '../lib/firebase.js';
 import { volverAlPanel } from '../lib/vista-admin.js';
 
@@ -66,6 +66,11 @@ export function useAuth(): AuthState {
       if (previousUid !== undefined && previousUid !== newUid) {
         queryClient.clear();
       }
+      // La empresa activa se guarda una vez por navegador. Si es de otro
+      // usuario se borra acá, también en el bootstrap: la sesión pudo cambiar
+      // en otra pestaña o por un enlace que entra sin pasar por «Salir»
+      // (`.specs/cambio-de-cuenta-mismo-navegador` SC2).
+      reconciliarEmpresaActiva(newUid);
       previousUidRef.current = newUid;
       setUser(next);
       setLoading(false);
