@@ -1,5 +1,5 @@
 import type { Logger } from '@booster-ai/logger';
-import type { DeteccionFuente } from '@booster-ai/shared-schemas';
+import { type DeteccionFuente, analisisCombustibleSchema } from '@booster-ai/shared-schemas';
 import { describe, expect, it, vi } from 'vitest';
 import { armarAnalisisCombustible } from './analisis-combustible.js';
 import {
@@ -632,6 +632,50 @@ describe('listarTrayectosTeltonika', () => {
       fuenteCombustible: 'consumo_can',
     });
     expect(lista.vehiculos[0]?.combustible).toBe('consumo_can');
+  });
+
+  it('valida el análisis guardado una vez por vehículo, no por punto (.specs/ficha-vehiculo-lectura-rapida, SC1)', async () => {
+    const t0 = Date.parse('2026-09-02T12:00:00.000Z');
+    const validar = vi.spyOn(analisisCombustibleSchema, 'safeParse');
+    async function validacionesCon(cantidad: number) {
+      const db = makeDb(
+        [
+          {
+            id: VEHICULO,
+            plate: 'KFKW23',
+            empresaId: EMPRESA,
+            analisis: analisisCon('contador_y_nivel'),
+            capacidadEstanqueL: 560,
+          },
+        ],
+        Array.from({ length: cantidad }, (_, i) => ({
+          vehicleId: VEHICULO,
+          timestampDevice: new Date(t0 + (cantidad - i) * 30_000),
+          latitude: '-33.45',
+          longitude: '-70.66',
+          speedKmh: 40,
+          ioData: { '239': 1, '240': 1, '83': 144000 + (cantidad - i) * 10, '89': 50 },
+        })),
+      );
+      validar.mockClear();
+      const lectura = await leerTrayectosDeLaFlota({
+        db: db.db,
+        logger,
+        empresaId: EMPRESA,
+        desde,
+        hasta,
+      });
+      expect(lectura.puntosLeidos).toBe(cantidad);
+      return validar.mock.calls.length;
+    }
+    try {
+      const conDos = await validacionesCon(2);
+      const conDoscientos = await validacionesCon(200);
+      expect(conDoscientos).toBe(conDos);
+      expect(conDos).toBeLessThanOrEqual(2);
+    } finally {
+      validar.mockRestore();
+    }
   });
 
   it('sin análisis guardado no hay fuente: no inventa litros', async () => {
