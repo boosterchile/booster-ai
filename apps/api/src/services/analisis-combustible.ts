@@ -35,6 +35,7 @@ import {
   type FuenteDetectada,
   type LecturaMovimiento,
   type LugarCombustible,
+  MARGEN_CONTEXTO_COMBUSTIBLE_HORAS,
   MAX_VALORES_SERIE_NIVEL,
   type MotivoDesviacion,
   type MotivoMovimiento,
@@ -637,10 +638,18 @@ export function armarAnalisisYDesviaciones(opts: OpcionesAnalisis): {
   desviaciones: DesviacionParaGuardar[];
 } {
   const registros = opts.cargas.map((c) => ({ tMs: c.cargadaEn.getTime(), liters: c.litros }));
+  // Lo anterior a `desde` es el margen de contexto: el método lo usa para
+  // juzgar las primeras detenciones y nada de ahí se informa
+  // (`.specs/desviaciones-borde-ventana`).
+  const desdeMs = opts.desde.getTime();
+  const puntosVentana = opts.puntos.some((p) => p.tMs < desdeMs)
+    ? opts.puntos.filter((p) => p.tMs >= desdeMs)
+    : opts.puntos;
   // Sin contador del motor, las cargas registradas calibran los litros por punto (plan 3d).
   const analisis = analyzeFuel(opts.puntos, {
     declaredCapacityL: opts.capacidadDeclaradaL,
     records: registros,
+    reportFromMs: desdeMs,
   });
   const cal = analisis.calibration;
   const lpp = cal.litersPerPoint;
@@ -664,7 +673,7 @@ export function armarAnalisisYDesviaciones(opts: OpcionesAnalisis): {
   // El período del balance: desde el día 1 del mes, o desde el primer punto de
   // telemetría si el camión empezó a reportar después.
   const inicioMesMs = inicioMesSantiago(opts.ahora).getTime();
-  const inicioPeriodoMs = Math.max(inicioMesMs, opts.puntos[0]?.tMs ?? inicioMesMs);
+  const inicioPeriodoMs = Math.max(inicioMesMs, puntosVentana[0]?.tMs ?? inicioMesMs);
   const cargasDelPeriodo = registros.filter(
     (r) => r.tMs > inicioPeriodoMs && r.tMs <= opts.hasta.getTime(),
   );
@@ -680,7 +689,7 @@ export function armarAnalisisYDesviaciones(opts: OpcionesAnalisis): {
       : null;
 
   // Consumo por nivel: bajadas sostenidas en marcha (plan 3c).
-  const nivel = lpp != null ? levelConsumption(opts.puntos) : null;
+  const nivel = lpp != null ? levelConsumption(puntosVentana) : null;
   const consumoNivel =
     nivel && lpp != null && nivel.legs.length > 0
       ? {
@@ -704,7 +713,7 @@ export function armarAnalisisYDesviaciones(opts: OpcionesAnalisis): {
   }
 
   // Informe del período (`.specs/informe-combustible-descargable`, entrega 1).
-  const informe = periodReport(opts.puntos, analisis, { timeZone: ZONA });
+  const informe = periodReport(opts.puntos, analisis, { timeZone: ZONA, reportFromMs: desdeMs });
   const r = informe.summary;
 
   const b = analisis.stopBalance;
@@ -713,7 +722,7 @@ export function armarAnalisisYDesviaciones(opts: OpcionesAnalisis): {
     calculado_en: opts.ahora.toISOString(),
     desde: opts.desde.toISOString(),
     hasta: opts.hasta.toISOString(),
-    puntos: opts.puntos.length,
+    puntos: puntosVentana.length,
     fuente_combustible_can: opts.fuenteCombustibleCan ?? 'sin_sensor',
     fuente_detectada: opts.deteccion,
     nivel_actual:
@@ -810,17 +819,20 @@ export function armarAnalisisYDesviaciones(opts: OpcionesAnalisis): {
       valores: informe.levelSeries.values.slice(-MAX_VALORES_SERIE_NIVEL),
     },
     lugares: nombrarLugares(informe.places, opts.lugaresConNombre ?? []),
-    cargas: opts.cargas.map((c, i) => {
-      const r = conciliadas[i];
-      return {
-        carga_id: c.id,
-        cargada_en: c.cargadaEn.toISOString(),
-        litros: c.litros,
-        calza: r?.matched ?? false,
-        entregado_l: r?.deliveredL ?? null,
-        incompleta: r?.incomplete ?? false,
-      };
-    }),
+    cargas: opts.cargas
+      .map((c, i) => {
+        const r = conciliadas[i];
+        return {
+          carga_id: c.id,
+          cargada_en: c.cargadaEn.toISOString(),
+          litros: c.litros,
+          calza: r?.matched ?? false,
+          entregado_l: r?.deliveredL ?? null,
+          incompleta: r?.incomplete ?? false,
+        };
+      })
+      // Las del margen calibran y concilian, pero no son cargas de la ventana.
+      .filter((_, i) => (opts.cargas[i]?.cargadaEn.getTime() ?? desdeMs) >= desdeMs),
   };
 
   const ptsPor100Km = r.levelDropKm > 0 ? (100 * r.levelDropPts) / r.levelDropKm : null;
@@ -935,6 +947,8 @@ export async function analizarCombustibleFlota(opts: {
 }> {
   const hasta = opts.ahora;
   const desde = new Date(hasta.getTime() - DIAS_ANALISIS_COMBUSTIBLE * MS_DIA);
+  // La serie y las cargas se leen con el margen de contexto; el censo, de la ventana.
+  const desdeLectura = new Date(desde.getTime() - MARGEN_CONTEXTO_COMBUSTIBLE_HORAS * 3_600_000);
   let analizados = 0;
   let fallidos = 0;
   let confirmadas = 0;
@@ -956,9 +970,9 @@ export async function analizarCombustibleFlota(opts: {
       const configurado = (vehiculo.fuenteCombustibleCan ?? 'sin_sensor') !== 'sin_sensor';
       const puntos =
         configurado || deteccion.fuente !== 'ninguna'
-          ? await opts.deps.leerSerie(vehiculo.id, desde, hasta)
+          ? await opts.deps.leerSerie(vehiculo.id, desdeLectura, hasta)
           : [];
-      const cargas = await opts.deps.leerCargas(vehiculo.id, desde, hasta);
+      const cargas = await opts.deps.leerCargas(vehiculo.id, desdeLectura, hasta);
       let lugaresConNombre = lugaresPorEmpresa.get(vehiculo.empresaId);
       if (!lugaresConNombre) {
         lugaresConNombre = (await opts.deps.leerLugaresConNombre?.(vehiculo.empresaId)) ?? [];

@@ -5,9 +5,11 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import * as schema from '../../src/db/schema.js';
 import {
   FILAS_POR_TANDA_SERIE,
+  analizarCombustibleFlota,
   armarAnalisisCombustible,
   combustibleDeVehiculo,
   contadorDetectadoSql,
+  depsAnalisisDb,
   deteccionDesdeCenso,
   guardarAnalisisCombustible,
   leerAnalisisDeEmpresa,
@@ -383,6 +385,63 @@ describe('integration: análisis de combustible (0094)', () => {
       expect(
         await leerCensoFuente(handle.db, vehiculo.id, new Date(T0), new Date(T0 + 60_000)),
       ).toEqual(SIN_COMBUSTIBLE);
+    });
+  });
+
+  describe('margen de contexto (.specs/desviaciones-borde-ventana)', () => {
+    test('el trabajo lee la telemetría del día anterior a la ventana y guarda solo la ventana', async () => {
+      const { vehiculo } = await crearFlota();
+      const imei = vehiculo.imei ?? '';
+      const ahora = new Date('2026-11-29T12:00:00.000Z');
+      const desdeMs = ahora.getTime() - 30 * 86_400_000;
+      const punto = (tMs: number, nivel: number) => ({
+        vehicleId: vehiculo.id,
+        imei,
+        timestampDevice: new Date(tMs),
+        priority: 0,
+        latitude: '-33.45',
+        longitude: '-70.6',
+        speedKmh: 40,
+        ioData: { '89': nivel, '83': 144000 },
+      });
+      await handle.db.insert(schema.telemetryPoints).values([
+        // Más de un día antes de la ventana: no se lee.
+        punto(desdeMs - 25 * 3_600_000, 80),
+        // En el margen: se lee como contexto.
+        punto(desdeMs - 23 * 3_600_000, 79),
+        punto(desdeMs - 60_000, 78),
+        // En la ventana.
+        punto(desdeMs + 60_000, 77),
+        punto(desdeMs + 120_000, 76),
+      ]);
+      const deps = depsAnalisisDb(handle.db);
+      const leidos: number[] = [];
+      const resultado = await analizarCombustibleFlota({
+        ahora,
+        logger: { info: () => undefined, error: () => undefined },
+        deps: {
+          ...deps,
+          // La base de la prueba es compartida: solo este camión.
+          listarVehiculos: async () =>
+            (await deps.listarVehiculos()).filter((v) => v.id === vehiculo.id),
+          leerSerie: async (id, desde, hasta) => {
+            const puntos = await deps.leerSerie(id, desde, hasta);
+            leidos.push(puntos.length);
+            return puntos;
+          },
+        },
+      });
+      expect(resultado.analizados).toBe(1);
+      expect(leidos).toEqual([4]);
+      const guardado = uno(
+        await handle.db
+          .select()
+          .from(schema.analisisCombustible)
+          .where(eq(schema.analisisCombustible.vehiculoId, vehiculo.id)),
+      );
+      expect(guardado.versionMetodo).toBe(VERSION_METODO_COMBUSTIBLE);
+      expect(guardado.desde.toISOString()).toBe(new Date(desdeMs).toISOString());
+      expect((guardado.resultado as { puntos: number }).puntos).toBe(2);
     });
   });
 
