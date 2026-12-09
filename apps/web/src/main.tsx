@@ -3,6 +3,7 @@ import { RouterProvider } from '@tanstack/react-router';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { initAccent } from './hooks/use-accent-preset.js';
+import { sincronizarEmpresaEntrePestanas } from './lib/empresa-entre-pestanas.js';
 import { initErrorReporting, reportError } from './lib/error-reporting.js';
 import { logger } from './lib/logger.js';
 import { installPwaUpdate } from './lib/pwa-update.js';
@@ -47,6 +48,19 @@ const queryClient = new QueryClient({
       refetchOnWindowFocus: false,
       retry: (failureCount) => failureCount < 3,
     },
+  },
+});
+
+// La empresa activa se guarda una vez por navegador: si cambia en otra
+// pestaña, esta la sigue y vuelve al Inicio, igual que la pestaña donde se
+// eligió (`.specs/cambio-de-cuenta-mismo-navegador` SC5).
+sincronizarEmpresaEntrePestanas({
+  queryClient,
+  ventana: window,
+  alCambiar: () => {
+    if (window.location.pathname.startsWith('/app')) {
+      void router.navigate({ to: '/app' });
+    }
   },
 });
 

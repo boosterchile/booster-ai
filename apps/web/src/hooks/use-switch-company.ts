@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 import { setActiveEmpresaId } from '../lib/api-client.js';
 import type { MeResponse } from './use-me.js';
@@ -63,6 +63,26 @@ export function conEmpresaActiva(
   };
 }
 
+/**
+ * Los cuatro pasos del cambio de empresa sobre la caché (ver arriba).
+ * `escribir` es el paso 2: en la pestaña donde se elige, `setActiveEmpresaId`;
+ * en las demás el valor ya cambió y solo se avisa
+ * (`lib/empresa-entre-pestanas.ts`).
+ */
+export async function aplicarEmpresaActiva(
+  queryClient: QueryClient,
+  empresaId: string | null,
+  escribir: () => void,
+): Promise<void> {
+  await queryClient.cancelQueries();
+  escribir();
+  if (empresaId !== null) {
+    queryClient.setQueryData<MeResponse>(['me'], (me) => conEmpresaActiva(me, empresaId));
+  }
+  queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' });
+  await queryClient.invalidateQueries({ queryKey: ['me'] });
+}
+
 export function useSwitchCompany(): UseSwitchCompanyResult {
   const queryClient = useQueryClient();
   const [isPending, setIsPending] = useState(false);
@@ -71,11 +91,7 @@ export function useSwitchCompany(): UseSwitchCompanyResult {
     async (empresaId: string) => {
       setIsPending(true);
       try {
-        await queryClient.cancelQueries();
-        setActiveEmpresaId(empresaId);
-        queryClient.setQueryData<MeResponse>(['me'], (me) => conEmpresaActiva(me, empresaId));
-        queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' });
-        await queryClient.invalidateQueries({ queryKey: ['me'] });
+        await aplicarEmpresaActiva(queryClient, empresaId, () => setActiveEmpresaId(empresaId));
       } finally {
         setIsPending(false);
       }
