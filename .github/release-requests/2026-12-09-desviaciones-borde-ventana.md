@@ -8,7 +8,7 @@
 Desde el último release (`529979e6`, Release on request 48409229154, SUCCESS el 2026-12-09 19:12) hasta la punta de `main` al fusionar esta solicitud:
 
 - #1306 (`8657c77f`) y #1307 (`42e93298`): api y paquetes (`.specs/desviaciones-borde-ventana`, aceptada por el PO el 2026-12-09). El trabajo `analisis-combustible` lee la serie y las cargas registradas desde 24 h antes de la ventana de 30 días y las usa solo como contexto: no informa ni guarda ninguna detención que empiece antes de la ventana. Deja de nacer la desviación «sin confirmar / sin datos» que aparecía cuando el borde de la ventana cortaba la carga anterior a una detención. El método pasa a la versión 11.
-- Documentación: la spec #1305, el handoff #1304 y, si se fusiona antes, el #1308.
+- Documentación: la spec #1305 y los handoffs #1304 y #1308.
 
 **Sin migraciones, Terraform ni variables nuevas**: `git diff 529979e6..origin/main -- infrastructure apps/api/src/config.ts apps/api/drizzle` no devuelve nada.
 
@@ -40,7 +40,7 @@ No hay migraciones. Volver al release anterior (`529979e6`) repone el método de
 
 ## Para que no venza
 
-El workflow despliega solo si el commit de esta solicitud sigue siendo la punta de `main` al aprobar. Al preparar esta solicitud están abiertos #1308 (handoff, de esta sesión, en fusión automática) y #1294 (spec de otra sesión): lo que se fusione antes que esta solicitud entra en el release; lo que se fusione después y antes de la aprobación lo anula.
+El workflow despliega solo si el commit de esta solicitud sigue siendo la punta de `main` al aprobar. Al fusionar esta solicitud está abierto #1294 (spec de otra sesión): si se fusiona antes de la aprobación, el release se anula.
 
 ## Gate
 
