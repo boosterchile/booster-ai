@@ -2,7 +2,7 @@
 
 **Slug:** `calibracion-combustible-dos-medidas`
 **Pedido:** PO, 2026-12-08: «Revisa la diferencia de calibración» del camión G y, visto el resultado, «Sí, escribe la spec».
-**Estado:** propuesta, sin aceptar. Las decisiones D1 a D4 esperan al PO.
+**Estado:** aceptada por el PO el 2026-12-09, con la opción recomendada en D1, D2, D3 y D4.
 **No cambia:** el margen de 15 % de la guarda de calibración; los umbrales de confirmación y de candidata; la regla D1 de `.specs/desviacion-combustible-confiable` (el cliente ve solo lo confirmado); el balance; lo que el método hace con los camiones sin contador del motor.
 **Se apoya en:** `.specs/metodo-combustible-cobertura` (la guarda de calibración, Mejora 0, y la retrospectiva con que se mide).
 
@@ -85,6 +85,8 @@ Por eso el criterio que manda es el control, no que el camión G quede comprobad
 
 ## Decisiones del PO
 
+El PO eligió la opción recomendada en las cuatro (2026-12-09). Las alternativas quedan escritas como lo que se descartó.
+
 **D1 — Desde dónde parte el ciclo.**
 - **(Recomendada)** Bajo 95 %, el mismo valor que hoy define «estanque lleno».
 - Bajo 90 %: más margen contra el tope, menos ciclos.
@@ -101,17 +103,17 @@ Por eso el criterio que manda es el control, no que el camión G quede comprobad
 - **(Recomendada)** No se fusiona; se informa al PO con la medición.
 - Fusionar igual y dejar al camión G fuera del balance por otra regla: es otra spec.
 
-## Contratos que cambian (si se acepta)
+## Contratos que cambian
 
 - `packages/fuel-deviation`: el cálculo de `litersPerPoint` (fuente `truck`), de `cycles` y de `drivingLitersPerPoint`. Los nombres y tipos de `Calibration` no cambian.
-- `VERSION_METODO_COMBUSTIBLE` pasa a 11: los análisis v10 cuentan como ausentes hasta la corrida siguiente del Scheduler `analisis-combustible`.
+- `VERSION_METODO_COMBUSTIBLE` pasa a 12: los análisis v11 cuentan como ausentes hasta la corrida siguiente del Scheduler `analisis-combustible`. (La propuesta decía 11; esa versión la tomó `.specs/desviaciones-borde-ventana` mientras esta spec esperaba.)
 - Sin migraciones, sin cambios en la API ni en los textos de la interfaz.
 
 ## Entregas
 
 **Entrega 0 — Medición.** La retrospectiva (`scripts/db/retrospectiva-combustible.sh`) gana dos argumentos para medir el método con y sin cada cambio (`--ciclos-desde-el-tope`, `--marcha-por-mediana`) y se corren el «antes» y el «después» seguidos, en un solo comando. El resultado va a `linea-base.md` de esta spec. Sin cambio de comportamiento en producción.
 
-**Entrega 1 — Los dos cambios.** TDD con rojo exhibido (dominio crítico): un ciclo que parte en 100 % con el nivel pegado, un ciclo sin lecturas en sus primeros 10 minutos, tramos con baja fija, tramos con ruido y con un valor aberrante. Versión 11. Se fusiona solo si la Entrega 0 cumple los criterios.
+**Entrega 1 — Los dos cambios.** TDD con rojo exhibido (dominio crítico): un ciclo que parte en 100 % con el nivel pegado, un ciclo sin lecturas en sus primeros 10 minutos, tramos con baja fija, tramos con ruido y con un valor aberrante. Versión 12. Se fusiona solo si la Entrega 0 cumple los criterios.
 
 ## Criterios de éxito
 
@@ -122,6 +124,8 @@ Medidos con la retrospectiva, ocho ventanas de 30 días, «antes» y «después�
 3. **Desviaciones reales:** ninguna confirmación nueva que el PO no haya visto antes de fusionar.
 4. **Coincidencia:** en los camiones B, H e I ninguna ventana hoy comprobada deja de estarlo.
 5. **Estabilidad:** la diferencia entre meses de los litros por punto de cada camión no sube.
+
+Las cifras «hoy» de los criterios 1 y 2 se midieron con la versión 10 del método. La Entrega 0 las mide de nuevo con la versión 11, y ese «antes» es el que vale para comparar.
 
 Que el camión G quede comprobado es el resultado esperado, no un criterio.
 
