@@ -60,7 +60,8 @@ describe('retrospective of one truck window', () => {
   it('counts the deviations by status', () => {
     const s = honestCycles(truck(), 4);
     s.refuel(560).drive(240, 70, 32).stop(40, { extractL: 60 }).drive(240, 70, 32);
-    const r = retrospectiveWindow(s.points, OPTS);
+    // Solo mira las desviaciones de la serie: las simulaciones no aportan y son lo caro.
+    const r = retrospectiveWindow(s.points, { ...OPTS, simulate: false });
     expect(r.deviations).toEqual({ confirmed: 1, unconfirmed: 0, discarded: 0 });
     expect(r.candidates.total).toBe(1);
     expect(r.candidates.lateRecovery).toBe(0);
