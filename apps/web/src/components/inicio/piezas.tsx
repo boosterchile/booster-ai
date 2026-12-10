@@ -60,7 +60,7 @@ export function StatusPill({
 
 export function RuleBadge({ children = 'regla pendiente' }: { children?: string }) {
   return (
-    <span className="inline-flex rounded border border-primary-400 border-dashed bg-primary-50 px-1.5 py-0.5 font-semibold text-[10px] text-primary-800 uppercase tracking-wide">
+    <span className="inline-flex whitespace-nowrap rounded border border-primary-400 border-dashed bg-primary-50 px-1.5 py-0.5 font-semibold text-[10px] text-primary-800 uppercase tracking-wide">
       {children}
     </span>
   );

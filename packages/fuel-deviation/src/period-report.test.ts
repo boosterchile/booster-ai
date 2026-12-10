@@ -116,3 +116,44 @@ describe('periodReport: a truck with engine counter', () => {
     expect(report.levelSeries.values).toEqual([]);
   });
 });
+
+describe('periodReport: the points before the report are context only', () => {
+  const MIN = 60_000;
+
+  it('counts days, distance, stops and movements from the report on', () => {
+    const s = honestCycles(new SeriesBuilder({ capacityL: 560, startLiters: 200 }), 2);
+    // On the road: a stop the report cuts in two started before it and is not listed.
+    s.drive(30, 70, 32);
+    const reportFromMs = s.nowMs + MIN;
+    honestCycles(s, 2);
+    const inside = s.points.filter((p) => p.tMs >= reportFromMs);
+    const analysis = analyzeFuel(s.points, { declaredCapacityL: 560, reportFromMs });
+    const report = periodReport(s.points, analysis, { timeZone: TZ, reportFromMs });
+    const alone = periodReport(inside, analyzeFuel(inside, { declaredCapacityL: 560 }), {
+      timeZone: TZ,
+    });
+    expect(report.summary.stopsDetected).toBe(alone.summary.stopsDetected);
+    expect(report.summary.km).toBeCloseTo(alone.summary.km, 3);
+    expect(report.summary.daysWithReport).toBe(alone.summary.daysWithReport);
+    expect(report.summary.levelDropKm).toBeCloseTo(alone.summary.levelDropKm, 3);
+    expect(report.levelSeries.startMs).toBe(alone.levelSeries.startMs);
+    expect(report.levelSeries.values).toEqual(alone.levelSeries.values);
+    expect(report.movements.map((m) => m.startMs)).toEqual(alone.movements.map((m) => m.startMs));
+    expect(report.movements.every((m) => m.startMs >= reportFromMs)).toBe(true);
+  });
+
+  it('a stop of the report that follows a refuel of the margin still reads as settling', () => {
+    const s = new SeriesBuilder({ capacityL: 560, startLiters: 200 }).drive(180, 70, 32);
+    s.refuel(100, { stopMin: 10, settleHighPts: 25, settleMin: 60 });
+    const reportFromMs = s.nowMs + MIN;
+    s.drive(20, 70, 32);
+    const stopStartMs = s.nowMs + MIN;
+    s.stop(40).drive(240, 70, 32);
+    honestCycles(s, 4);
+    const analysis = analyzeFuel(s.points, { declaredCapacityL: 560, reportFromMs });
+    const report = periodReport(s.points, analysis, { timeZone: TZ, reportFromMs });
+    const movement = report.movements.find((m) => m.startMs === stopStartMs);
+    expect(movement?.reading).toBe('not_evaluated');
+    expect(movement?.reason).toBe('settling');
+  });
+});

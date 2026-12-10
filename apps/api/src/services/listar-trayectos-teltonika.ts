@@ -219,7 +219,19 @@ export async function leerTrayectosDeLaFlota(opts: {
   }
 
   const ids = vehiculos.map((v) => v.id);
-  const porId = new Map(vehiculos.map((v) => [v.id, v]));
+  // Lo que cada punto copia de su vehículo se resuelve acá, una vez por
+  // vehículo: validar el análisis guardado por cada punto se llevaba casi
+  // todo el tiempo de la lectura (`.specs/ficha-vehiculo-lectura-rapida`).
+  const porId = new Map(
+    vehiculos.map((v) => [
+      v.id,
+      {
+        empresaId: v.empresaId,
+        patente: v.plate,
+        ...combustibleDesdeAnalisis(v.analisis, aNumero(v.capacidadEstanqueL ?? null)),
+      },
+    ]),
+  );
   const config = await leerUmbrales(opts.db, opts.empresaId);
 
   const seleccion = {
@@ -264,12 +276,9 @@ export async function leerTrayectosDeLaFlota(opts: {
       puntos.push({
         vehiculoId: fila.vehicleId,
         empresaId: vehiculo.empresaId,
-        patente: vehiculo.plate,
-        capacidadEstanqueL: capacidadDesdeAnalisis(
-          vehiculo.analisis,
-          aNumero(vehiculo.capacidadEstanqueL ?? null),
-        ),
-        fuenteCombustibleCan: fuenteDesdeAnalisis(vehiculo.analisis),
+        patente: vehiculo.patente,
+        capacidadEstanqueL: vehiculo.capacidadEstanqueL,
+        fuenteCombustibleCan: vehiculo.fuenteCombustibleCan,
         // Hora del AVL, no `timestamp_recibido_en`: un buffer sin señal celular
         // llega tarde y la ventana de robo (5 min) tiene que usar este reloj.
         tMs,
@@ -517,26 +526,27 @@ export function ioNumerico(ioData: unknown): Record<string, number> | null {
 }
 
 /**
- * `undefined` (el mock de un test que no selecciona el análisis) conserva el
- * camino legado. Sin análisis, o con uno de otra versión, no hay fuente.
- */
-function fuenteDesdeAnalisis(resultado: unknown): FuenteCombustibleCan | undefined {
-  if (resultado === undefined) {
-    return undefined;
-  }
-  return fuenteProvisionadaDe(leerResultado(resultado)?.fuente_detectada ?? null);
-}
-
-/**
- * La capacidad con la que el nivel en % se pasa a litros: la que implica la
+ * La fuente y la capacidad de un vehículo según su análisis guardado, que se
+ * valida una sola vez. `undefined` (el mock de un test que no selecciona el
+ * análisis) conserva el camino legado: sin fuente y con la capacidad
+ * declarada. Sin análisis, o con uno de otra versión, no hay fuente.
+ *
+ * La capacidad es la que pasa el nivel en % a litros: la que implica la
  * calibración del análisis, nunca la declarada (`.specs/combustible-claro`,
- * entrega 3). `undefined` (un mock sin el análisis) conserva la declarada.
+ * entrega 3).
  */
-function capacidadDesdeAnalisis(resultado: unknown, declarada: number | null): number | null {
+function combustibleDesdeAnalisis(
+  resultado: unknown,
+  declarada: number | null,
+): { capacidadEstanqueL: number | null; fuenteCombustibleCan: FuenteCombustibleCan | undefined } {
   if (resultado === undefined) {
-    return declarada;
+    return { capacidadEstanqueL: declarada, fuenteCombustibleCan: undefined };
   }
-  return capacidadParaLitrosDe(leerResultado(resultado));
+  const analisis = leerResultado(resultado);
+  return {
+    capacidadEstanqueL: capacidadParaLitrosDe(analisis),
+    fuenteCombustibleCan: fuenteProvisionadaDe(analisis?.fuente_detectada ?? null),
+  };
 }
 
 function aNumero(valor: string | number | null): number | null {

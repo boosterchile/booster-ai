@@ -656,3 +656,88 @@ describe('a small rise is a refuel only if it is still there an hour later', () 
     expect(deviations.find((x) => x.startMs === startMs)).toBeUndefined();
   });
 });
+
+describe('the window has a margin of context before it', () => {
+  const MIN = 60_000;
+  const OPTS = { declaredCapacityL: 560 };
+
+  /**
+   * A partial refuel that reads high and settles, and 20 min later a stop where
+   * the reading comes down 7 points. Then honest cycles to calibrate the truck.
+   */
+  function refuelThenSettlingStop(): {
+    s: SeriesBuilder;
+    refuelEndMs: number;
+    stopStartMs: number;
+  } {
+    const s = truck().drive(180, 70, 32);
+    s.refuel(100, { stopMin: 10, settleHighPts: 25, settleMin: 60 });
+    const refuelEndMs = s.nowMs;
+    s.drive(20, 70, 32);
+    const stopStartMs = s.nowMs + MIN;
+    s.stop(40).drive(240, 70, 32);
+    honestCycles(s, 4);
+    return { s, refuelEndMs, stopStartMs };
+  }
+
+  it('with the refuel in the series the stop after it is not a deviation', () => {
+    const { s } = refuelThenSettlingStop();
+    expect(analyzeFuel(s.points, OPTS).deviations).toEqual([]);
+  });
+
+  it('the bug: a window that starts after the refuel reports that stop, with no data before', () => {
+    const { s, refuelEndMs, stopStartMs } = refuelThenSettlingStop();
+    const cut = s.points.filter((p) => p.tMs > refuelEndMs);
+    const { deviations } = analyzeFuel(cut, OPTS);
+    expect(deviations.map((d) => [d.startMs, d.status, d.reason, d.levelBeforePct])).toEqual([
+      [stopStartMs, 'unconfirmed', 'no_data', null],
+    ]);
+  });
+
+  it('with the margin read and the report starting after the refuel, the stop is not reported', () => {
+    const { s, refuelEndMs } = refuelThenSettlingStop();
+    const { deviations } = analyzeFuel(s.points, { ...OPTS, reportFromMs: refuelEndMs + MIN });
+    expect(deviations).toEqual([]);
+  });
+
+  it('a stop that starts before the report does is not reported, even if it ends inside', () => {
+    const s = honestCycles(truck(), 4);
+    s.refuel(560).drive(240, 70, 32);
+    const startMs = s.nowMs + MIN;
+    s.stop(40, { extractL: 60 }).drive(240, 70, 32);
+    honestCycles(s, 1);
+    expect(analyzeFuel(s.points, OPTS).deviations.map((d) => d.startMs)).toEqual([startMs]);
+    const inside = analyzeFuel(s.points, { ...OPTS, reportFromMs: startMs + 10 * MIN });
+    expect(inside.deviations).toEqual([]);
+  });
+
+  it('a stop with all its context inside the report gives the same with and without margin', () => {
+    const s = honestCycles(truck(), 4);
+    const reportFromMs = s.nowMs + MIN;
+    s.refuel(560).drive(240, 70, 32).stop(40, { extractL: 60 }).drive(240, 70, 32);
+    honestCycles(s, 4);
+    const whole = analyzeFuel(s.points, { ...OPTS, reportFromMs }).deviations;
+    const alone = analyzeFuel(
+      s.points.filter((p) => p.tMs >= reportFromMs),
+      OPTS,
+    ).deviations;
+    expect(whole).toHaveLength(1);
+    expect(whole.map((d) => [d.startMs, d.status, d.reason])).toEqual(
+      alone.map((d) => [d.startMs, d.status, d.reason]),
+    );
+  });
+
+  it('the accumulated balance counts only the stops of the report', () => {
+    const s = honestCycles(truck(), 4);
+    const reportFromMs = s.nowMs + MIN;
+    honestCycles(s, 4);
+    const all = analyzeFuel(s.points, OPTS).stopBalance.stops;
+    const reported = analyzeFuel(s.points, { ...OPTS, reportFromMs }).stopBalance.stops;
+    const alone = analyzeFuel(
+      s.points.filter((p) => p.tMs >= reportFromMs),
+      OPTS,
+    ).stopBalance.stops;
+    expect(reported).toBeLessThan(all);
+    expect(reported).toBe(alone);
+  });
+});

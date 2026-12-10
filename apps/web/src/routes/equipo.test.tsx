@@ -177,6 +177,31 @@ describe('Equipo — listado', () => {
     expect(screen.getByText('Activa')).toBeInTheDocument();
   });
 
+  // .specs/defectos-recorrido-2026-12-08 SC4
+  it('un correo de relleno no se muestra: dice «Sin correo» y el RUT va aparte', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      miembros: [
+        {
+          membership_id: 'm9',
+          user_id: 'u9',
+          full_name: 'Conductora Sin Correo',
+          email: 'pending-rut-123456785@boosterchile.invalid',
+          rut: '12345678-5',
+          rol: 'conductor',
+          estado: 'activa',
+          invitado_en: '2026-07-20T10:00:00Z',
+        },
+      ],
+    });
+
+    render(<EquipoRoute />, { wrapper: makeWrapper() });
+
+    expect(await screen.findByText('Conductora Sin Correo')).toBeInTheDocument();
+    expect(screen.queryByText(/boosterchile\.invalid/)).toBeNull();
+    expect(screen.getByText('Sin correo')).toBeInTheDocument();
+    expect(screen.getByText('12345678-5')).toBeInTheDocument();
+  });
+
   it('un miembro pendiente se muestra sin nombre y con su estado', async () => {
     const pendiente = { ...MIEMBROS[1], pendiente_aceptar: true };
     vi.spyOn(api, 'get').mockResolvedValue({ miembros: [pendiente] });

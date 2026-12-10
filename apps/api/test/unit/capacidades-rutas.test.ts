@@ -271,9 +271,7 @@ describe('conductor empleado solo ve su viaje', () => {
           },
         }),
       }),
-      selectDistinctOn: () => ({
-        from: () => ({ where: () => ({ orderBy: async () => [] }) }),
-      }),
+      execute: async () => ({ rows: [] }),
     };
     const { createVehiculosRoutes } = await import('../../src/routes/vehiculos.js');
     const app = appCon(createVehiculosRoutes({ db: db as never, logger }), sesion('conductor'));
@@ -393,9 +391,7 @@ describe('conductor empleado solo ve su viaje', () => {
           },
         }),
       }),
-      selectDistinctOn: () => ({
-        from: () => ({ where: () => ({ orderBy: async () => [] }) }),
-      }),
+      execute: async () => ({ rows: [] }),
     };
     const { createVehiculosRoutes } = await import('../../src/routes/vehiculos.js');
     const app = appCon(createVehiculosRoutes({ db: db as never, logger }), sesion('conductor'));

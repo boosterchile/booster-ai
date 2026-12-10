@@ -122,7 +122,7 @@ function Trayecto({ c, className = '' }: { c: CertificadoListItem; className?: s
       <span className="text-neutral-500">→ {c.destination_address}</span>
       <span className="text-neutral-500">{formatCargoType(c.cargo_type)}</span>
       {c.linea_metodo && (
-        <span className="text-neutral-500" title="Método de cálculo (ADR-077)">
+        <span className="text-neutral-500" title="Método de cálculo">
           {c.linea_metodo}
         </span>
       )}

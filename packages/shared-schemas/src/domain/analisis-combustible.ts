@@ -9,10 +9,17 @@ import { z } from 'zod';
  */
 
 /** Sube cuando cambia el método: un análisis de otra versión se trata como ausente. */
-export const VERSION_METODO_COMBUSTIBLE = 10;
+export const VERSION_METODO_COMBUSTIBLE = 11;
 
 /** Días de telemetría que mira el análisis. */
 export const DIAS_ANALISIS_COMBUSTIBLE = 30;
+
+/**
+ * Horas de telemetría que el análisis lee antes de la ventana, solo como
+ * contexto: dan las cargas y los niveles de referencia de las primeras
+ * detenciones. Nada que empiece ahí se informa (`.specs/desviaciones-borde-ventana`).
+ */
+export const MARGEN_CONTEXTO_COMBUSTIBLE_HORAS = 24;
 
 export const estadoDesviacionSchema = z.enum(['confirmada', 'sin_confirmar', 'descartada']);
 export type EstadoDesviacion = z.infer<typeof estadoDesviacionSchema>;

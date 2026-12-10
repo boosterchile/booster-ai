@@ -36,8 +36,9 @@ vi.mock('firebase/auth', () => ({
   updateProfile: updateProfileMock,
 }));
 
+const firebaseAuthMock: { currentUser: { uid: string } | null } = { currentUser: null };
 vi.mock('../lib/firebase.js', () => ({
-  firebaseAuth: { currentUser: null },
+  firebaseAuth: firebaseAuthMock,
   googleProvider: {},
 }));
 
@@ -55,7 +56,9 @@ const {
   updatePasswordCurrent,
   useAuth,
 } = await import('./use-auth.js');
-const { setActiveEmpresaId, getActiveEmpresaId } = await import('../lib/api-client.js');
+const { setActiveEmpresaId, getActiveEmpresaId, subscribeActiveEmpresaId } = await import(
+  '../lib/api-client.js'
+);
 const { elegirVistaEmpresa, vistaEmpresaElegida } = await import('../lib/vista-admin.js');
 
 function makeWrapper() {
@@ -69,6 +72,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   sessionStorage.clear();
+  firebaseAuthMock.currentUser = null;
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -116,6 +120,77 @@ describe('useAuth', () => {
     const { unmount } = renderHook(() => useAuth(), { wrapper: makeWrapper() });
     unmount();
     expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
+});
+
+// .specs/cambio-de-cuenta-mismo-navegador SC2 y SC3
+describe('useAuth y la empresa activa', () => {
+  function montar() {
+    let callback: (user: unknown) => void = () => undefined;
+    onAuthStateChangedMock.mockImplementation((_auth, cb) => {
+      callback = cb;
+      return () => undefined;
+    });
+    renderHook(() => useAuth(), { wrapper: makeWrapper() });
+    return async (uid: string | null) => {
+      firebaseAuthMock.currentUser = uid === null ? null : { uid };
+      await act(async () => {
+        callback(uid === null ? null : { uid });
+      });
+    };
+  }
+
+  it('otro usuario entra sin que nadie pulse «Salir»: la empresa del anterior se borra', async () => {
+    const emitir = montar();
+    await emitir('uid-a');
+    setActiveEmpresaId('emp-de-a');
+    await emitir('uid-b');
+    expect(localStorage.getItem('booster.activeEmpresaId')).toBeNull();
+    expect(localStorage.getItem('booster.activeEmpresaUid')).toBeNull();
+  });
+
+  it('primera resolución de la pestaña con la empresa de otro usuario: se borra', async () => {
+    localStorage.setItem('booster.activeEmpresaId', 'emp-de-a');
+    localStorage.setItem('booster.activeEmpresaUid', 'uid-a');
+    const emitir = montar();
+    await emitir('uid-b');
+    expect(localStorage.getItem('booster.activeEmpresaId')).toBeNull();
+  });
+
+  it('avisa a quienes leen la empresa activa cuando la borra', async () => {
+    localStorage.setItem('booster.activeEmpresaId', 'emp-de-a');
+    localStorage.setItem('booster.activeEmpresaUid', 'uid-a');
+    const listener = vi.fn();
+    const baja = subscribeActiveEmpresaId(listener);
+    const emitir = montar();
+    await emitir('uid-b');
+    expect(listener).toHaveBeenCalled();
+    baja();
+  });
+
+  it('el mismo usuario conserva su empresa', async () => {
+    localStorage.setItem('booster.activeEmpresaId', 'emp-de-a');
+    localStorage.setItem('booster.activeEmpresaUid', 'uid-a');
+    const emitir = montar();
+    await emitir('uid-a');
+    expect(getActiveEmpresaId()).toBe('emp-de-a');
+  });
+
+  it('sin sesión no toca la empresa guardada', async () => {
+    localStorage.setItem('booster.activeEmpresaId', 'emp-de-a');
+    localStorage.setItem('booster.activeEmpresaUid', 'uid-a');
+    const emitir = montar();
+    await emitir(null);
+    expect(localStorage.getItem('booster.activeEmpresaId')).toBe('emp-de-a');
+    expect(localStorage.getItem('booster.activeEmpresaUid')).toBe('uid-a');
+  });
+
+  it('empresa guardada antes de este cambio (sin dueño): queda del usuario en sesión', async () => {
+    localStorage.setItem('booster.activeEmpresaId', 'emp-vieja');
+    const emitir = montar();
+    await emitir('uid-a');
+    expect(localStorage.getItem('booster.activeEmpresaId')).toBe('emp-vieja');
+    expect(localStorage.getItem('booster.activeEmpresaUid')).toBe('uid-a');
   });
 });
 

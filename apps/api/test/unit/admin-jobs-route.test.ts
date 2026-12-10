@@ -257,6 +257,12 @@ describe('POST /admin/jobs/analizar-combustible', () => {
       analizados: 6,
       fallidos: 1,
       confirmadas: 0,
+      desviacionesGuardadas: 3,
+      desviacionesMarcadas: {
+        retirada_por_metodo: 1,
+        cerrada_por_antiguedad: 1,
+        confirmada_sin_deteccion: 0,
+      },
       detectadas: { contador_y_nivel: 4, contador: 0, nivel: 2, ninguna: 1 },
     });
     const app = await buildApp();
@@ -267,6 +273,12 @@ describe('POST /admin/jobs/analizar-combustible', () => {
       analizados: 6,
       fallidos: 1,
       confirmadas: 0,
+      desviacionesGuardadas: 3,
+      desviacionesMarcadas: {
+        retirada_por_metodo: 1,
+        cerrada_por_antiguedad: 1,
+        confirmada_sin_deteccion: 0,
+      },
       detectadas: { contador_y_nivel: 4, contador: 0, nivel: 2, ninguna: 1 },
     });
     expect(depsAnalisisDb).toHaveBeenCalledOnce();

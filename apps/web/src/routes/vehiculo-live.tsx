@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
 import { LiveTrackingScreen } from '../components/map/LiveTrackingScreen.js';
 import { api } from '../lib/api-client.js';
+import { formatoDecimal } from '../lib/formato-decimal.js';
 import { ageSeconds, formatAge } from '../lib/freshness.js';
 
 /**
@@ -151,7 +152,7 @@ function TemperaturaStat({
       <div className="mt-0.5 font-semibold text-lg text-neutral-700">
         {temperaturaC != null ? (
           <>
-            {temperaturaC.toFixed(1)} °C{' '}
+            {formatoDecimal(temperaturaC, { min: 1, max: 1 })} °C{' '}
             <span className="font-normal text-neutral-500 text-xs">{ageLabel ?? '—'}</span>
             {sospechoso ? (
               <span
@@ -284,7 +285,7 @@ function VehiculoLivePage() {
                 label="Temp. ambiente"
                 value={
                   ubicacionQ.data.ubicacion.temperatura_ambiente_c != null
-                    ? `${ubicacionQ.data.ubicacion.temperatura_ambiente_c.toFixed(1)} °C`
+                    ? `${formatoDecimal(ubicacionQ.data.ubicacion.temperatura_ambiente_c, { min: 1, max: 1 })} °C`
                     : null
                 }
               />

@@ -1,13 +1,18 @@
 import {
   type DesviacionGuardada,
   type DesviacionListada,
+  type MarcaDesviacion,
   type ResolucionDesviacion,
+  type TipoMarcaDesviacion,
+  VERSION_METODO_COMBUSTIBLE,
   datosDesviacionSchema,
   desviacionGuardadaSchema,
   estadoInformeDe,
   evidenciaDesviacionSchema,
+  marcaDesviacionSchema,
 } from '@booster-ai/shared-schemas';
 import { and, desc, eq, sql } from 'drizzle-orm';
+import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { desviacionesCombustible, empresas, users, vehicles } from '../db/schema.js';
 import type { DesviacionParaGuardar } from './analisis-combustible.js';
@@ -261,4 +266,157 @@ export async function resolverDesviacion(
     return null;
   }
   return (await desviacionPlataforma(db, entrada.desviacionId))?.desviacion ?? null;
+}
+
+/**
+ * Cuánta serie antes de la detención necesita el método para decidir sobre
+ * ella: el balance busca su referencia hasta 12 horas atrás. Con menos, que la
+ * detención no salga en la corrida no dice nada.
+ */
+export const MARGEN_COBERTURA_MS = 12 * 3_600_000;
+
+/** Una desviación que el trabajo todavía puede refrescar. */
+export interface DesviacionAbierta {
+  id: string;
+  inicio: Date;
+  fin: Date;
+  estado: string;
+  marca: MarcaDesviacion | null;
+}
+
+/** Lo que la serie de la corrida alcanza a ver del nivel del camión. */
+export interface CoberturaCorrida {
+  primerNivelMs: number | null;
+  ultimoNivelMs: number | null;
+  /** Si el camión manda nivel según la detección de la corrida. */
+  tieneNivel: boolean;
+}
+
+export type MotivoOmitida = 'sin_nivel' | 'serie_no_cubre';
+
+export interface MarcasDecididas {
+  marcas: { id: string; marca: MarcaDesviacion }[];
+  /** Ausentes que la guarda dejó sin tocar, con el motivo. */
+  omitidas: { id: string; motivo: MotivoOmitida }[];
+}
+
+function motivoSinCobertura(d: DesviacionAbierta, c: CoberturaCorrida): MotivoOmitida | null {
+  if (!c.tieneNivel || c.primerNivelMs == null || c.ultimoNivelMs == null) {
+    return 'sin_nivel';
+  }
+  const cubre =
+    c.primerNivelMs <= d.inicio.getTime() - MARGEN_COBERTURA_MS &&
+    c.ultimoNivelMs >= d.fin.getTime();
+  return cubre ? null : 'serie_no_cubre';
+}
+
+/**
+ * Qué dejar dicho en cada desviación abierta que no vino en la corrida
+ * (`.specs/desviaciones-fuera-del-metodo`). Pura.
+ *
+ * La que salió de la ventana queda cerrada por antigüedad. La que sigue
+ * adentro queda retirada por el método, o marcada para Booster si estaba
+ * confirmada; pero solo si la serie de la corrida efectivamente la cubre: sin
+ * datos no se retira nada. Una fila ya marcada, o que el balance descartó, no
+ * se toca.
+ */
+export function marcasParaAusentes(opts: {
+  abiertas: readonly DesviacionAbierta[];
+  iniciosEnCorrida: readonly Date[];
+  ventanaDesde: Date;
+  cobertura: CoberturaCorrida;
+  ahora: Date;
+}): MarcasDecididas {
+  const enCorrida = new Set(opts.iniciosEnCorrida.map((d) => d.getTime()));
+  const resultado: MarcasDecididas = { marcas: [], omitidas: [] };
+  const marca = (tipo: TipoMarcaDesviacion): MarcaDesviacion => ({
+    tipo,
+    en: opts.ahora.toISOString(),
+    version_metodo: VERSION_METODO_COMBUSTIBLE,
+  });
+  for (const d of opts.abiertas) {
+    if (d.marca || d.estado === 'descartada' || enCorrida.has(d.inicio.getTime())) {
+      continue;
+    }
+    if (d.inicio.getTime() < opts.ventanaDesde.getTime()) {
+      resultado.marcas.push({ id: d.id, marca: marca('cerrada_por_antiguedad') });
+      continue;
+    }
+    const motivo = motivoSinCobertura(d, opts.cobertura);
+    if (motivo) {
+      resultado.omitidas.push({ id: d.id, motivo });
+      continue;
+    }
+    resultado.marcas.push({
+      id: d.id,
+      marca: marca(d.estado === 'confirmada' ? 'confirmada_sin_deteccion' : 'retirada_por_metodo'),
+    });
+  }
+  return resultado;
+}
+
+export interface ResultadoMarcas {
+  marcas: Record<TipoMarcaDesviacion, number>;
+  omitidas: MarcasDecididas['omitidas'];
+}
+
+export const sinMarcas = (): Record<TipoMarcaDesviacion, number> => ({
+  retirada_por_metodo: 0,
+  cerrada_por_antiguedad: 0,
+  confirmada_sin_deteccion: 0,
+});
+
+const soloMarcaSchema = z.object({ marca: marcaDesviacionSchema.optional() });
+
+/**
+ * Marca las desviaciones abiertas del camión que no vinieron en la corrida.
+ * La marca se agrega a los datos guardados sin tocar el resto, y solo en una
+ * fila que sigue abierta: una congelada o resuelta entre la lectura y la
+ * escritura queda como está.
+ */
+export async function marcarDesviacionesAusentes(
+  db: Pick<Db, 'select' | 'update'>,
+  entrada: {
+    vehiculoId: string;
+    iniciosEnCorrida: readonly Date[];
+    ventanaDesde: Date;
+    cobertura: CoberturaCorrida;
+    ahora: Date;
+  },
+): Promise<ResultadoMarcas> {
+  // rls-allowlist: trabajo programado de Booster; el vehículo viene de la flota activa.
+  const filas = await db
+    .select({ id: t.id, inicio: t.inicio, fin: t.fin, estado: t.estado, datos: t.datos })
+    .from(t)
+    .where(and(eq(t.vehiculoId, entrada.vehiculoId), abierta));
+  const decididas = marcasParaAusentes({
+    abiertas: filas.map((f) => {
+      const leida = soloMarcaSchema.safeParse(f.datos);
+      return {
+        id: f.id,
+        inicio: f.inicio,
+        fin: f.fin,
+        estado: f.estado,
+        marca: leida.success ? (leida.data.marca ?? null) : null,
+      };
+    }),
+    iniciosEnCorrida: entrada.iniciosEnCorrida,
+    ventanaDesde: entrada.ventanaDesde,
+    cobertura: entrada.cobertura,
+    ahora: entrada.ahora,
+  });
+  const marcas = sinMarcas();
+  for (const { id, marca } of decididas.marcas) {
+    // rls-allowlist: trabajo programado de Booster; la fila es de un vehículo de la flota activa.
+    const escritas = await db
+      .update(t)
+      .set({
+        datos: sql`jsonb_set(${t.datos}, '{marca}', ${JSON.stringify(marca)}::jsonb, true)`,
+        actualizadaEn: entrada.ahora,
+      })
+      .where(and(eq(t.id, id), abierta))
+      .returning({ id: t.id });
+    marcas[marca.tipo] += escritas.length;
+  }
+  return { marcas, omitidas: decididas.omitidas };
 }
