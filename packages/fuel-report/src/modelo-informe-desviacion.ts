@@ -93,6 +93,8 @@ const TITULO_ESTADO: Record<EstadoInformeDesviacion, string> = {
   explicada: 'Explicada',
 };
 
+const TITULO_RETIRADA = 'Retirada por el método';
+
 function plural(n: number, uno: string, varios: string): string {
   return n === 1 ? uno : varios;
 }
@@ -480,6 +482,10 @@ export function modeloInformeDesviacion(
   const desdeMs = ms(d.desde);
   const hastaMs = ms(d.hasta);
   const tipo = estadoInformeDe({ estado: d.estado, resolucion: d.resolucion?.tipo ?? null });
+  // `.specs/desviaciones-fuera-del-metodo`: el método la retiró y nadie la ha
+  // resuelto. Con la resolución de Booster manda su conclusión.
+  const retirada =
+    d.resolucion == null && d.datos.marca?.tipo === 'retirada_por_metodo' ? d.datos.marca : null;
   const propia = d.evidencia.detenciones.find((x) => x.es_desviacion);
   const grafico = graficoDe(d);
   const croquis = croquisDe(d);
@@ -502,7 +508,13 @@ export function modeloInformeDesviacion(
     lugar: `${d.datos.lugar ? `${d.datos.lugar} · ` : ''}${coordenadas(detalle.lat, detalle.lng)}`,
     lat: detalle.lat,
     lng: detalle.lng,
-    estado: { tipo, titulo: TITULO_ESTADO[tipo], texto: textoEstado(d, tipo) },
+    estado: retirada
+      ? {
+          tipo,
+          titulo: TITULO_RETIRADA,
+          texto: `El nivel bajó ${entero(detalle.baja_puntos)} puntos en la detención y quedó guardada como candidata. El método vigente (versión ${retirada.version_metodo}) dejó de considerarla candidata el ${fechaLarga(ms(retirada.en))}. La evidencia de este informe es la de la última corrida que la detectó.`,
+        }
+      : { tipo, titulo: TITULO_ESTADO[tipo], texto: textoEstado(d, tipo) },
     grafico,
     notaGrafico: grafico
       ? `Nivel del estanque cada ${numero(d.evidencia.nivel.paso_min)} minutos. Las franjas son detenciones; la de color es la de la desviación.${
@@ -552,6 +564,15 @@ export function modeloInformeDesviacion(
         nombre: 'Explicada',
         significado: 'El balance del combustible cuadra, o Booster encontró la causa al revisarla.',
       },
+      ...(retirada
+        ? [
+            {
+              nombre: TITULO_RETIRADA,
+              significado:
+                'Fue candidata y el método vigente ya no la considera. No cuenta como pendiente.',
+            },
+          ]
+        : []),
     ],
     pie: `${entrada.patente} · Informe de desviación de combustible · Booster Fleet`,
   };

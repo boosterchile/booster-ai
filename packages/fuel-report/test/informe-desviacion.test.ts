@@ -492,3 +492,65 @@ describe('informeDesviacionPdf', () => {
     expect(Buffer.from(a).equals(Buffer.from(otroDia))).toBe(false);
   });
 });
+
+describe('una desviación que el método dejó de detectar (.specs/desviaciones-fuera-del-metodo)', () => {
+  const marca = (tipo: NonNullable<DesviacionGuardada['datos']['marca']>['tipo']) => ({
+    tipo,
+    en: '2026-12-09T13:07:05.000Z',
+    version_metodo: 10,
+  });
+  const retirada = (): DesviacionGuardada => {
+    const base = sinContador();
+    return { ...base, datos: { ...base.datos, marca: marca('retirada_por_metodo') } };
+  };
+
+  it('la retirada lo dice en el estado, con la fecha y la versión del método', () => {
+    const m = modeloInformeDesviacion(entrada(retirada()));
+    expect(m.estado.tipo).toBe('por_analizar');
+    expect(m.estado.titulo).toBe('Retirada por el método');
+    expect(m.estado.texto).toContain(
+      'El método vigente (versión 10) dejó de considerarla candidata el 9 dic 2026.',
+    );
+    expect(m.estado.texto).toContain('la última corrida que la detectó');
+    expect(m.estados.map((e) => e.nombre)).toEqual([
+      'Confirmada',
+      'Por analizar',
+      'Explicada',
+      'Retirada por el método',
+    ]);
+  });
+
+  it('el PDF de la retirada lo trae arriba, en la primera página', async () => {
+    const paginas = await textoPorPagina(await informeDesviacionPdf(entrada(retirada())));
+    const primera = (paginas[0] ?? '').replace(/\s+/g, ' ');
+    expect(primera).toContain('Retirada por el método');
+    expect(primera).toContain('dejó de considerarla candidata el 9 dic 2026');
+  });
+
+  it('si Booster ya la resolvió, manda su conclusión y el informe no habla de retirada', () => {
+    const m = modeloInformeDesviacion(
+      entrada({
+        ...retirada(),
+        resolucion: {
+          tipo: 'explicada',
+          causa: 'Lectura alta tras una carga parcial: la boleta es de 100 litros.',
+          resuelta_en: '2026-12-10T15:00:00.000Z',
+          resuelta_por: null,
+        },
+      }),
+    );
+    expect(m.estado.titulo).toBe('Explicada');
+    expect(JSON.stringify(m)).not.toContain('Retirada');
+  });
+
+  it('las otras marcas no cambian el informe', () => {
+    const base = sinContador();
+    const sinMarca = modeloInformeDesviacion(entrada(base));
+    for (const tipo of ['cerrada_por_antiguedad', 'confirmada_sin_deteccion'] as const) {
+      const m = modeloInformeDesviacion(
+        entrada({ ...base, datos: { ...base.datos, marca: marca(tipo) } }),
+      );
+      expect(m).toEqual(sinMarca);
+    }
+  });
+});

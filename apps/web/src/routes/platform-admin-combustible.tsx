@@ -395,6 +395,31 @@ const TEXTO_ESTADO_GUARDADA: Record<DesviacionPlataforma['estado'], string> = {
   explicada: 'Explicada',
 };
 
+/** Retirada por el método y todavía sin la conclusión de Booster. */
+function esRetirada(d: DesviacionPlataforma): boolean {
+  return d.resolucion == null && d.marca?.tipo === 'retirada_por_metodo';
+}
+
+/**
+ * El estado de una guardada, con lo que el trabajo dejó dicho si el método
+ * dejó de detectarla (`.specs/desviaciones-fuera-del-metodo`).
+ */
+function textoEstadoGuardada(d: DesviacionPlataforma): string {
+  const estado = TEXTO_ESTADO_GUARDADA[d.estado];
+  if (d.resolucion != null || d.marca == null) {
+    return estado;
+  }
+  const cuando = fecha(d.marca.en);
+  switch (d.marca.tipo) {
+    case 'retirada_por_metodo':
+      return `Retirada por el método el ${cuando} (versión ${d.marca.version_metodo})`;
+    case 'cerrada_por_antiguedad':
+      return `${estado} · evidencia cerrada el ${cuando}`;
+    case 'confirmada_sin_deteccion':
+      return `${estado} · el método dejó de detectarla el ${cuando}`;
+  }
+}
+
 /**
  * Las desviaciones guardadas del camión: Booster descarga su informe, también
  * de las «por analizar», y escribe la conclusión que sale en él (D2).
@@ -427,6 +452,77 @@ function DesviacionesGuardadas({
     }
   }
 
+  // `.specs/desviaciones-fuera-del-metodo` (entrega 2): las retiradas por el
+  // método van aparte. La resolución de Booster manda sobre la marca.
+  const retiradas = (guardadas ?? []).filter(esRetirada);
+  const vigentes = (guardadas ?? []).filter((d) => !esRetirada(d));
+
+  function fila(d: DesviacionPlataforma) {
+    const cuando = fecha(d.desde);
+    return (
+      <li key={d.id} className="py-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span className="text-neutral-900">{cuando}</span>
+          <span className="text-neutral-700">
+            {d.lugar ?? `${d.lat.toFixed(4)}, ${d.lng.toFixed(4)}`}
+          </span>
+          <span className="text-neutral-700 tabular-nums">
+            {d.faltante_l != null
+              ? `Faltan ${litros(d.faltante_l)}${
+                  d.tolerancia_l != null ? ` (± ${litros(d.tolerancia_l)})` : ''
+                }`
+              : `Bajó ${ENTERO.format(d.baja_puntos)} puntos`}
+          </span>
+          <span
+            className={
+              d.estado === 'confirmada' ? 'font-medium text-danger-700' : 'text-neutral-900'
+            }
+          >
+            {textoEstadoGuardada(d)}
+          </span>
+          <span className="ml-auto flex flex-wrap items-center gap-3">
+            <Button
+              variant="link"
+              size="inline"
+              type="button"
+              disabled={descargando === d.id}
+              aria-label={`Descargar informe de la desviación del ${cuando}`}
+              onClick={() => void descargar(d)}
+            >
+              <Download className="h-4 w-4" aria-hidden />{' '}
+              {descargando === d.id ? 'Preparando…' : 'Descargar informe'}
+            </Button>
+            {resolviendo === d.id ? null : (
+              <Button
+                variant="link"
+                size="inline"
+                type="button"
+                aria-label={`${
+                  d.resolucion ? 'Cambiar la resolución de' : 'Resolver'
+                } la desviación del ${cuando}`}
+                onClick={() => setResolviendo(d.id)}
+              >
+                {d.resolucion ? 'Cambiar la resolución' : 'Resolver'}
+              </Button>
+            )}
+          </span>
+        </div>
+        {d.resolucion ? (
+          <p className="mt-1 text-neutral-700">
+            {d.resolucion.causa}{' '}
+            <span className="text-neutral-600 text-xs">
+              Resuelta por {d.resolucion.resuelta_por ?? 'Booster'} el{' '}
+              {fecha(d.resolucion.resuelta_en)}
+            </span>
+          </p>
+        ) : null}
+        {resolviendo === d.id ? (
+          <FormularioResolucion desviacion={d} onCerrar={() => setResolviendo(null)} />
+        ) : null}
+      </li>
+    );
+  }
+
   return (
     <section aria-labelledby={`guardadas-${patente}`}>
       <h2 id={`guardadas-${patente}`} className="font-semibold text-neutral-900">
@@ -437,73 +533,30 @@ function DesviacionesGuardadas({
       ) : guardadas.length === 0 ? (
         <p className="mt-1 text-neutral-600">Este camión no tiene desviaciones guardadas.</p>
       ) : (
-        <ul className="mt-1 divide-y divide-neutral-200">
-          {guardadas.map((d) => {
-            const cuando = fecha(d.desde);
-            return (
-              <li key={d.id} className="py-2">
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                  <span className="text-neutral-900">{cuando}</span>
-                  <span className="text-neutral-700">
-                    {d.lugar ?? `${d.lat.toFixed(4)}, ${d.lng.toFixed(4)}`}
-                  </span>
-                  <span className="text-neutral-700 tabular-nums">
-                    {d.faltante_l != null
-                      ? `Faltan ${litros(d.faltante_l)}${
-                          d.tolerancia_l != null ? ` (± ${litros(d.tolerancia_l)})` : ''
-                        }`
-                      : `Bajó ${ENTERO.format(d.baja_puntos)} puntos`}
-                  </span>
-                  <span
-                    className={
-                      d.estado === 'confirmada' ? 'font-medium text-danger-700' : 'text-neutral-900'
-                    }
-                  >
-                    {TEXTO_ESTADO_GUARDADA[d.estado]}
-                  </span>
-                  <span className="ml-auto flex flex-wrap items-center gap-3">
-                    <Button
-                      variant="link"
-                      size="inline"
-                      type="button"
-                      disabled={descargando === d.id}
-                      aria-label={`Descargar informe de la desviación del ${cuando}`}
-                      onClick={() => void descargar(d)}
-                    >
-                      <Download className="h-4 w-4" aria-hidden />{' '}
-                      {descargando === d.id ? 'Preparando…' : 'Descargar informe'}
-                    </Button>
-                    {resolviendo === d.id ? null : (
-                      <Button
-                        variant="link"
-                        size="inline"
-                        type="button"
-                        aria-label={`${
-                          d.resolucion ? 'Cambiar la resolución de' : 'Resolver'
-                        } la desviación del ${cuando}`}
-                        onClick={() => setResolviendo(d.id)}
-                      >
-                        {d.resolucion ? 'Cambiar la resolución' : 'Resolver'}
-                      </Button>
-                    )}
-                  </span>
-                </div>
-                {d.resolucion ? (
-                  <p className="mt-1 text-neutral-700">
-                    {d.resolucion.causa}{' '}
-                    <span className="text-neutral-600 text-xs">
-                      Resuelta por {d.resolucion.resuelta_por ?? 'Booster'} el{' '}
-                      {fecha(d.resolucion.resuelta_en)}
-                    </span>
-                  </p>
-                ) : null}
-                {resolviendo === d.id ? (
-                  <FormularioResolucion desviacion={d} onCerrar={() => setResolviendo(null)} />
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
+        <>
+          {vigentes.length === 0 ? (
+            <p className="mt-1 text-neutral-600">Ninguna vigente.</p>
+          ) : (
+            <ul aria-label="Vigentes" className="mt-1 divide-y divide-neutral-200">
+              {vigentes.map(fila)}
+            </ul>
+          )}
+          {retiradas.length > 0 ? (
+            <section
+              aria-labelledby={`retiradas-${patente}`}
+              className="mt-3 border-neutral-200 border-t pt-3"
+            >
+              <h3 id={`retiradas-${patente}`} className="font-medium text-neutral-900">
+                Retiradas por el método
+              </h3>
+              <p className="text-neutral-600">
+                El método dejó de considerarlas candidatas. No cuentan en «desviaciones por revisar»
+                y conservan la evidencia de la última corrida que las vio.
+              </p>
+              <ul className="mt-1 divide-y divide-neutral-200">{retiradas.map(fila)}</ul>
+            </section>
+          ) : null}
+        </>
       )}
       {errorDescarga ? (
         <p role="alert" className="mt-2 text-danger-700">
