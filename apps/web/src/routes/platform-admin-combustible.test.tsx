@@ -679,6 +679,100 @@ describe('desviaciones guardadas en la revisión', () => {
     expect(detalle.getByText('Bajas en una detención')).toBeInTheDocument();
   });
 
+  describe('las que el método dejó de detectar (.specs/desviaciones-fuera-del-metodo)', () => {
+    const marca = (tipo: string) => ({
+      tipo,
+      en: '2026-12-09T13:07:05.000Z',
+      version_metodo: 10,
+    });
+    const RETIRADA = '55555555-5555-4555-8555-555555555555';
+    const CERRADA = '66666666-6666-4666-8666-666666666666';
+    const retirada = guardada({
+      id: RETIRADA,
+      desde: '2026-11-12T15:52:00.000Z',
+      marca: marca('retirada_por_metodo'),
+    });
+    const cerrada = guardada({
+      id: CERRADA,
+      desde: '2026-11-08T12:00:00.000Z',
+      marca: marca('cerrada_por_antiguedad'),
+    });
+
+    it('las retiradas salen aparte, con la fecha y la versión del método', async () => {
+      entrar({ desviaciones: [guardada(), retirada] });
+      const { seccion } = await abrir();
+      const grupo = within(seccion.getByRole('region', { name: 'Retiradas por el método' }));
+      const filas = grupo.getAllByRole('listitem');
+      expect(filas).toHaveLength(1);
+      expect(filas[0]).toHaveTextContent('12 nov, 12:52');
+      expect(filas[0]).toHaveTextContent('Retirada por el método el 9 dic, 10:07 (versión 10)');
+      expect(filas[0]).not.toHaveTextContent('Por analizar');
+      expect(grupo.getByText(/No cuentan en «desviaciones por revisar»/)).toBeInTheDocument();
+      // La vigente sigue en su lista, y la retirada no está en ella.
+      const vigentes = within(seccion.getByRole('list', { name: 'Vigentes' }));
+      expect(vigentes.getAllByRole('listitem')).toHaveLength(1);
+      expect(vigentes.getByText('Por analizar')).toBeInTheDocument();
+    });
+
+    it('la retirada se puede descargar y resolver igual', async () => {
+      entrar({ desviaciones: [retirada] });
+      const { seccion } = await abrir();
+      expect(seccion.getByText('Ninguna vigente.')).toBeInTheDocument();
+      expect(
+        seccion.getByRole('button', {
+          name: 'Descargar informe de la desviación del 12 nov, 12:52',
+        }),
+      ).toBeInTheDocument();
+      expect(
+        seccion.getByRole('button', { name: 'Resolver la desviación del 12 nov, 12:52' }),
+      ).toBeInTheDocument();
+    });
+
+    it('la cerrada por antigüedad sigue entre las vigentes y dice desde cuándo no cambia', async () => {
+      entrar({ desviaciones: [cerrada] });
+      const { seccion } = await abrir();
+      const filas = within(seccion.getByRole('list', { name: 'Vigentes' })).getAllByRole(
+        'listitem',
+      );
+      expect(filas[0]).toHaveTextContent('Por analizar · evidencia cerrada el 9 dic, 10:07');
+      expect(seccion.queryByRole('region', { name: 'Retiradas por el método' })).toBeNull();
+    });
+
+    it('la confirmada que el método dejó de detectar queda vigente y lo dice', async () => {
+      entrar({
+        desviaciones: [
+          guardada({ estado: 'confirmada', marca: marca('confirmada_sin_deteccion') }),
+        ],
+      });
+      const { seccion } = await abrir();
+      const filas = within(seccion.getByRole('list', { name: 'Vigentes' })).getAllByRole(
+        'listitem',
+      );
+      expect(filas[0]).toHaveTextContent(
+        'Confirmada · el método dejó de detectarla el 9 dic, 10:07',
+      );
+    });
+
+    it('una retirada que Booster ya resolvió vuelve a las vigentes con su conclusión', async () => {
+      entrar({
+        desviaciones: [{ ...resuelta, marca: marca('retirada_por_metodo') }],
+      });
+      const { seccion } = await abrir();
+      const filas = within(seccion.getByRole('list', { name: 'Vigentes' })).getAllByRole(
+        'listitem',
+      );
+      expect(filas[0]).toHaveTextContent('Explicada');
+      expect(filas[0]).not.toHaveTextContent('Retirada');
+      expect(seccion.queryByRole('region', { name: 'Retiradas por el método' })).toBeNull();
+    });
+
+    it('con los tres grupos a la vista no hay violaciones de accesibilidad', async () => {
+      const { container } = entrar({ desviaciones: [guardada(), cerrada, retirada] });
+      await abrir();
+      expect((await axe(container)).violations).toEqual([]);
+    });
+  });
+
   it('con el formulario abierto no hay violaciones de accesibilidad', async () => {
     const { container } = entrar();
     const { user, seccion } = await abrir();
