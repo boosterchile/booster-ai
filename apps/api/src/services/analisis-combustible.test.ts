@@ -281,8 +281,8 @@ describe('consumo por nivel en el análisis (plan 3c)', () => {
     expect(armar(camion().drive(60, 60, 20)).consumo_nivel).toBeNull();
   });
 
-  it('la versión del método es la 11: lee un margen de contexto antes de la ventana', () => {
-    expect(VERSION_METODO_COMBUSTIBLE).toBe(11);
+  it('la versión del método es la 12: los ciclos de calibración parten bajo el tope', () => {
+    expect(VERSION_METODO_COMBUSTIBLE).toBe(12);
   });
 });
 

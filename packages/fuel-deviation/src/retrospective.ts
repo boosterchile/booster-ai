@@ -90,6 +90,8 @@ export interface WindowRetrospective extends RetrospectiveCounts {
   hasEngineCounter: boolean;
   litersPerPoint: number | null;
   calibrationSource: FuelAnalysis['calibration']['source'];
+  /** Cycles between refuels, or registered loads, behind `litersPerPoint`. */
+  calibrationCycles: number;
   drivingLitersPerPoint: number | null;
   calibrationVerified: boolean;
 }
@@ -249,6 +251,7 @@ export function retrospectiveWindow(
     hasEngineCounter,
     litersPerPoint: lpp,
     calibrationSource: analysis.calibration.source,
+    calibrationCycles: analysis.calibration.cycles,
     drivingLitersPerPoint: analysis.calibration.drivingLitersPerPoint,
     calibrationVerified: analysis.calibration.verified,
     stops: { normal: normal.length, evaluable: evaluable.length },

@@ -2,7 +2,7 @@
 
 **Slug:** `calibracion-combustible-dos-medidas`
 **Pedido:** PO, 2026-12-08: «Revisa la diferencia de calibración» del camión G y, visto el resultado, «Sí, escribe la spec».
-**Estado:** aceptada por el PO el 2026-12-09, con la opción recomendada en D1, D2, D3 y D4.
+**Estado:** aceptada por el PO el 2026-12-09, con la opción recomendada en D1, D2, D3 y D4. El 2026-12-10, vista la medición de la Entrega 0 (`linea-base.md`), el PO cambió D2 a «solo el Cambio 1»: la recta no se construye.
 **No cambia:** el margen de 15 % de la guarda de calibración; los umbrales de confirmación y de candidata; la regla D1 de `.specs/desviacion-combustible-confiable` (el cliente ve solo lo confirmado); el balance; lo que el método hace con los camiones sin contador del motor.
 **Se apoya en:** `.specs/metodo-combustible-cobertura` (la guarda de calibración, Mejora 0, y la retrospectiva con que se mide).
 
@@ -57,6 +57,8 @@ De paso, un ciclo que hoy se pierde porque no hay lecturas en sus primeros 10 mi
 
 ### Cambio 2 — La marcha se mide con una recta, no con la mediana
 
+**Descartado el 2026-12-10** (ver «Qué dio, medido con la retrospectiva»). Queda escrito como lo que se propuso.
+
 Con los tramos entre detenciones sin hueco de datos, que parten bajo 95 % y no vienen de una carga, se ajusta la recta `baja = litros del motor / litros por punto + baja fija`, dejando fuera los tramos que se alejan más de tres veces el ruido. Los litros por punto de la marcha son la pendiente. Entran también los tramos cortos y los que no bajaron: son los que permiten medir la baja fija.
 
 ### Qué daría, medido
@@ -77,6 +79,16 @@ Con una réplica del método escrita para esta revisión (no es el código del m
 
 En el camión G las tres ventanas pasan a coincidir dentro de 15 %. En el camión I aparecen ciclos donde hoy no hay (8 y 9 contra 2). El camión B se acerca al margen en una ventana (de 3 % a 13 %). El camión K queda sin calibración medida, como hoy: no junta tres ciclos y su contador llega incompleto.
 
+### Qué dio, medido con la retrospectiva (2026-12-10)
+
+La Entrega 0 midió las tres variantes con el código del método (`linea-base.md`):
+
+- **Los dos cambios:** el control sube en los camiones G y K (de 0 a 1 detención sin baja confirmada en cada uno) y una ventana comprobada del camión B deja de estarlo. No cumple los criterios 1 y 4.
+- **Solo la recta:** peor para el control (2 en G, 1 en K). No cumple.
+- **Solo el Cambio 1:** cumple los cinco criterios. El control no cambia en ningún camión, el camión G gana una ventana comprobada de las dos que le faltaban y el camión K sigue sin comprobar.
+
+Por D4, los dos cambios juntos no se fusionan. El PO eligió hacer solo el Cambio 1 (D2).
+
 ## Riesgo principal
 
 **Que el camión G quede «comprobado» puede empeorar el control.** En la Entrega 2 de `metodo-combustible-cobertura` una ventana del camión G quedó comprobada y las detenciones sin baja con faltante subieron de 2 a 4; se corrigió haciendo más estricta la guarda. La lectura de ese camión se mueve sola, y una calibración bien medida no arregla eso.
@@ -92,8 +104,8 @@ El PO eligió la opción recomendada en las cuatro (2026-12-09). Las alternativa
 - Bajo 90 %: más margen contra el tope, menos ciclos.
 
 **D2 — Cómo se mide la marcha.**
-- **(Recomendada)** La recta del Cambio 2.
-- Dejar la mediana y hacer solo el Cambio 1: en la réplica el camión G queda a 11 %, 19 % y 12 %; una ventana sigue sin comprobar.
+- La recta del Cambio 2. Fue la recomendada y la elegida el 2026-12-09; la medición de la Entrega 0 mostró que empeora el control y el PO la descartó el 2026-12-10.
+- **(Elegida el 2026-12-10)** Dejar la mediana y hacer solo el Cambio 1: en la réplica el camión G queda a 11 %, 19 % y 12 %; una ventana sigue sin comprobar.
 
 **D3 — Cuántos días usa la calibración.**
 - **(Recomendada)** Los 30 días de la ventana, como hoy.
@@ -105,15 +117,15 @@ El PO eligió la opción recomendada en las cuatro (2026-12-09). Las alternativa
 
 ## Contratos que cambian
 
-- `packages/fuel-deviation`: el cálculo de `litersPerPoint` (fuente `truck`), de `cycles` y de `drivingLitersPerPoint`. Los nombres y tipos de `Calibration` no cambian.
+- `packages/fuel-deviation`: el cálculo de `litersPerPoint` (fuente `truck`) y de `cycles`. `drivingLitersPerPoint` no cambia (D2). Los nombres y tipos de `Calibration` no cambian.
 - `VERSION_METODO_COMBUSTIBLE` pasa a 12: los análisis v11 cuentan como ausentes hasta la corrida siguiente del Scheduler `analisis-combustible`. (La propuesta decía 11; esa versión la tomó `.specs/desviaciones-borde-ventana` mientras esta spec esperaba.)
 - Sin migraciones, sin cambios en la API ni en los textos de la interfaz.
 
 ## Entregas
 
-**Entrega 0 — Medición.** La retrospectiva (`scripts/db/retrospectiva-combustible.sh`) gana dos argumentos para medir el método con y sin cada cambio (`--ciclos-desde-el-tope`, `--marcha-por-mediana`) y se corren el «antes» y el «después» seguidos, en un solo comando. El resultado va a `linea-base.md` de esta spec. Sin cambio de comportamiento en producción.
+**Entrega 0 — Medición.** La retrospectiva (`scripts/db/retrospectiva-combustible.sh`) midió el método con y sin cada cambio, el «antes» y el «después» seguidos. El resultado está en `linea-base.md` de esta spec. Hecha el 2026-12-10, sin cambio de comportamiento en producción. Del código de medición queda en el repositorio el argumento `--ciclos-desde-el-tope`, que mide el método anterior al Cambio 1; el de la recta se descartó con ella.
 
-**Entrega 1 — Los dos cambios.** TDD con rojo exhibido (dominio crítico): un ciclo que parte en 100 % con el nivel pegado, un ciclo sin lecturas en sus primeros 10 minutos, tramos con baja fija, tramos con ruido y con un valor aberrante. Versión 12. Se fusiona solo si la Entrega 0 cumple los criterios.
+**Entrega 1 — El Cambio 1.** TDD con rojo exhibido (dominio crítico): un ciclo que parte en 100 % con el nivel pegado y un ciclo sin lecturas en sus primeros 10 minutos. Versión 12. Se fusiona porque la Entrega 0 cumple los criterios con esta variante. Cierra la spec.
 
 ## Criterios de éxito
 

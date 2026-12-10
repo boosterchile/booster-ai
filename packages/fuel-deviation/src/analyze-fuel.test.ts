@@ -35,6 +35,85 @@ describe('points without GPS fix', () => {
   });
 });
 
+describe('cycle that starts once the level has left the top (calibracion-combustible-dos-medidas)', () => {
+  /** The sensor reads 100 % from 560 L up, and the tank holds 640: 80 L burn with the level stuck. */
+  function stuckAtTheTop(): SeriesBuilder {
+    return new SeriesBuilder({
+      capacityL: 640,
+      sensorFullL: 560,
+      startLiters: 200,
+      withEngineCounter: true,
+    });
+  }
+
+  it('before, the litres burned with the level stuck at 100 % inflated the cycle', () => {
+    const { calibration } = analyzeFuel(honestCycles(stuckAtTheTop(), 5).points, {
+      declaredCapacityL: 560,
+      cyclesBelowFull: false,
+    });
+    expect(calibration.source).toBe('truck');
+    expect(calibration.litersPerPoint).toBeGreaterThan(6.2);
+  });
+
+  it('starting under 95 % leaves those litres out: the cycle gives what a point is worth', () => {
+    const { calibration } = analyzeFuel(honestCycles(stuckAtTheTop(), 5).points, {
+      declaredCapacityL: 560,
+    });
+    expect(calibration.source).toBe('truck');
+    expect(calibration.cycles).toBe(4);
+    expect(calibration.litersPerPoint).toBeGreaterThan(5.5);
+    expect(calibration.litersPerPoint).toBeLessThan(5.7);
+  });
+
+  it('a level that never leaves the top before the next refuel gives no cycle', () => {
+    const s = stuckAtTheTop();
+    for (let c = 0; c < 5; c++) {
+      s.refuel(640).drive(90, 70, 32).stop(30);
+    }
+    const { calibration } = analyzeFuel(s.points, { declaredCapacityL: 560 });
+    expect(calibration.cycles).toBe(0);
+    expect(calibration.source).toBe('declared');
+  });
+
+  /** Partial refuels, and no readings from 3 h 58 min to 4 h 19 min after each. */
+  function gapWhereTheCycleStarts(): SeriesBuilder {
+    const s = truck();
+    for (let c = 0; c < 4; c++) {
+      s.refuel(230).drive(238, 70, 32).gap(20).drive(200, 70, 32);
+    }
+    return s;
+  }
+
+  it('before, a cycle without readings in its first 10 minutes was lost', () => {
+    const { calibration } = analyzeFuel(gapWhereTheCycleStarts().points, {
+      declaredCapacityL: 560,
+      cyclesBelowFull: false,
+    });
+    expect(calibration.cycles).toBe(0);
+  });
+
+  it('the cycle starts at the first 10 minutes that do have readings', () => {
+    const { calibration } = analyzeFuel(gapWhereTheCycleStarts().points, {
+      declaredCapacityL: 560,
+    });
+    expect(calibration.cycles).toBe(3);
+    expect(calibration.source).toBe('truck');
+    expect(calibration.litersPerPoint).toBeGreaterThan(5.3);
+    expect(calibration.litersPerPoint).toBeLessThan(5.9);
+  });
+
+  it('on an honest truck the cycles give the same with and without it', () => {
+    const points = honestCycles(truck(), 5).points;
+    const before = analyzeFuel(points, {
+      declaredCapacityL: 560,
+      cyclesBelowFull: false,
+    }).calibration;
+    const below = analyzeFuel(points, { declaredCapacityL: 560 }).calibration;
+    expect(below.cycles).toBe(before.cycles);
+    expect(Math.abs((below.litersPerPoint ?? 0) - (before.litersPerPoint ?? 0))).toBeLessThan(0.2);
+  });
+});
+
 describe('calibration from the truck itself', () => {
   it('derives litres per point from the engine counter between refuels', () => {
     const s = honestCycles(truck(), 5);

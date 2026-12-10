@@ -14,6 +14,7 @@
 #   scripts/db/retrospectiva-combustible.sh --ventanas 3 --sin-simulacion
 #   scripts/db/retrospectiva-combustible.sh --patentes   # letra → patente, por stderr
 #   scripts/db/retrospectiva-combustible.sh --sin-recuperacion-tardia   # el método anterior a la Entrega 3
+#   scripts/db/retrospectiva-combustible.sh --ciclos-desde-el-tope   # el método anterior a .specs/calibracion-combustible-dos-medidas
 #
 # Env vars (opcionales):
 #   PROJECT_ID        (default: booster-ai-494222)
