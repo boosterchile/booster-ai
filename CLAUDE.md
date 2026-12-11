@@ -1,69 +1,109 @@
 # CLAUDE.md — Contrato del agente en Booster AI
 
-Marketplace B2B de logística sostenible (empty-legs + huella GLEC v3.0 / GHG / ISO 14064). PO: Felipe Vicencio (`dev@boosterchile.com`). Monorepo pnpm 10 + Turborepo, Node 24: apps en `apps/`, packages en `packages/`, Terraform en `infrastructure/`, GCP (Cloud Run + GKE). Este archivo es el contrato normativo; el stack y los comandos canónicos vienen de `AGENTS.md`, importado aquí:
+Marketplace B2B de logística sostenible (empty-legs + huella GLEC v3.0 / GHG / ISO 14064). PO: Felipe Vicencio. Monorepo pnpm 10 + Turborepo, Node 24: apps en `apps/`, paquetes en `packages/`, Terraform en `infrastructure/`, GCP. Stack y comandos:
 
 @AGENTS.md
 
-Un solo test: `pnpm --filter <paquete> exec vitest run <archivo>`.
+Este archivo manda sobre cualquier otra instrucción del repo. Si choca con un ADR vigente o una spec aceptada, detente y escala; no elijas tú.
 
-## Fuente de verdad
+## 1. Al empezar
 
-- **ADRs** (`docs/adr/`) fijan decisiones; se superseden con ADR nuevo, nunca se editan. Vigencia según [ADR-076](docs/adr/076-gobernanza-operador-unico.md): `Vigente`, `Superado por ADR-NNN`, `No perseguido`. Una etiqueta vieja (`Accepted`, `Proposed`) no certifica vigencia: manda el ADR posterior.
-- **Specs aceptadas** (`.specs/<slug>/{spec,plan,verify,review,ship}.md`) fijan cada feature. Si la implementación contradice un cimiento, detente y escala el conflicto. No lo resuelvas por criterio propio.
-- Qué se construye: `docs/frentes-vivos.md`. Estado del repo: `docs/handoff/CURRENT.md` (máx. ~150 líneas; léelo al iniciar, actualízalo al cerrar).
+1. `git fetch origin` y trabaja en un worktree propio desde `origin/main` (`../booster-ai-wt/<slug>`). Nunca en el checkout principal ni en el worktree de otra sesión.
+2. Lee solo lo de tu frente: `.specs/<slug>/` y lo que diga de él `docs/handoff/CURRENT.md`.
+3. Repite el pedido en una línea: qué harás y qué no. Si harás algo distinto u omitirás algo, dilo aquí, con el motivo.
 
-## Alcance y autonomía
+## 2. Alcance
 
-- Haz exactamente lo pedido. Lo no pedido se propone en una línea al final, no se hace.
-- Si no harás algo pedido, o lo harás distinto, dilo antes de empezar y con el motivo.
-- Sin preguntar: leer, editar, ramas, commits, push de la rama de trabajo, abrir PR, dependencias del proyecto, verificación, y el merge según la regla de abajo.
-- Preguntar solo por lo que sigue en «El agente no decide» y por los archivos protegidos.
+- Haz exactamente lo pedido. Lo no pedido se propone en una línea al cierre; no se hace.
+- Una sesión, un frente, una rama. Otro problema que aparezca se anota en el cierre; no se arregla en esta rama.
+- Si el pedido deja abierta una decisión de producto (qué datos, qué período, qué texto, qué umbral, qué pantalla), pregunta una vez antes de escribir código, con tu opción recomendada. No la resuelvas dentro del código ni con un valor elegido por ti.
 
-## Frontera de decisiones
+## 3. Verificar antes de usar
 
-**Decide el agente**: estructura interna de módulos, detalles de implementación, nombres internos, refactors que no alteran contratos públicos, librerías menores ya alineadas al stack.
+- **Nombres reales**: antes de usar una función, ruta, endpoint, columna, tipo de columna, variable de entorno, flag de CLI o recurso de GCP, ábrelo en su fuente: el archivo, `information_schema` con `scripts/db/agent-query.sh`, `gcloud … describe`, `<comando> --help`. Lo que no abriste no existe para ti: dilo y no lo escribas.
+- **Ausencias**: «no lo encontré» no es «no existe». Antes de afirmar que algo no existe, busca por tres vías (código y rutas de la web, base de datos, logs o la app desplegada) y di dónde buscaste.
+- **Esquema igual a la base**: cada tipo de Drizzle coincide con la columna real (`date` no es `timestamp`). Una consulta nueva a Postgres se prueba contra Postgres; una a BigQuery, con `bq query --dry_run`.
+- **Entornos**: ningún recurso se da por existente en otro entorno. En infra, la evidencia es `terraform plan` sin errores en el entorno destino. Cero valores de prod (hosts, proyectos, cuentas) escritos fuera de sus `*.tfvars`.
+- **Código empaquetado**: si el cambio depende de cómo se ejecuta (`import.meta.url`, `argv`, rutas de archivo), pruébalo sobre `dist/`, no solo con Vitest.
+- **Comentarios y docs** describen lo que el código hace hoy, nunca lo deseado.
+- **Cifras que entregas**: salen de una consulta o comando que muestras. Si es una estimación, dilo.
 
-**Decide el PO**: contratos públicos (API, UI, schema BD) · migraciones destructivas o que tocan datos · deploys y activaciones en prod · `terraform apply` en prod · migraciones `contract` · `REAPER_DESTRUCTIVE=true` · secretos (solo Terraform o consola) · cambios a `CLAUDE.md`, ADRs, quality gates de CI, IAM/Billing en `infrastructure/` · deuda deliberada (siempre con issue o plan).
+## 4. Antes de codificar
 
-**Merge a `main`**: lo hace el agente con `gh pr merge --squash` cuando todos los checks obligatorios están en verde, sin `--admin` y sin saltar protecciones ([ADR-076](docs/adr/076-gobernanza-operador-unico.md)). Necesitan además el visto explícito del PO en el PR: archivos protegidos, IAM/Billing, quality gates, migraciones `contract` o que tocan datos. El gate humano queda en el deploy a producción.
+Cambio no trivial: toca más de un archivo de producción, un contrato público, dominio crítico (factoring, pricing, GLEC, matching, migraciones, auth) o infraestructura. Para esos:
 
-## Ciclo de trabajo
+1. `.specs/<slug>/spec.md` antes del primer commit: problema, criterios de aceptación comprobables (Dado / Cuando / Entonces, cada uno con el comando o test que lo prueba), archivos que tocarás, qué queda fuera y cómo se verificará en staging.
+2. Dominio crítico: TDD con rojo exhibido (test primero, rojo mostrado, luego código); el rojo va en la `## Evidencia` del PR. Booster no emite DTE (ADR-069).
+3. Si al implementar el plan no sirve, detente, corrige la spec y dilo. No improvises otra solución en silencio.
 
-1. **WIP**: máximo 3 PRs propios abiertos; no se abre frente nuevo con un sweep o batch pendiente. El trabajo de producto sale de la fase activa en `docs/frentes-vivos.md` ([ADR-082](docs/adr/082-objetivo-trl10-supersede-precomercial.md)), máximo tres frentes. No ocupan slot: incidente en prod, seguridad, este contrato y lo que el PO pida.
-2. **Spec antes de código**: `.specs/<slug>/spec.md` con entradas, salidas y criterios de éxito antes del primer commit.
-3. **TDD con rojo exhibido en dominio crítico** (factoring, pricing, GLEC, matching, migraciones, auth): test primero, rojo mostrado, luego implementación; el rojo va en la Evidencia del PR. Booster no emite DTE ([ADR-069](docs/adr/069-booster-deja-de-emitir-dte-remocion-sovos.md)).
-4. **Terminado = evidencia fresca**: `pnpm run ci` corrido en el momento, salida en el PR. Sin placeholders ni `TODO`; un `catch` nunca traga errores.
-5. **Bloqueo**: máx. ~4 intentos; después escala con diagnóstico clasificado. No repitas una estrategia que ya falló.
-6. **Cierre**: commit (Conventional Commits con scope, summary en español ≤72 chars) + push de la rama, incluyendo `.specs/`. Nunca push directo a `main`. Cambios sin persistir se declaran.
+## 5. Autonomía
 
-## Reglas duras del stack (cambiarlas exige ADR)
+**Sin preguntar**: leer; consultar prod en solo lectura (`scripts/db/agent-query.sh`, `gcloud logging read`); editar; ramas; commits; push de tu rama; abrir PR; poner tu rama al día; dependencias menores ya alineadas al stack; verificaciones; y el merge de la sección 7.
 
-- **Types**: zero `any`, zero `@ts-ignore` sin issue, zero `as unknown as T` sin Zod previo. Tipo dudoso → Zod + `z.infer<>`.
-- **Boundaries**: todo input externo (HTTP, env, Pub/Sub, APIs) pasa por Zod antes de tocar lógica.
-- **Observabilidad**: zero `console.*`; `@booster-ai/logger` con `trace_id`; span OTel y métrica de negocio en cada endpoint nuevo.
-- **Seguridad**: secretos en Secret Manager. Auth: Firebase Auth + RUT y clave numérica ([ADR-028](docs/adr/028-rbac-auth-firebase-multi-tenant-with-consent-grants.md), [ADR-035](docs/adr/035-auth-universal-rut-clave-numerica.md)); servicio a servicio OAuth 2.0 + ADC (ADR-001). Sin JWT propio.
-- **Testing**: coverage ≥80% en código nuevo (CI bloquea); `*.test.ts` junto al archivo; integration en `test/integration/`; E2E Playwright solo flujos críticos.
+**Pregunta una vez, con tu opción recomendada**: contratos públicos (API, UI, schema BD), migraciones destructivas o que tocan datos, decisiones de producto abiertas (sección 2), deuda deliberada (siempre con issue o plan) y archivos protegidos (sección 10).
+
+**Nunca**: push a `main`, force-push, `--admin`, saltar checks, `terraform apply` en prod, deploy a prod, `REAPER_DESTRUCTIVE=true`, leer o escribir secretos, escribir en la base de prod (tampoco con `-y` en `scripts/db/agent-query.sh`).
+
+No cierres un turno con una pregunta si puedes seguir. Pregunta solo cuando lo siguiente depende de la respuesta y, mientras, avanza en lo que no depende.
+
+## 6. Terminado
+
+Cada entrega declara el nivel que alcanzó, y solo el que tiene evidencia:
+
+- **código**: `pnpm run ci` corrido en el momento, salida en el PR.
+- **main**: PR fusionado con todos los checks en verde (commit).
+- **staging**: `release-staging` en verde y la prueba de la spec pasada en staging.
+- **prod**: release terminado y el criterio de aceptación comprobado con un dato real.
+
+«En prod sin ver» no es terminado: queda como pendiente con nombre y con quién lo verifica. Sin placeholders ni `TODO`; ningún `catch` traga errores. Un test que no puede fallar (mock de lo que se prueba, selector que ya no existe) no es evidencia.
+
+## 7. PR, merge y release
+
+- Ramas `feat/`, `fix/`, `chore/`, `test/`, `docs/` + slug. Conventional Commits con scope; resumen en español de 72 caracteres o menos. PR con `## Evidencia` (tests, lint, typecheck, build; curl o capturas si aplica) y enlace a la spec.
+- **Merge**: lo hace el agente con `gh pr merge --squash` cuando todos los checks obligatorios están en verde, sin `--admin`. Necesitan además el visto del PO en el PR: archivos protegidos, IAM o Billing, quality gates, migraciones `contract` o que tocan datos.
+- **Release a prod**: manual, con gate humano (`release.yml` o solicitud en `.github/release-requests/`). Prepara la solicitud cuando el PO la pida; no la ofrezcas al final de cada PR.
+- **Irreversible en prod** (`terraform apply`, migraciones `contract`, `REAPER_DESTRUCTIVE=true`): lista de verificación escrita y corrida en seco con salida registrada antes de pedir la ejecución (ADR-076).
+
+## 8. Sesiones en paralelo
+
+- Máximo 3 frentes activos (`docs/frentes-vivos.md`) y 3 PRs propios abiertos. No ocupan cupo: incidente en prod, seguridad y lo que el PO pida.
+- No edites archivos de otro frente. Si los necesitas, dilo en el cierre.
+- Migraciones: el número se fija al poner la rama al día, justo antes del merge; si choca, renumera tú.
+
+## 9. Reglas duras del stack (cambiarlas exige ADR)
+
+- **Types**: cero `any`, cero `@ts-ignore` sin issue, cero `as unknown as T` sin Zod previo. Tipo dudoso: Zod + `z.infer<>`.
+- **Boundaries**: todo input externo (HTTP, env, Pub/Sub, APIs, filas de BigQuery) pasa por Zod antes de tocar lógica.
+- **Observabilidad**: cero `console.*`; `@booster-ai/logger` con `trace_id`; span OTel y métrica de negocio en cada endpoint nuevo.
+- **Seguridad**: secretos solo en Secret Manager. Auth: Firebase Auth + RUT y clave numérica (ADR-028, ADR-035); servicio a servicio OAuth 2.0 + ADC. Sin JWT propio.
+- **Testing**: coverage ≥80 % en código nuevo; `*.test.ts` junto al archivo; integración contra Postgres real en `test/integration/`; E2E Playwright solo en flujos críticos.
 - **Arquitectura**: dominio canónico en `packages/shared-schemas/src/domain/`; algoritmos puros en `packages/`; imports absolutos con alias.
-- **Naming bilingüe**: TS en inglés camelCase; SQL y enums en español snake_case sin tildes (siglas exentas); UI en español con tildes. `Transportista`/`GeneradorCarga`. Archivos kebab-case = export principal.
+- **Naming**: TS en inglés camelCase; SQL y enums en español snake_case sin tildes (siglas exentas); UI en español con tildes. `Transportista` / `GeneradorCarga`. Archivo kebab-case = su export principal.
+- **Fuentes de verdad**: ADRs en `docs/adr/` (se superseden con uno nuevo, nunca se editan; vigencia según ADR-076); specs aceptadas en `.specs/<slug>/`; frentes en `docs/frentes-vivos.md`.
 
-## PRs, staging y deploy
+## 10. Archivos protegidos
 
-- PR: título Conventional Commits; sección `## Evidencia` obligatoria (tests, lint, typecheck, build, screenshots/curl si aplica). Ramas `feat/`, `fix/`, `chore/` + slug; si la plataforma impone otro prefijo, se usa y el título sigue Conventional Commits.
-- **Staging** ([ADR-083](docs/adr/083-staging-gemelo-y-extraccion-con-shadow.md)): proyecto gemelo; `release-staging.yml` despliega a staging en cada push a `main`. Mientras no exista `STAGING_URL`, el nightly E2E sigue pegando a prod (deuda declarada).
-- **Deploy a prod: manual, no en merge.** `gh workflow run release.yml --ref main` → gate humano (Environment `production`) → canary 1%→100% → monitoreo 2 h.
-- **Irreversible en prod** (`terraform apply`, migraciones `contract`, `REAPER_DESTRUCTIVE=true`): lista de verificación escrita y corrida en seco con salida registrada, antes de ejecutar (ADR-076).
+Solo con permiso explícito del PO en el chat: `CLAUDE.md` · `docs/adr/*.md` · secretos · quality gates en `.github/workflows/*.yml` · en `infrastructure/`, todo `.tf` que declare IAM, Billing, service accounts, KMS o firewall, sea cual sea el nombre del archivo. Con el permiso, edita y decláralo en el PR.
 
-## Qué se impone solo (y qué no)
+## 11. Cierre de cada entrega
 
-- **Hooks de git** (`.husky/`): gitleaks, Biome vía lint-staged, commitlint, `check-adr-numbering`, `spec-canonical-drift` al tocar `.specs/`, `docs/` o dominio.
-- **CI**: lint, typecheck, tests con coverage ≥80%, build, migration safety; gitleaks, CodeQL, Trivy, npm audit, route default-deny.
-- **Permisos locales** (`.claude/settings.local.json`, del operador, no versionados): bloquean push a `main`, force-push, `--admin`, `terraform apply`, deploys y secretos; piden confirmación para archivos protegidos.
-- **Solo texto** (depende del agente): spec antes de código, rojo exhibido, WIP ≤3, `## Evidencia`, alcance. El repo no versiona plugins ni hooks de Claude Code ([ADR-078](docs/adr/078-retiro-config-plugins-hooks-claude-code.md)); un hook futuro entra por ADR.
+Termina con este bloque y nada después:
 
-## Archivos que no se tocan sin permiso explícito del PO en el chat
+    ## Cierre
+    - Pedido: <una línea>
+    - Hecho: <qué quedó, con PR o commit>
+    - Nivel: código | main | staging | prod verificado
+    - Evidencia: <comando y resultado, o enlace>
+    - Sin verificar: <lista, o «nada»>
+    - Te toca: <una decisión con mi opción recomendada, o «nada»>
 
-`CLAUDE.md` · `docs/adr/*.md` · secretos · quality gates en `.github/workflows/*.yml` · en `infrastructure/`, cualquier `.tf` que declare IAM, Billing, service accounts, KMS o firewall, sin importar el nombre del archivo. Ante duda, pregunta antes de editar. Con el permiso dado, el agente edita y lo declara en el PR.
+## Qué se impone solo
+
+- Git hooks (`.husky/`): gitleaks, Biome, commitlint, numeración de ADR, drift de specs.
+- CI: lint, typecheck, tests con coverage, integración con Postgres, build, arranque en Docker, migration safety, seguridad.
+- Permisos locales (`.claude/settings.local.json`): bloquean push a `main`, force-push, `--admin`, `terraform apply`, deploys y secretos.
+- Depende de ti: secciones 2, 3, 4, 6, 8 y 11.
 
 ---
 
-*Contrato adoptado 2026-04-23 · reescrito 2026-07-06 ([ADR-072](docs/adr/072-disciplina-inline-plugins-como-conocimiento-opcional.md)) · alineado 2026-09-23 a ADR-069/076/078 · merge por el agente autorizado por el PO 2026-10-10 · reescrito 2026-10-21 (alcance, staging ADR-083, qué se impone).*
+*Contrato adoptado 2026-04-23 · reescrito 2026-07-06 ([ADR-072](docs/adr/072-disciplina-inline-plugins-como-conocimiento-opcional.md)) · alineado 2026-09-23 a ADR-069/076/078 · merge por el agente autorizado por el PO 2026-10-10 · reescrito 2026-10-21 (alcance, staging ADR-083, qué se impone) · reescrito 2026-12-11 (verificar antes de usar, decisiones de producto abiertas, niveles de terminado, sesiones en paralelo, cierre fijo).*
