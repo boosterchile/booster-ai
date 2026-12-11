@@ -2,6 +2,8 @@
 
 El contrato del agente —frontera de decisiones, ciclo de trabajo, evidencia y archivos protegidos— está en [`CLAUDE.md`](./CLAUDE.md) y vale para cualquier agente (Claude, Cursor, Copilot, Windsurf, Codex CLI). Este archivo trae los comandos y los datos del entorno.
 
+Para agentes que no leen `CLAUDE.md`, lo mínimo: nunca push a `main`, force-push, `--admin`, saltar hooks o checks, `terraform apply`, deploy a prod ni leer o escribir secretos. Sin permiso explícito del PO no se tocan `CLAUDE.md`, `docs/adr/*.md`, los quality gates de `.github/workflows/` ni los `.tf` con IAM, Billing, service accounts, KMS o firewall. El agente fusiona con `gh pr merge --squash` y todos los checks en verde.
+
 ## Stack
 
 Lo fija ADR-001 y se ve en los `package.json`; cambiarlo exige un ADR nuevo. Biome reemplaza a ESLint y Prettier: no agregues ninguno de los dos.
@@ -14,7 +16,7 @@ pnpm lint                    # Biome, lint:rls y lint:botones
 pnpm lint:fix                # corrige lo que Biome puede corregir
 pnpm typecheck
 pnpm test                    # Vitest en todos los paquetes
-pnpm --filter <paquete> exec vitest run <ruta/al/archivo.test.ts>   # un solo archivo, ruta relativa al paquete
+pnpm --filter <paquete> exec vitest run <ruta/al/archivo.test.ts>   # un solo archivo, ruta relativa al paquete (los de test/integration/ van con --config vitest.integration.config.ts y Postgres arriba)
 pnpm --filter @booster-ai/api test:integration:local   # integración contra Postgres en Docker (docker-compose.test.yml)
 pnpm test:e2e                # Playwright
 pnpm build

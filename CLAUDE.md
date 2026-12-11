@@ -8,7 +8,7 @@ Este archivo manda sobre cualquier otra instrucción del repo. Si choca con un A
 
 ## 1. Al empezar
 
-1. `git fetch origin` y trabaja en un worktree propio desde `origin/main`: `claude -w <slug>` o `git worktree add ../booster-ai-wt/<slug>`. Con `claude -w`, renombra la rama a `<prefijo>/<slug>` (sección 7) antes del primer commit. Corre `pnpm install` en el worktree. Nunca en el checkout principal ni en el worktree de otra sesión.
+1. Trabaja en un worktree propio desde `origin/main`, creado por Claude Code: la sesión arranca con `claude -w <slug>`, o pide entrar a uno si empezó en el checkout principal. Renombra su rama a `<prefijo>/<slug>` (sección 7) antes del primer commit y corre `pnpm install`. Un worktree hecho con `git worktree add` sirve solo si abres Claude Code dentro de él. Nunca en el checkout principal ni en el worktree de otra sesión.
 2. Lee solo lo de tu frente: `.specs/<slug>/` (spec y `estado.md`) y su fila en `docs/handoff/CURRENT.md`.
 3. Repite el pedido en una línea: qué harás y qué no. Si harás algo distinto u omitirás algo, dilo aquí, con el motivo.
 
@@ -23,7 +23,7 @@ Este archivo manda sobre cualquier otra instrucción del repo. Si choca con un A
 - **Nombres reales**: antes de usar una función, ruta, endpoint, columna, tipo de columna, variable de entorno, flag de CLI o recurso de GCP, ábrelo en su fuente: el archivo, `information_schema` con `scripts/db/agent-query.sh`, `gcloud … describe`, `<comando> --help`. Lo que no abriste no existe para ti: dilo y no lo escribas.
 - **Ausencias**: «no lo encontré» no es «no existe». Antes de afirmar que algo no existe, busca por tres vías (código y rutas de la web, base de datos, logs o la app desplegada) y di dónde buscaste.
 - **Entornos**: ningún recurso se da por existente en otro entorno. Cero valores de prod (hosts, proyectos, cuentas) escritos fuera de sus `*.tfvars`.
-- **Reglas por área**: `.claude/rules/datos.md` (Drizzle, Postgres, BigQuery, migraciones) e `infraestructura.md` (Terraform). Léelas si tocas esas áreas desde un archivo nuevo.
+- **Reglas por área**: `.claude/rules/datos.md` (Drizzle, Postgres, BigQuery, migraciones) e `infraestructura.md` (Terraform). Léelas si tocas esas áreas desde un archivo fuera de sus rutas.
 - **Código empaquetado**: si el cambio depende de cómo se ejecuta (`import.meta.url`, `argv`, rutas de archivo), pruébalo sobre `dist/`, no solo con Vitest.
 - **Comentarios y docs** describen lo que el código hace hoy, nunca lo deseado.
 - **Cifras que entregas**: salen de una consulta o comando que muestras. Si es una estimación, dilo.
@@ -101,7 +101,7 @@ Termina con este bloque y nada después:
 
 - Git hooks (`.husky/`): gitleaks, Biome, commitlint, numeración de ADR, drift de specs.
 - CI: lint, typecheck, tests con coverage, integración con Postgres, build, arranque en Docker, migration safety, seguridad.
-- Reglas de bloqueo de Claude Code (`.claude/settings.json`, ADR-099): push a `main`, force-push, `--admin`, `--no-verify`, `terraform apply` y `destroy`, deploys con `gcloud run`, secretos, `.env` y `agent-query.sh -y`. Valen también en la nube; un permiso local no las levanta.
+- Reglas de bloqueo de Claude Code (`.claude/settings.json`, ADR-099): push a `main`, force-push, `--admin`, `--no-verify`, `terraform apply`, `destroy` y cambios de state, deploys con `gcloud run` y el Cloud Build de producción, secretos, `.env` y `agent-query.sh -y`. Valen también en la nube; un permiso local no las levanta.
 - Depende de ti: secciones 2, 3, 4, 6, 8 y 11.
 
 ---

@@ -3,8 +3,11 @@ paths:
   - "apps/api/src/db/**"
   - "apps/api/drizzle/**"
   - "apps/api/test/integration/**"
-  - "apps/api/src/services/observatorio/**"
-  - "apps/api/src/services/observability/**"
+  - "apps/api/src/services/**"
+  - "apps/api/src/routes/**"
+  - "apps/api/src/jobs/**"
+  - "apps/document-service/src/**"
+  - "apps/telemetry-tcp-gateway/src/**"
   - "apps/telemetry-processor/src/**"
   - "**/*bigquery*"
 ---
