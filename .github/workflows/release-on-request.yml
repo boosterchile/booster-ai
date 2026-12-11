@@ -11,12 +11,18 @@ name: Release on request
 # la hacen tres guardas explícitas:
 #   1. `validar-solicitud`: solo sigue si el push AGREGÓ o MODIFICÓ un archivo
 #      de solicitud. Borrar uno (el rollback de este mecanismo) no despliega.
-#   2. Tras la aprobación, el commit del run tiene que seguir siendo la punta
-#      de `main`. Una solicitud aprobada tarde no devuelve prod a un commit
-#      anterior: hay que pedir el release de nuevo.
+#   2. Tras la aprobación, el commit del run tiene que contener al último
+#      commit desplegado en prod (por este workflow o por `release.yml`). Una
+#      solicitud aprobada tarde no devuelve prod a un commit anterior, y un
+#      merge posterior en `main` ya no la vence (antes se exigía ser la punta
+#      de `main`, y cada merge anulaba la solicitud en espera).
 #   3. Justo antes de Cloud Build, no puede haber otro run de `release.yml`
 #      ni de este workflow en curso. Es una comprobación, no un lock: dos
 #      aprobaciones en el mismo instante pueden pasarla las dos.
+#
+# Antes del gate humano, `verificar-staging` exige que el E2E de staging
+# (`e2e-staging.yml`, disparado tras `release-staging.yml`) haya pasado sobre
+# este mismo commit. La aprobación solo se pide con staging probado.
 #
 # Diferencia declarada con `release.yml`: acá no corre `version-or-publish`
 # (Changesets). Ese job necesita `contents: write` y `pull-requests: write`,
@@ -90,9 +96,47 @@ jobs:
             echo "hay_solicitud=false" >> "$GITHUB_OUTPUT"
           fi
 
+  verificar-staging:
+    name: E2E de staging verde sobre este commit
+    needs: validar-solicitud
+    if: needs.validar-solicitud.outputs.hay_solicitud == 'true'
+    runs-on: ubuntu-latest
+    # El deploy a staging puede tardar hasta 75 min y el E2E hasta 30.
+    timeout-minutes: 120
+    steps:
+      - name: Esperar el E2E de staging de este commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # e2e-staging.yml titula cada run con el commit que prueba.
+          for i in $(seq 1 110); do
+            run=$(gh api "repos/${REPO}/actions/workflows/e2e-staging.yml/runs?event=workflow_run&per_page=30" \
+              --jq "[.workflow_runs[] | select(.display_title == \"E2E Staging ${SHA}\")][0] // empty | \"\(.status) \(.conclusion) \(.html_url)\"")
+            if [ -n "$run" ]; then
+              read -r estado conclusion url <<<"$run"
+              echo "intento $i/110: ${estado} ${conclusion} ${url}"
+              if [ "$estado" = "completed" ]; then
+                if [ "$conclusion" = "success" ]; then
+                  echo "✓ E2E de staging verde sobre ${SHA}"
+                  exit 0
+                fi
+                echo "::error::El E2E de staging sobre ${SHA} terminó en '${conclusion}' (${url}). No se pide la aprobación de prod."
+                exit 1
+              fi
+            else
+              echo "intento $i/110: aún no hay E2E de staging para ${SHA}"
+            fi
+            sleep 60
+          done
+          echo "::error::No hubo E2E de staging verde sobre ${SHA} en 110 min. Si el deploy a staging de este commit se canceló o falló, revisa release-staging.yml y pide el release sobre un commit que haya pasado por staging."
+          exit 1
+
   deploy-production:
     name: Deploy to production (on request)
-    needs: validar-solicitud
+    needs: [validar-solicitud, verificar-staging]
     if: needs.validar-solicitud.outputs.hay_solicitud == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 130
@@ -101,19 +145,50 @@ jobs:
       url: ${{ vars.PRODUCTION_URL }}
     steps:
       - uses: actions/checkout@v4
-      - name: Verificar que el commit sigue siendo la punta de main
+        with:
+          fetch-depth: 0
+      - name: Verificar que el commit no devuelve prod atrás
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          punta=$(gh api "repos/${REPO}/commits/main" --jq '.sha')
-          if [ "$punta" != "$SHA" ]; then
-            echo "::error::main avanzó a ${punta} y este run despliega ${SHA}. Solicitud vencida: pedir el release de nuevo."
+          git merge-base --is-ancestor "$SHA" origin/main || {
+            echo "::error::${SHA} no está en main. No se despliega."
+            exit 1
+          }
+          # Último commit desplegado en prod: el run exitoso más reciente (por
+          # hora de término) de release.yml o de este workflow cuyo job de
+          # deploy a prod terminó en success. Un run de este workflow que solo
+          # borró una solicitud termina en success sin desplegar: por eso se
+          # mira el job y no solo el run.
+          ultimo=""
+          ultima_hora=""
+          for wf in release.yml release-on-request.yml; do
+            for id in $(gh api "repos/${REPO}/actions/workflows/${wf}/runs?status=success&per_page=20" --jq '.workflow_runs[].id'); do
+              fila=$(gh api "repos/${REPO}/actions/runs/${id}/jobs" \
+                --jq '[.jobs[] | select((.name | startswith("Deploy to production")) and .conclusion == "success")][0] // empty | "\(.completed_at) \(.head_sha)"')
+              if [ -n "$fila" ]; then
+                read -r hora sha_prod <<<"$fila"
+                if [ -z "$ultima_hora" ] || [[ "$hora" > "$ultima_hora" ]]; then
+                  ultima_hora="$hora"
+                  ultimo="$sha_prod"
+                fi
+                break
+              fi
+            done
+          done
+          if [ -z "$ultimo" ]; then
+            echo "::error::No encontré el último deploy a prod. No se despliega sin saber qué hay en prod."
             exit 1
           fi
-          echo "✓ ${SHA} es la punta de main"
+          echo "Último deploy a prod: ${ultimo} (${ultima_hora})"
+          if ! git merge-base --is-ancestor "$ultimo" "$SHA"; then
+            echo "::error::${SHA} no contiene a ${ultimo}, que ya está en prod. Desplegarlo devolvería prod atrás: pide el release sobre un commit más nuevo de main."
+            exit 1
+          fi
+          echo "✓ ${SHA} contiene a lo que hay en prod (${ultimo})"
       - name: Esperar CI Success del mismo SHA
         env:
           GH_TOKEN: ${{ github.token }}
