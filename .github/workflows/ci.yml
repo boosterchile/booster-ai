@@ -488,11 +488,44 @@ jobs:
         run: python3 -m unittest discover -s scripts/deploy -p '*_test.py' -v
 
   # ---------------------------------------------------------------------------
+  # BigQuery en seco — cada consulta del api (costos, observatorio) se valida
+  # contra BigQuery con dryRun: sintaxis, tablas, columnas y permisos, sin leer
+  # datos ni cobrar. Se salta mientras no exista la variable del repo con la
+  # cuenta de servicio (infrastructure/ci-bigquery-en-seco.tf, apply del PO).
+  # ---------------------------------------------------------------------------
+  bigquery-en-seco:
+    name: BigQuery en seco (consultas del api)
+    needs: setup
+    if: vars.WIF_SERVICE_ACCOUNT_BIGQUERY_EN_SECO != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Auth a GCP (WIF)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.WIF_SERVICE_ACCOUNT_BIGQUERY_EN_SECO }}
+      - uses: pnpm/action-setup@v6
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Consultas en seco
+        run: pnpm --filter=@booster-ai/api test:bigquery
+
+  # ---------------------------------------------------------------------------
   # Final gate — todos los jobs previos deben pasar
   # ---------------------------------------------------------------------------
   ci-success:
     name: CI Success
-    needs: [lint, terraform-fmt, typecheck, test, integration-tests, migration-safety, build, docker-build, docker-startup, deploy-scripts]
+    needs: [lint, terraform-fmt, typecheck, test, integration-tests, migration-safety, build, docker-build, docker-startup, deploy-scripts, bigquery-en-seco]
     runs-on: ubuntu-latest
     if: always()
     steps:
@@ -509,6 +542,12 @@ jobs:
              [ "${{ needs.docker-startup.result }}" != "success" ] || \
              [ "${{ needs.deploy-scripts.result }}" != "success" ]; then
             echo "::error::One or more CI jobs failed"
+            exit 1
+          fi
+          # Saltado solo mientras falta la variable del repo; si corre, debe pasar.
+          bq="${{ needs.bigquery-en-seco.result }}"
+          if [ "$bq" != "success" ] && [ "$bq" != "skipped" ]; then
+            echo "::error::BigQuery en seco: $bq"
             exit 1
           fi
           echo "✓ All CI jobs passed"
