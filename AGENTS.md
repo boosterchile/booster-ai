@@ -1,62 +1,27 @@
-# AGENTS.md — Índice cross-tool para agentes de IA
+# AGENTS.md — Índice para agentes de IA
 
-El contrato normativo —frontera de decisiones, ciclo de trabajo, frentes, evidencia y archivos protegidos— vive en [`CLAUDE.md`](./CLAUDE.md) y aplica a cualquier agente (Claude, Cursor, Copilot, Windsurf, Codex CLI). Este archivo es el índice estable: stack, comandos y el puntero a ese contrato.
+El contrato del agente —frontera de decisiones, ciclo de trabajo, evidencia y archivos protegidos— está en [`CLAUDE.md`](./CLAUDE.md) y vale para cualquier agente (Claude, Cursor, Copilot, Windsurf, Codex CLI). Este archivo trae los comandos y los datos del entorno.
 
-## Principios no negociables
+## Stack
 
-1. **Zero tech debt desde day 0** — sin `any`, sin `console.*`, sin secretos, sin tests faltantes, sin infra manual.
-2. **Evidence over assumption** — toda afirmación se respalda con output verificable.
-3. **Type safety end-to-end** — desde Drizzle schema hasta UI.
-4. **Observability por defecto** — Pino + OpenTelemetry en cada endpoint.
-5. **Security por defecto** — Zod en boundaries, ADC en GCP, gitleaks en pre-commit.
+Lo fija ADR-001 y se ve en los `package.json`; cambiarlo exige un ADR nuevo. Biome reemplaza a ESLint y Prettier: no agregues ninguno de los dos.
 
-## Estructura del repo
-
-Ver [`README.md`](./README.md) para el mapa del monorepo (apps en `apps/`, packages en `packages/`, Terraform en `infrastructure/`, specs en `.specs/`, ADRs en `docs/adr/`).
-
-## Stack fijo (ADR-001)
-
-- **Runtime**: Node.js 24, pnpm + Turborepo
-- **Backend**: Hono + Drizzle ORM + PostgreSQL + Redis
-- **Frontend**: Vite + React 18 + TanStack Router + Tailwind + shadcn/ui
-- **Shared**: Zod schemas en `packages/shared-schemas`
-- **Logger**: Pino en `packages/logger`
-- **Infra**: Terraform sobre GCP (Cloud Run + Cloud SQL + Memorystore + Secret Manager)
-- **CI/CD**: GitHub Actions con WIF
-- **Linter/formatter**: Biome (reemplaza ESLint + Prettier)
-- **Tests**: Vitest (unit/integration) + Playwright (e2e) + axe-core (a11y)
-
-Cambios al stack requieren nuevo ADR.
-
-## Comandos canónicos
+## Comandos
 
 ```bash
-pnpm install               # instalar dependencias
-pnpm dev                   # dev server (todas las apps en paralelo)
-pnpm lint                  # biome check
-pnpm format                # biome format
-pnpm typecheck             # tsc --noEmit en todos los packages
-pnpm test                  # vitest run
-pnpm test:e2e              # playwright test
-pnpm build                 # build de producción
-pnpm run ci                # lint + typecheck + test + build (`pnpm ci` a secas falla en pnpm 10)
+pnpm install                 # primero, en cada checkout o worktree nuevo
+pnpm lint                    # Biome, lint:rls y lint:botones
+pnpm lint:fix                # corrige lo que Biome puede corregir
+pnpm typecheck
+pnpm test                    # Vitest en todos los paquetes
+pnpm --filter <paquete> exec vitest run <ruta/al/archivo.test.ts>   # un solo archivo, ruta relativa al paquete
+pnpm --filter @booster-ai/api test:integration:local   # integración contra Postgres en Docker (docker-compose.test.yml)
+pnpm test:e2e                # Playwright
+pnpm build
+pnpm run ci                  # lint + typecheck + test + build (`pnpm ci` a secas falla en pnpm 10)
 ```
 
-## Convenciones de commit
-
-Conventional Commits estricto: `feat`, `fix`, `chore`, `docs`, `style`, `test`, `refactor`, `perf`, `build`, `ci`, `revert`, `security`. Commitlint lo aplica en el hook `commit-msg`.
-
-## Cómo los agentes deben colaborar
-
-- Antes de modificar código: leer [`CLAUDE.md`](./CLAUDE.md).
-- El repo no usa `agent-rigor` ni `booster-skills` y no activa plugins (ADR-078). `.claude/settings.json` versiona dos hooks y reglas de bloqueo (ADR-098, ADR-099); `.claude/rules/` trae reglas por área que Claude Code carga al tocar esos archivos.
-- El agente mergea a `main` (squash) con todos los checks obligatorios en verde y sin `--admin`; los PRs que además necesitan el visto del PO están listados en [`CLAUDE.md`](./CLAUDE.md). La protección de la rama son los checks (ADR-076). El gate humano queda en el deploy a producción.
-- Dependencia que cambia el stack: ADR nuevo. Librería menor ya alineada al stack: decide el agente ([`CLAUDE.md`](./CLAUDE.md), frontera de decisiones).
-- Al terminar una tarea: generar evidencia (test output, screenshots, curl, traces).
-
-## Archivos protegidos
-
-No modificar sin permiso explícito: `CLAUDE.md`, `docs/adr/*.md` (inmutables; se supersedan con nuevo ADR), `.github/workflows/*` en quality gates, y en `infrastructure/` cualquier `.tf` que declare IAM, Billing, service accounts, KMS o reglas de firewall — la regla se aplica por tipo de recurso, no por nombre de archivo.
+Conventional Commits; commitlint lo aplica en el hook `commit-msg`.
 
 ## Cursor Cloud specific instructions
 

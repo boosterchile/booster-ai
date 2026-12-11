@@ -90,7 +90,7 @@ No existen `packages/dte-provider` ni `packages/ai-provider`.
 
 ## Agentes
 
-El contrato está en [`CLAUDE.md`](./CLAUDE.md). El índice de stack y comandos está en [`AGENTS.md`](./AGENTS.md). El repo no activa plugins ni hooks de Claude Code ([ADR-078](./docs/adr/078-retiro-config-plugins-hooks-claude-code.md)). La disciplina es el contrato, el pre-commit y CI ([ADR-072](./docs/adr/072-disciplina-inline-plugins-como-conocimiento-opcional.md)).
+El contrato está en [`CLAUDE.md`](./CLAUDE.md). El índice de stack y comandos está en [`AGENTS.md`](./AGENTS.md). El repo no activa plugins de Claude Code ([ADR-078](./docs/adr/078-retiro-config-plugins-hooks-claude-code.md)); `.claude/` versiona dos hooks, reglas de bloqueo, reglas por área y la skill `/solicitud-release` ([ADR-098](./docs/adr/098-hooks-claude-code-biome-y-typecheck.md), [ADR-099](./docs/adr/099-reglas-de-bloqueo-y-reglas-por-area-claude-code.md)). La disciplina es el contrato, el pre-commit y CI ([ADR-072](./docs/adr/072-disciplina-inline-plugins-como-conocimiento-opcional.md)).
 
 ## Comandos
 

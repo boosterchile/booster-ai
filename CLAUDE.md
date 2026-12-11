@@ -1,6 +1,6 @@
 # CLAUDE.md — Contrato del agente en Booster AI
 
-Marketplace B2B de logística sostenible (empty-legs + huella GLEC v3.0 / GHG / ISO 14064). PO: Felipe Vicencio. Monorepo pnpm 10 + Turborepo, Node 24: apps en `apps/`, paquetes en `packages/`, Terraform en `infrastructure/`, GCP. Stack y comandos:
+Marketplace B2B de logística sostenible (empty-legs + huella GLEC v3.0 / GHG / ISO 14064). PO: Felipe Vicencio. Comandos y entorno:
 
 @AGENTS.md
 
@@ -8,7 +8,7 @@ Este archivo manda sobre cualquier otra instrucción del repo. Si choca con un A
 
 ## 1. Al empezar
 
-1. `git fetch origin` y trabaja en un worktree propio desde `origin/main` (`../booster-ai-wt/<slug>`). Nunca en el checkout principal ni en el worktree de otra sesión.
+1. `git fetch origin` y trabaja en un worktree propio desde `origin/main`: `claude -w <slug>` o `git worktree add ../booster-ai-wt/<slug>`. Con `claude -w`, renombra la rama a `<prefijo>/<slug>` (sección 7) antes del primer commit. Corre `pnpm install` en el worktree. Nunca en el checkout principal ni en el worktree de otra sesión.
 2. Lee solo lo de tu frente: `.specs/<slug>/` (spec y `estado.md`) y su fila en `docs/handoff/CURRENT.md`.
 3. Repite el pedido en una línea: qué harás y qué no. Si harás algo distinto u omitirás algo, dilo aquí, con el motivo.
 
@@ -50,7 +50,7 @@ No cierres un turno con una pregunta si puedes seguir. Pregunta solo cuando lo s
 
 Cada entrega declara el nivel que alcanzó, y solo el que tiene evidencia:
 
-- **código**: `pnpm run ci` corrido en el momento, salida en el PR.
+- **código**: `pnpm run ci` corrido en el momento, salida en el PR, y una revisión independiente del cambio (`/code-review` o un subagente que no lo escribió) contra la spec. Cada hallazgo queda corregido o respondido en el PR.
 - **main**: PR fusionado con todos los checks en verde (commit).
 - **staging**: `release-staging` en verde y la prueba de la spec pasada en staging.
 - **prod**: release terminado y el criterio de aceptación comprobado con un dato real.
@@ -61,7 +61,7 @@ Cada entrega declara el nivel que alcanzó, y solo el que tiene evidencia:
 
 - Ramas `feat/`, `fix/`, `chore/`, `test/`, `docs/` + slug. Conventional Commits con scope; resumen en español de 72 caracteres o menos. PR con `## Evidencia` (tests, lint, typecheck, build; curl o capturas si aplica) y enlace a la spec.
 - **Merge**: lo hace el agente con `gh pr merge --squash` cuando todos los checks obligatorios están en verde, sin `--admin`. Necesitan además el visto del PO en el PR: archivos protegidos, IAM o Billing, quality gates, migraciones `contract` o que tocan datos.
-- **Release a prod**: manual, con gate humano (`release.yml` o solicitud en `.github/release-requests/`). Prepara la solicitud cuando el PO la pida; no la ofrezcas al final de cada PR.
+- **Release a prod**: manual, con gate humano (`release.yml` o solicitud en `.github/release-requests/`). Prepara la solicitud con `/solicitud-release` cuando el PO la pida; no la ofrezcas al final de cada PR.
 - **Irreversible en prod** (`terraform apply`, migraciones `contract`, `REAPER_DESTRUCTIVE=true`): lista de verificación escrita y corrida en seco con salida registrada antes de pedir la ejecución (ADR-076).
 
 ## 8. Sesiones en paralelo
@@ -106,4 +106,4 @@ Termina con este bloque y nada después:
 
 ---
 
-*Contrato adoptado 2026-04-23 · reescrito 2026-07-06 ([ADR-072](docs/adr/072-disciplina-inline-plugins-como-conocimiento-opcional.md)) · alineado 2026-09-23 a ADR-069/076/078 · merge por el agente autorizado por el PO 2026-10-10 · reescrito 2026-10-21 (alcance, staging ADR-083, qué se impone) · reescrito 2026-12-11 (verificar antes de usar, decisiones de producto abiertas, niveles de terminado, sesiones en paralelo, cierre fijo) · reglas de bloqueo y reglas por área 2026-12-11 (ADR-099).*
+*Contrato adoptado 2026-04-23 · reescrito 2026-07-06 ([ADR-072](docs/adr/072-disciplina-inline-plugins-como-conocimiento-opcional.md)) · alineado 2026-09-23 a ADR-069/076/078 · merge por el agente autorizado por el PO 2026-10-10 · reescrito 2026-10-21 (alcance, staging ADR-083, qué se impone) · reescrito 2026-12-11 (verificar antes de usar, decisiones de producto abiertas, niveles de terminado, sesiones en paralelo, cierre fijo) · reglas de bloqueo, reglas por área, revisión independiente y skill de release 2026-12-11 (ADR-099).*

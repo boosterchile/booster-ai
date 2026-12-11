@@ -26,8 +26,11 @@ La guía oficial de Claude Code (Best practices, «Enforce the rules that can't 
    - `scripts/db/agent-query.sh` con `-y`, con o sin `./`.
    - Lectura y edición de `.env` y `.env.*` en cualquier carpeta, salvo los `*.example`.
 2. Las reglas por área viven en `.claude/rules/`, con `paths`: `datos.md` (Drizzle, Postgres, BigQuery, migraciones) e `infraestructura.md` (Terraform). `CLAUDE.md` §3 las nombra en una línea.
-3. **Consumidor**: Claude Code, que bloquea la llamada antes de ejecutarla y le devuelve el rechazo a la sesión.
-4. **Criterio de retiro o ajuste**: una regla se quita o se corrige por PR con el visto del PO si bloquea un trabajo legítimo que `CLAUDE.md` permite; las familias se revisan si cambia la lista «Nunca».
+3. La preparación de la solicitud de release es la skill `.claude/skills/solicitud-release/SKILL.md`, con `disable-model-invocation: true`: solo corre cuando el PO escribe `/solicitud-release`. Sigue lo que hoy exige `release-on-request.yml` (#1318): la solicitud no vence con un merge posterior y el gate espera el E2E de staging sobre el mismo commit.
+4. El nivel «código» de `CLAUDE.md` §6 exige una revisión independiente (`/code-review` o un subagente que no escribió el cambio) contra la spec, con cada hallazgo corregido o respondido en el PR.
+5. `.worktreeinclude` lista `apps/web/.env`, para que los worktrees que crea `claude -w` lo traigan. `AGENTS.md` queda como índice de comandos y entorno: sale lo que ya dice `CLAUDE.md` y la descripción del stack que se ve en los `package.json`, y entra cómo correr un solo archivo de test.
+6. **Consumidor**: Claude Code, que bloquea la llamada antes de ejecutarla y le devuelve el rechazo a la sesión, carga las reglas por área al tocar esos archivos y ofrece la skill en el menú `/`.
+7. **Criterio de retiro o ajuste**: una regla se quita o se corrige por PR con el visto del PO si bloquea un trabajo legítimo que `CLAUDE.md` permite; las familias se revisan si cambia la lista «Nunca».
 
 ## Consecuencias
 
@@ -41,4 +44,5 @@ La guía oficial de Claude Code (Best practices, «Enforce the rules that can't 
 ## Verificación
 
 - `.claude/settings.json` valida contra el esquema publicado en `https://json.schemastore.org/claude-code-settings.json` (0 errores; una regla inválida de control sí da error).
+- La skill y `.worktreeinclude` siguen el formato de la guía oficial (Skills, Worktrees); no se probaron en una sesión real.
 - Pendiente, en una sesión real del operador: `/permissions` debe listar las reglas `deny` con su origen en `.claude/settings.json`, y un intento de `git push origin main` debe ser rechazado por Claude Code antes de ejecutarse.
