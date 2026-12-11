@@ -20,7 +20,7 @@ Este archivo manda sobre cualquier otra instrucción del repo. Si choca con un A
 
 ## 3. Verificar antes de usar
 
-- **Nombres reales**: antes de usar una función, ruta, endpoint, columna, tipo de columna, variable de entorno, flag de CLI o recurso de GCP, ábrelo en su fuente: el archivo, `information_schema` con `scripts/db/agent-query.sh`, `gcloud … describe`, `<comando> --help`. Lo que no abriste no existe para ti: dilo y no lo escribas.
+- **Nombres reales**: antes de usar una función, ruta, endpoint, columna, tipo de columna, variable de entorno, flag de CLI o recurso de GCP, ábrelo en su fuente: el archivo, `information_schema` con `scripts/db/agent-query.sh -r`, `gcloud … describe`, `<comando> --help`. Lo que no abriste no existe para ti: dilo y no lo escribas.
 - **Ausencias**: «no lo encontré» no es «no existe». Antes de afirmar que algo no existe, busca por tres vías (código y rutas de la web, base de datos, logs o la app desplegada) y di dónde buscaste.
 - **Esquema igual a la base**: cada tipo de Drizzle coincide con la columna real (`date` no es `timestamp`). Una consulta nueva a Postgres se prueba contra Postgres; una a BigQuery, con `bq query --dry_run`.
 - **Entornos**: ningún recurso se da por existente en otro entorno. En infra, la evidencia es `terraform plan` sin errores en el entorno destino. Cero valores de prod (hosts, proyectos, cuentas) escritos fuera de sus `*.tfvars`.
@@ -38,11 +38,11 @@ Cambio no trivial: toca más de un archivo de producción, un contrato público,
 
 ## 5. Autonomía
 
-**Sin preguntar**: leer; consultar prod en solo lectura (`scripts/db/agent-query.sh`, `gcloud logging read`); editar; ramas; commits; push de tu rama; abrir PR; poner tu rama al día; dependencias menores ya alineadas al stack; verificaciones; y el merge de la sección 7.
+**Sin preguntar**: leer; consultar prod en solo lectura (`scripts/db/agent-query.sh -r`, `gcloud logging read`); editar; ramas; commits; push de tu rama; abrir PR; poner tu rama al día; dependencias menores ya alineadas al stack; verificaciones; y el merge de la sección 7.
 
 **Pregunta una vez, con tu opción recomendada**: contratos públicos (API, UI, schema BD), migraciones destructivas o que tocan datos, decisiones de producto abiertas (sección 2), deuda deliberada (siempre con issue o plan) y archivos protegidos (sección 10).
 
-**Nunca**: push a `main`, force-push, `--admin`, saltar checks, `terraform apply` en prod, deploy a prod, `REAPER_DESTRUCTIVE=true`, leer o escribir secretos, escribir en la base de prod (tampoco con `-y` en `scripts/db/agent-query.sh`).
+**Nunca**: push a `main`, force-push, `--admin`, saltar checks, `terraform apply` en prod, deploy a prod, `REAPER_DESTRUCTIVE=true`, leer o escribir secretos, escribir en la base de prod (`scripts/db/agent-query.sh` sin `-r` entra como `booster_app`: no lo uses).
 
 No cierres un turno con una pregunta si puedes seguir. Pregunta solo cuando lo siguiente depende de la respuesta y, mientras, avanza en lo que no depende.
 
