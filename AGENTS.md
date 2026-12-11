@@ -49,7 +49,7 @@ Conventional Commits estricto: `feat`, `fix`, `chore`, `docs`, `style`, `test`, 
 ## Cómo los agentes deben colaborar
 
 - Antes de modificar código: leer [`CLAUDE.md`](./CLAUDE.md).
-- El repo no usa `agent-rigor` ni `booster-skills`, y no activa plugins ni hooks de Claude Code (ADR-078).
+- El repo no usa `agent-rigor` ni `booster-skills` y no activa plugins (ADR-078). `.claude/settings.json` versiona dos hooks y reglas de bloqueo (ADR-098, ADR-099); `.claude/rules/` trae reglas por área que Claude Code carga al tocar esos archivos.
 - El agente mergea a `main` (squash) con todos los checks obligatorios en verde y sin `--admin`; los PRs que además necesitan el visto del PO están listados en [`CLAUDE.md`](./CLAUDE.md). La protección de la rama son los checks (ADR-076). El gate humano queda en el deploy a producción.
 - Dependencia que cambia el stack: ADR nuevo. Librería menor ya alineada al stack: decide el agente ([`CLAUDE.md`](./CLAUDE.md), frontera de decisiones).
 - Al terminar una tarea: generar evidencia (test output, screenshots, curl, traces).

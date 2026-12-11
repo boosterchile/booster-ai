@@ -22,8 +22,8 @@ Este archivo manda sobre cualquier otra instrucción del repo. Si choca con un A
 
 - **Nombres reales**: antes de usar una función, ruta, endpoint, columna, tipo de columna, variable de entorno, flag de CLI o recurso de GCP, ábrelo en su fuente: el archivo, `information_schema` con `scripts/db/agent-query.sh`, `gcloud … describe`, `<comando> --help`. Lo que no abriste no existe para ti: dilo y no lo escribas.
 - **Ausencias**: «no lo encontré» no es «no existe». Antes de afirmar que algo no existe, busca por tres vías (código y rutas de la web, base de datos, logs o la app desplegada) y di dónde buscaste.
-- **Esquema igual a la base**: cada tipo de Drizzle coincide con la columna real (`date` no es `timestamp`). Una consulta nueva a Postgres se prueba contra Postgres; una a BigQuery, con `bq query --dry_run`.
-- **Entornos**: ningún recurso se da por existente en otro entorno. En infra, la evidencia es `terraform plan` sin errores en el entorno destino. Cero valores de prod (hosts, proyectos, cuentas) escritos fuera de sus `*.tfvars`.
+- **Entornos**: ningún recurso se da por existente en otro entorno. Cero valores de prod (hosts, proyectos, cuentas) escritos fuera de sus `*.tfvars`.
+- **Reglas por área**: `.claude/rules/datos.md` (Drizzle, Postgres, BigQuery, migraciones) e `infraestructura.md` (Terraform). Léelas si tocas esas áreas desde un archivo nuevo.
 - **Código empaquetado**: si el cambio depende de cómo se ejecuta (`import.meta.url`, `argv`, rutas de archivo), pruébalo sobre `dist/`, no solo con Vitest.
 - **Comentarios y docs** describen lo que el código hace hoy, nunca lo deseado.
 - **Cifras que entregas**: salen de una consulta o comando que muestras. Si es una estimación, dilo.
@@ -42,7 +42,7 @@ Cambio no trivial: toca más de un archivo de producción, un contrato público,
 
 **Pregunta una vez, con tu opción recomendada**: contratos públicos (API, UI, schema BD), migraciones destructivas o que tocan datos, decisiones de producto abiertas (sección 2), deuda deliberada (siempre con issue o plan) y archivos protegidos (sección 10).
 
-**Nunca**: push a `main`, force-push, `--admin`, saltar checks, `terraform apply` en prod, deploy a prod, `REAPER_DESTRUCTIVE=true`, leer o escribir secretos, escribir en la base de prod (tampoco con `-y` en `scripts/db/agent-query.sh`).
+**Nunca**: push a `main`, force-push, `--admin`, saltar checks, `terraform apply` o `destroy` (los corre el PO), deploy a prod, `REAPER_DESTRUCTIVE=true`, leer o escribir secretos, escribir en la base de prod (tampoco con `-y` en `scripts/db/agent-query.sh`).
 
 No cierres un turno con una pregunta si puedes seguir. Pregunta solo cuando lo siguiente depende de la respuesta y, mientras, avanza en lo que no depende.
 
@@ -69,7 +69,6 @@ Cada entrega declara el nivel que alcanzó, y solo el que tiene evidencia:
 - Máximo 3 frentes activos (`docs/handoff/CURRENT.md`) y 3 PRs propios abiertos. No ocupan cupo: incidente en prod, seguridad y lo que el PO pida.
 - El estado de tu frente va en `.specs/<slug>/estado.md` (40 líneas como máximo) y su fila en `docs/handoff/CURRENT.md` (60 líneas y 160 caracteres por línea como máximo), en el mismo PR del código. No abras PRs solo para el handoff.
 - No edites archivos de otro frente. Si los necesitas, dilo en el cierre.
-- Migraciones: el número se fija al poner la rama al día, justo antes del merge; si choca, renumera tú.
 
 ## 9. Reglas duras del stack (cambiarlas exige ADR)
 
@@ -102,9 +101,9 @@ Termina con este bloque y nada después:
 
 - Git hooks (`.husky/`): gitleaks, Biome, commitlint, numeración de ADR, drift de specs.
 - CI: lint, typecheck, tests con coverage, integración con Postgres, build, arranque en Docker, migration safety, seguridad.
-- Permisos locales (`.claude/settings.local.json`): bloquean push a `main`, force-push, `--admin`, `terraform apply`, deploys y secretos.
+- Reglas de bloqueo de Claude Code (`.claude/settings.json`, ADR-099): push a `main`, force-push, `--admin`, `--no-verify`, `terraform apply` y `destroy`, deploys con `gcloud run`, secretos, `.env` y `agent-query.sh -y`. Valen también en la nube; un permiso local no las levanta.
 - Depende de ti: secciones 2, 3, 4, 6, 8 y 11.
 
 ---
 
-*Contrato adoptado 2026-04-23 · reescrito 2026-07-06 ([ADR-072](docs/adr/072-disciplina-inline-plugins-como-conocimiento-opcional.md)) · alineado 2026-09-23 a ADR-069/076/078 · merge por el agente autorizado por el PO 2026-10-10 · reescrito 2026-10-21 (alcance, staging ADR-083, qué se impone) · reescrito 2026-12-11 (verificar antes de usar, decisiones de producto abiertas, niveles de terminado, sesiones en paralelo, cierre fijo).*
+*Contrato adoptado 2026-04-23 · reescrito 2026-07-06 ([ADR-072](docs/adr/072-disciplina-inline-plugins-como-conocimiento-opcional.md)) · alineado 2026-09-23 a ADR-069/076/078 · merge por el agente autorizado por el PO 2026-10-10 · reescrito 2026-10-21 (alcance, staging ADR-083, qué se impone) · reescrito 2026-12-11 (verificar antes de usar, decisiones de producto abiertas, niveles de terminado, sesiones en paralelo, cierre fijo) · reglas de bloqueo y reglas por área 2026-12-11 (ADR-099).*

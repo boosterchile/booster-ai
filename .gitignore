@@ -139,6 +139,8 @@ __pycache__/
 # Los hooks viajan con el repo: si no, el chequeo de contratos no existe en
 # los demás clones, que es justo lo que busca detectar.
 !.claude/hooks/
+# Reglas por área de Claude Code (ADR-099): viajan con el repo.
+!.claude/rules/
 
 # Clon de trabajo del plugin booster-skills (vive en boosterchile/booster-skills,
 # no debe embeberse en este repo). Ver ADR-049.
