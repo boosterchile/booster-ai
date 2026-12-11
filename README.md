@@ -2,7 +2,7 @@
 
 Marketplace B2B de carga en Chile. Conecta generadores de carga con transportistas, aprovecha retornos vacíos y certifica huella bajo GLEC v3.0, GHG Protocol e ISO 14064-2. La superficie que el código cierra hoy es la PWA en `app.boosterchile.com`.
 
-**Estado**: en producción sobre GCP (Cloud Run + GKE de telemetría). Reescritura de Booster 2.0 iniciada el 2026-04-23. Qué se construye ahora: [`docs/frentes-vivos.md`](./docs/frentes-vivos.md). Estado breve: [`docs/handoff/CURRENT.md`](./docs/handoff/CURRENT.md).
+**Estado**: en producción sobre GCP (Cloud Run + GKE de telemetría). Reescritura de Booster 2.0 iniciada el 2026-04-23. Qué se construye ahora y en qué estado: [`docs/handoff/CURRENT.md`](./docs/handoff/CURRENT.md).
 
 ## Roles
 
