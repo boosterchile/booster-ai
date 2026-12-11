@@ -170,19 +170,29 @@ resource "google_monitoring_alert_policy" "uptime_failures" {
   project      = google_project.booster_ai.project_id
   combiner     = "OR"
 
+  # Dispara cuando 2 o más regiones de checkers fallan a la vez, no con un
+  # sondeo suelto. La versión anterior (ALIGN_FRACTION_TRUE + REDUCE_MEAN,
+  # umbral < 1) se encendía con UN sondeo perdido de ~36: desde que el check
+  # TCP del gateway (slo.tf, #756) entró a este filtro, prod y staging
+  # recibieron decenas de pares ALERT/RESOLVED con valor 0,97 sin caída real.
+  # Es el criterio de la política por defecto que Google crea para un uptime
+  # check: último valor por región (ALIGN_NEXT_OLDER) y cuenta de regiones en
+  # falso (REDUCE_COUNT_FALSE) por check. Ver .specs/uptime-alerta-por-regiones.
   conditions {
     display_name = "uptime failing"
     condition_threshold {
       filter          = "metric.type=\"monitoring.googleapis.com/uptime_check/check_passed\" AND resource.type=\"uptime_url\""
-      duration        = "120s"
-      comparison      = "COMPARISON_LT"
+      duration        = "60s"
+      comparison      = "COMPARISON_GT"
       threshold_value = 1
 
       aggregations {
-        alignment_period     = "60s"
-        per_series_aligner   = "ALIGN_FRACTION_TRUE"
-        cross_series_reducer = "REDUCE_MEAN"
-        group_by_fields      = ["resource.host"]
+        # 1200s cubre el período más largo de los checks (300s en
+        # marketing_home): cada región aporta siempre su último resultado.
+        alignment_period     = "1200s"
+        per_series_aligner   = "ALIGN_NEXT_OLDER"
+        cross_series_reducer = "REDUCE_COUNT_FALSE"
+        group_by_fields      = ["resource.label.host", "metric.label.check_id"]
       }
     }
   }
