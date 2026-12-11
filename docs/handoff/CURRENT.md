@@ -4,12 +4,12 @@ Actualizado: 2026-12-11. Índice: una fila por frente; el estado de cada uno viv
 Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`operacion.md`](operacion.md).
 
 **Prod**: `84ae6b96` (2026-12-09 22:19, solicitud #1309).
-**`main`**: prod más #1311 (panel e informe de las desviaciones marcadas) y #1314 (pruebas), sin desplegar.
+**`main`**: prod más #1311 (desviaciones marcadas), #1314 (pruebas) y #1315 (análisis de combustible v12), sin desplegar.
 **Release pendiente**: ninguno. Con un release en espera no se fusiona nada a `main`.
 
 | Frente | Nivel | Te toca | Detalle |
 |---|---|---|---|
-| Combustible | prod (análisis v11) | release de #1311; resolver 3 desviaciones (D3) | [estado](../../.specs/combustible/estado.md) |
+| Combustible | prod (análisis v11); v12 en main | release de #1311 y #1315; resolver 3 desviaciones (D3) | [estado](../../.specs/combustible/estado.md) |
 | Cambio de cuenta (#1296) | main, desplegado sin ver | nada | [estado](../../.specs/cambio-de-cuenta-mismo-navegador/estado.md) |
 | Defectos del recorrido 12-08 | prod (#1299) | nada | [estado](../../.specs/defectos-recorrido-2026-12-08/estado.md) |
 | Restablecer la clave | main, desplegado sin ver | nada | [estado](../../.specs/restablecer-clave-panel/estado.md) |
@@ -31,7 +31,7 @@ Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`opera
 ## Esperan al PO
 
 1. `terraform apply` del Scheduler `cierre-plazos-asignacion` (#1160; una alta, sin IAM). Elegir transportista.
-2. Pedir o no el release de #1311. Combustible.
+2. Pedir o no el release de #1311 y #1315. Combustible.
 3. Resolver desde el panel las tres desviaciones del borde de la ventana (D3). Combustible.
 4. Encender las formas de asignación en `ASIGNACION_FORMAS_ACTIVAS`. Elegir transportista.
 5. Fijar el plazo de respuesta de Solicitar acceso («Atrasadas» depende de él). Frentes 4 y 10.

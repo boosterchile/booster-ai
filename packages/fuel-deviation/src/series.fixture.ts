@@ -11,6 +11,11 @@ export interface SeriesOptions {
   withLevel?: boolean;
   /** Send the ignition key in every point. */
   withIgnition?: boolean;
+  /**
+   * Litres at which the sensor already reads 100 %. Under `capacityL`, the
+   * level stays at the top while the first litres burn.
+   */
+  sensorFullL?: number;
 }
 
 /**
@@ -98,7 +103,7 @@ export class SeriesBuilder {
 
   private push(speedKmh: number, noisePts = 0, ignitionOn = true): void {
     this.tMs += MIN;
-    const real = (this.liters / this.opts.capacityL) * 100;
+    const real = (this.liters / (this.opts.sensorFullL ?? this.opts.capacityL)) * 100;
     const level = Math.min(100, Math.max(0, Math.round(real + this.offsetPts + noisePts)));
     if (this.offsetPts > 0) {
       this.offsetPts = Math.max(0, this.offsetPts - this.offsetDecayPerMin);

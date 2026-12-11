@@ -19,7 +19,7 @@
  * público. `--patentes` escribe por stderr qué patente es cada letra.
  *
  * Uso (operacional, no corre en CI):
- *   scripts/db/retrospectiva-combustible.sh [--ventanas 8] [--sin-simulacion] [--patentes] [--alcance-h 6] [--sin-validar-subidas] [--sin-recuperacion-tardia]
+ *   scripts/db/retrospectiva-combustible.sh [--ventanas 8] [--sin-simulacion] [--patentes] [--alcance-h 6] [--sin-validar-subidas] [--sin-recuperacion-tardia] [--ciclos-desde-el-tope]
  * o, con un túnel ya abierto y `DATABASE_URL` apuntando a él:
  *   pnpm --filter @booster-ai/api exec tsx scripts/retrospectiva-combustible.ts
  */
@@ -52,6 +52,12 @@ const argsSchema = z.object({
   'sin-recuperacion-tardia': z.boolean().default(false),
   /** Horas hasta donde el balance busca su referencia; sin el argumento, la del método. */
   'alcance-h': z.coerce.number().min(2.5).max(48).optional(),
+  /**
+   * El método anterior a `.specs/calibracion-combustible-dos-medidas`: los
+   * ciclos parten un tiempo fijo después de la carga, aunque el nivel siga
+   * en el tope.
+   */
+  'ciclos-desde-el-tope': z.boolean().default(false),
 });
 
 export interface CamionRetrospectiva {
@@ -60,6 +66,8 @@ export interface CamionRetrospectiva {
     ventana: number;
     litros_por_punto: number | null;
     fuente_calibracion: WindowRetrospective['calibrationSource'];
+    /** Ciclos entre cargas (o cargas registradas) con que se midió. */
+    ciclos: number;
     /** Lo que dan los tramos de marcha de la ventana; null con poca marcha. */
     litros_por_punto_marcha: number | null;
     calibracion_comprobada: boolean;
@@ -98,6 +106,7 @@ async function main(): Promise<void> {
         'alcance-h': { type: 'string' },
         'sin-validar-subidas': { type: 'boolean' },
         'sin-recuperacion-tardia': { type: 'boolean' },
+        'ciclos-desde-el-tope': { type: 'boolean' },
       },
     }).values,
   );
@@ -139,6 +148,7 @@ async function main(): Promise<void> {
           validateSmallRises: !args['sin-validar-subidas'],
           lateRecovery: !args['sin-recuperacion-tardia'],
           balanceReachMs: args['alcance-h'] != null ? args['alcance-h'] * 3_600_000 : undefined,
+          cyclesBelowFull: !args['ciclos-desde-el-tope'],
         });
         delCamion.push(r);
         detalle.push({
@@ -146,6 +156,7 @@ async function main(): Promise<void> {
           litros_por_punto:
             r.litersPerPoint != null ? Math.round(r.litersPerPoint * 100) / 100 : null,
           fuente_calibracion: r.calibrationSource,
+          ciclos: r.calibrationCycles,
           litros_por_punto_marcha:
             r.drivingLitersPerPoint != null
               ? Math.round(r.drivingLitersPerPoint * 100) / 100
@@ -164,6 +175,7 @@ async function main(): Promise<void> {
           corrida_en: ahora.toISOString(),
           ventanas: args.ventanas,
           alcance_h: args['alcance-h'] ?? null,
+          ciclos_bajo_el_tope: !args['ciclos-desde-el-tope'],
           dias_por_ventana: DIAS_VENTANA,
           total: sumRetrospectives(todas),
           total_con_contador: sumRetrospectives(conContador),
