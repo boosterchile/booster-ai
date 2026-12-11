@@ -4,7 +4,16 @@ name: E2E Staging
 # Corre nightly + on-demand. No bloquea merge (staging es ambiente real con data real).
 # Ver references/code-review-checklist.md para criterios de E2E.
 
+# El título lleva el commit probado: release-on-request.yml lo busca por ese
+# título para exigir E2E verde sobre el mismo commit antes del gate de prod.
+run-name: E2E Staging ${{ github.event.workflow_run.head_sha || github.sha }}
+
 on:
+  # Tras cada deploy a staging desde main, prueba ese mismo commit en staging.
+  workflow_run:
+    workflows: ['Deploy staging']
+    types: [completed]
+    branches: [main]
   schedule:
     # Cada día a las 04:00 UTC (01:00 Chile)
     - cron: '0 4 * * *'
@@ -26,7 +35,10 @@ jobs:
     # (staging no existe — #STAGING-ENV), el job se SALTA en vez de caer al
     # fallback PRODUCTION_URL y pegarle a prod con data real desde un PR.
     # El nightly (schedule) sigue corriendo contra producción a propósito.
-    if: github.event_name != 'pull_request' || vars.STAGING_URL != ''
+    # Con workflow_run solo corre si el deploy a staging terminó bien.
+    if: >-
+      (github.event_name != 'pull_request' || vars.STAGING_URL != '')
+      && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Browsers preinstalados en la imagen oficial de Playwright, pin EXACTO a
@@ -38,6 +50,9 @@ jobs:
       image: mcr.microsoft.com/playwright:v1.59.1-noble
     steps:
       - uses: actions/checkout@v4
+        with:
+          # En workflow_run, las pruebas son las del commit desplegado.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: pnpm/action-setup@v6
         with:
           version: '10.34.4'
