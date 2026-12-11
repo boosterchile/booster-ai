@@ -34,7 +34,10 @@ function normalizarTipoDrizzle(tipo: string): string {
     sufijoArreglo += '[]';
     t = t.slice(0, -2).trim();
   }
-  t = t.replace(/\s*\(\s*/g, '(').replace(/\s*,\s*/g, ',').replace(/\s*\)/g, ')');
+  t = t
+    .replace(/\s*\(\s*/g, '(')
+    .replace(/\s*,\s*/g, ',')
+    .replace(/\s*\)/g, ')');
 
   const conLargo = /^(varchar|char)(\((\d+)\))?$/.exec(t);
   if (conLargo) {
