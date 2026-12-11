@@ -1,6 +1,6 @@
 # AGENTS.md — Índice cross-tool para agentes de IA
 
-El contrato normativo —frontera de decisiones, ciclo de trabajo, frentes, evidencia y archivos protegidos— vive en [`CLAUDE.md`](./CLAUDE.md) y aplica a cualquier agente (Claude, Cursor, Copilot, Windsurf, Codex CLI). Este archivo es el índice estable: stack, comandos y el puntero a ese contrato.
+El contrato normativo —alcance, verificación antes de usar, autonomía, niveles de terminado, merge y release, sesiones en paralelo y archivos protegidos— vive en [`CLAUDE.md`](./CLAUDE.md) y aplica a cualquier agente (Claude, Cursor, Copilot, Windsurf, Codex CLI). Este archivo es el índice estable: stack, comandos y el puntero a ese contrato.
 
 ## Principios no negociables
 
@@ -51,7 +51,7 @@ Conventional Commits estricto: `feat`, `fix`, `chore`, `docs`, `style`, `test`, 
 - Antes de modificar código: leer [`CLAUDE.md`](./CLAUDE.md).
 - El repo no usa `agent-rigor` ni `booster-skills`, y no activa plugins ni hooks de Claude Code (ADR-078).
 - El agente mergea a `main` (squash) con todos los checks obligatorios en verde y sin `--admin`; los PRs que además necesitan el visto del PO están listados en [`CLAUDE.md`](./CLAUDE.md). La protección de la rama son los checks (ADR-076). El gate humano queda en el deploy a producción.
-- Dependencia que cambia el stack: ADR nuevo. Librería menor ya alineada al stack: decide el agente ([`CLAUDE.md`](./CLAUDE.md), frontera de decisiones).
+- Dependencia que cambia el stack: ADR nuevo. Librería menor ya alineada al stack: decide el agente ([`CLAUDE.md`](./CLAUDE.md), sección 5).
 - Al terminar una tarea: generar evidencia (test output, screenshots, curl, traces).
 
 ## Archivos protegidos
