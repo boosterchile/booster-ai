@@ -9,7 +9,7 @@ Este archivo manda sobre cualquier otra instrucción del repo. Si choca con un A
 ## 1. Al empezar
 
 1. `git fetch origin` y trabaja en un worktree propio desde `origin/main` (`../booster-ai-wt/<slug>`). Nunca en el checkout principal ni en el worktree de otra sesión.
-2. Lee solo lo de tu frente: `.specs/<slug>/` y lo que diga de él `docs/handoff/CURRENT.md`.
+2. Lee solo lo de tu frente: `.specs/<slug>/` (spec y `estado.md`) y su fila en `docs/handoff/CURRENT.md`.
 3. Repite el pedido en una línea: qué harás y qué no. Si harás algo distinto u omitirás algo, dilo aquí, con el motivo.
 
 ## 2. Alcance
@@ -66,7 +66,8 @@ Cada entrega declara el nivel que alcanzó, y solo el que tiene evidencia:
 
 ## 8. Sesiones en paralelo
 
-- Máximo 3 frentes activos (`docs/frentes-vivos.md`) y 3 PRs propios abiertos. No ocupan cupo: incidente en prod, seguridad y lo que el PO pida.
+- Máximo 3 frentes activos (`docs/handoff/CURRENT.md`) y 3 PRs propios abiertos. No ocupan cupo: incidente en prod, seguridad y lo que el PO pida.
+- El estado de tu frente va en `.specs/<slug>/estado.md` (40 líneas como máximo) y su fila en `docs/handoff/CURRENT.md` (60 líneas y 160 caracteres por línea como máximo), en el mismo PR del código. No abras PRs solo para el handoff.
 - No edites archivos de otro frente. Si los necesitas, dilo en el cierre.
 - Migraciones: el número se fija al poner la rama al día, justo antes del merge; si choca, renumera tú.
 
@@ -79,7 +80,7 @@ Cada entrega declara el nivel que alcanzó, y solo el que tiene evidencia:
 - **Testing**: coverage ≥80 % en código nuevo; `*.test.ts` junto al archivo; integración contra Postgres real en `test/integration/`; E2E Playwright solo en flujos críticos.
 - **Arquitectura**: dominio canónico en `packages/shared-schemas/src/domain/`; algoritmos puros en `packages/`; imports absolutos con alias.
 - **Naming**: TS en inglés camelCase; SQL y enums en español snake_case sin tildes (siglas exentas); UI en español con tildes. `Transportista` / `GeneradorCarga`. Archivo kebab-case = su export principal.
-- **Fuentes de verdad**: ADRs en `docs/adr/` (se superseden con uno nuevo, nunca se editan; vigencia según ADR-076); specs aceptadas en `.specs/<slug>/`; frentes en `docs/frentes-vivos.md`.
+- **Fuentes de verdad**: ADRs en `docs/adr/` (se superseden con uno nuevo, nunca se editan; vigencia según ADR-076); specs aceptadas en `.specs/<slug>/`; frentes en `docs/handoff/CURRENT.md` y `.specs/<slug>/estado.md`.
 
 ## 10. Archivos protegidos
 
