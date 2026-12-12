@@ -1,5 +1,48 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Bash(git push * main)",
+      "Bash(git push *:main)",
+      "Bash(git push *:refs/heads/main)",
+      "Bash(git push *--force*)",
+      "Bash(git push * -f)",
+      "Bash(git push * -f *)",
+      "Bash(git push * +*)",
+      "Bash(git push -f)",
+      "Bash(git push -f *)",
+      "Bash(git push +*)",
+      "Bash(git * --no-verify*)",
+      "Bash(git -c core.hooksPath*)",
+      "Bash(git commit -n *)",
+      "Bash(git commit * -n)",
+      "Bash(git commit * -n *)",
+      "Bash(gh * --admin*)",
+      "Bash(terraform apply*)",
+      "Bash(terraform -chdir=* apply*)",
+      "Bash(terraform destroy*)",
+      "Bash(terraform -chdir=* destroy*)",
+      "Bash(terraform import*)",
+      "Bash(terraform state rm*)",
+      "Bash(terraform state mv*)",
+      "Bash(terraform state push*)",
+      "Bash(gcloud run deploy*)",
+      "Bash(gcloud run services update*)",
+      "Bash(gcloud run services replace*)",
+      "Bash(gcloud builds submit *cloudbuild.production*)",
+      "Bash(gcloud builds triggers run*)",
+      "Bash(gcloud secrets versions access*)",
+      "Bash(gcloud secrets create*)",
+      "Bash(gcloud secrets versions add*)",
+      "Bash(scripts/db/agent-query.sh -y*)",
+      "Bash(scripts/db/agent-query.sh * -y*)",
+      "Bash(./scripts/db/agent-query.sh -y*)",
+      "Bash(./scripts/db/agent-query.sh * -y*)",
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Read(!**/*.example)"
+    ]
+  },
   "hooks": {
     "PostToolUse": [
       {
