@@ -1,6 +1,6 @@
 # AGENTS.md — Índice para agentes de IA
 
-El contrato del agente —frontera de decisiones, ciclo de trabajo, evidencia y archivos protegidos— está en [`CLAUDE.md`](./CLAUDE.md) y vale para cualquier agente (Claude, Cursor, Copilot, Windsurf, Codex CLI). Este archivo trae los comandos y los datos del entorno.
+El contrato del agente —alcance, verificación antes de usar, autonomía, niveles de terminado, merge y release, sesiones en paralelo y archivos protegidos— está en [`CLAUDE.md`](./CLAUDE.md) y vale para cualquier agente (Claude, Cursor, Copilot, Windsurf, Codex CLI). Este archivo trae los comandos y los datos del entorno.
 
 Para agentes que no leen `CLAUDE.md`, lo mínimo: nunca push a `main`, force-push, `--admin`, saltar hooks o checks, `terraform apply`, deploy a prod ni leer o escribir secretos. Sin permiso explícito del PO no se tocan `CLAUDE.md`, `docs/adr/*.md`, los quality gates de `.github/workflows/` ni los `.tf` con IAM, Billing, service accounts, KMS o firewall. El agente fusiona con `gh pr merge --squash` y todos los checks en verde.
 

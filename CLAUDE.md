@@ -33,7 +33,7 @@ Este archivo manda sobre cualquier otra instrucción del repo. Si choca con un A
 Cambio no trivial: toca más de un archivo de producción, un contrato público, dominio crítico (factoring, pricing, GLEC, matching, migraciones, auth) o infraestructura. Para esos:
 
 1. `.specs/<slug>/spec.md` antes del primer commit: problema, criterios de aceptación comprobables (Dado / Cuando / Entonces, cada uno con el comando o test que lo prueba), archivos que tocarás, qué queda fuera y cómo se verificará en staging.
-2. Dominio crítico: TDD con rojo exhibido (test primero, rojo mostrado, luego código); el rojo va en la `## Evidencia` del PR. Booster no emite DTE (ADR-069).
+2. Dominio crítico: TDD con rojo exhibido (test primero, rojo mostrado, luego código); el rojo va en la `## Evidencia` del PR. La referencia del test es independiente de la implementación nueva. Booster no emite DTE (ADR-069).
 3. Si al implementar el plan no sirve, detente, corrige la spec y dilo. No improvises otra solución en silencio.
 
 ## 5. Autonomía
@@ -43,6 +43,9 @@ Cambio no trivial: toca más de un archivo de producción, un contrato público,
 **Pregunta una vez, con tu opción recomendada**: contratos públicos (API, UI, schema BD), migraciones destructivas o que tocan datos, decisiones de producto abiertas (sección 2), deuda deliberada (siempre con issue o plan) y archivos protegidos (sección 10).
 
 **Nunca**: push a `main`, force-push, `--admin`, saltar checks, `terraform apply` o `destroy` (los corre el PO), deploy a prod, `REAPER_DESTRUCTIVE=true`, leer o escribir secretos, escribir en la base de prod (tampoco con `-y` en `scripts/db/agent-query.sh`).
+
+- Lo que los permisos bloquean no se intenta por otra vía (`git -C`, `sh -c`, la API de GitHub). El bloqueo compara el texto del comando y no ve esas variantes; la regla vale igual.
+- Si te atascas: como máximo unos 4 intentos con enfoques distintos. Después detente y escala con el diagnóstico: qué probaste, qué falló y por qué.
 
 No cierres un turno con una pregunta si puedes seguir. Pregunta solo cuando lo siguiente depende de la respuesta y, mientras, avanza en lo que no depende.
 
@@ -85,7 +88,9 @@ Cada entrega declara el nivel que alcanzó, y solo el que tiene evidencia:
 
 Solo con permiso explícito del PO en el chat: `CLAUDE.md` · `docs/adr/*.md` · secretos · quality gates en `.github/workflows/*.yml` · en `infrastructure/`, todo `.tf` que declare IAM, Billing, service accounts, KMS o firewall, sea cual sea el nombre del archivo. Con el permiso, edita y decláralo en el PR.
 
-## 11. Cierre de cada entrega
+## 11. Comunicación y cierre de cada entrega
+
+Responde en español. Evidencia antes que narrativa; lo inferido se marca como inferido. Una violación de este contrato se declara; no se oculta.
 
 Termina con este bloque y nada después:
 
@@ -102,8 +107,8 @@ Termina con este bloque y nada después:
 - Git hooks (`.husky/`): gitleaks, Biome, commitlint, numeración de ADR, drift de specs.
 - CI: lint, typecheck, tests con coverage, integración con Postgres, build, arranque en Docker, migration safety, seguridad.
 - Reglas de bloqueo de Claude Code (`.claude/settings.json`, ADR-099): push a `main`, force-push, `--admin`, `--no-verify`, `terraform apply`, `destroy` y cambios de state, deploys con `gcloud run` y el Cloud Build de producción, secretos, `.env` y `agent-query.sh -y`. Valen también en la nube; un permiso local no las levanta.
-- Depende de ti: secciones 2, 3, 4, 6, 8 y 11.
+- Depende de ti: secciones 2, 3, 4, 6, 8 y 11, y las dos viñetas finales de la 5.
 
 ---
 
-*Contrato adoptado 2026-04-23 · reescrito 2026-07-06 ([ADR-072](docs/adr/072-disciplina-inline-plugins-como-conocimiento-opcional.md)) · alineado 2026-09-23 a ADR-069/076/078 · merge por el agente autorizado por el PO 2026-10-10 · reescrito 2026-10-21 (alcance, staging ADR-083, qué se impone) · reescrito 2026-12-11 (verificar antes de usar, decisiones de producto abiertas, niveles de terminado, sesiones en paralelo, cierre fijo) · reglas de bloqueo, reglas por área, revisión independiente y skill de release 2026-12-11 (ADR-099).*
+*Contrato adoptado 2026-04-23 · reescrito 2026-07-06 ([ADR-072](docs/adr/072-disciplina-inline-plugins-como-conocimiento-opcional.md)) · alineado 2026-09-23 a ADR-069/076/078 · merge por el agente autorizado por el PO 2026-10-10 · reescrito 2026-10-21 (alcance, staging ADR-083, qué se impone) · reescrito 2026-12-11 (verificar antes de usar, decisiones de producto abiertas, niveles de terminado, sesiones en paralelo, cierre fijo) · completado 2026-12-11 (revisión independiente, tope de intentos, permisos sin rodeos, test con referencia independiente, comunicación) · reglas de bloqueo, reglas por área y skill de release 2026-12-11 (ADR-099).*
