@@ -11,9 +11,15 @@
 # Memoria: `~/.claude/projects/.../memory/reference_prod_db_headless_query.md`.
 #
 # Uso:
-#   scripts/db/agent-query.sh -c "SELECT 1"           # one-shot inline
-#   scripts/db/agent-query.sh -f scripts/sql/foo.sql  # one-shot file
-#   scripts/db/agent-query.sh -y -c "..."             # skip DML confirmation
+#   scripts/db/agent-query.sh -r -c "SELECT 1"        # solo lectura (agentes)
+#   scripts/db/agent-query.sh -r -f scripts/sql/x.sql # solo lectura, archivo
+#   scripts/db/agent-query.sh -c "SELECT 1"           # como booster_app (escribe)
+#   scripts/db/agent-query.sh -y -c "..."             # booster_app, sin confirmar DML
+#
+# -r: entra con la cuenta de servicio agente-lectura-db (IAM database auth,
+# token por impersonación con ADC). Postgres solo le da SELECT y la sesión
+# corre con default_transaction_read_only: la base rechaza cualquier escritura.
+# No lee el secreto database-url. Grants: scripts/sql/2026-12-11-agente-lectura-grants.sql.
 #
 # Env vars (todos opcionales):
 #   PROJECT_ID          (default: booster-ai-494222)
@@ -23,6 +29,7 @@
 #   DB_NAME             (default: booster_ai)
 #   STATEMENT_TIMEOUT_S (default: 30 — pasado como SET statement_timeout)
 #   TUNNEL_TIMEOUT_S    (default: 30 — wait máximo para que el tunnel suba)
+#   AGENT_RO_SA         (default: agente-lectura-db@$PROJECT_ID.iam.gserviceaccount.com)
 
 set -euo pipefail
 
@@ -33,6 +40,7 @@ LOCAL_PORT="${LOCAL_PORT:-5436}"
 DB_NAME="${DB_NAME:-booster_ai}"
 STATEMENT_TIMEOUT_S="${STATEMENT_TIMEOUT_S:-30}"
 TUNNEL_TIMEOUT_S="${TUNNEL_TIMEOUT_S:-30}"
+AGENT_RO_SA="${AGENT_RO_SA:-agente-lectura-db@${PROJECT_ID}.iam.gserviceaccount.com}"
 
 # ------------------------------------------------------------------------------
 # Arg parsing
@@ -40,13 +48,15 @@ TUNNEL_TIMEOUT_S="${TUNNEL_TIMEOUT_S:-30}"
 SQL=""
 SQL_FILE=""
 SKIP_CONFIRM=0
+READ_ONLY=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -c) SQL="$2"; shift 2 ;;
     -f) SQL_FILE="$2"; shift 2 ;;
     -y) SKIP_CONFIRM=1; shift ;;
+    -r) READ_ONLY=1; shift ;;
     -h|--help)
-      sed -n '1,30p' "$0" | sed -n '/^# /p' >&2
+      sed -n '1,40p' "$0" | sed -n '/^# /p' >&2
       exit 0
       ;;
     *) echo "✗ Flag desconocido: $1" >&2; exit 1 ;;
@@ -55,6 +65,11 @@ done
 
 if [[ -z "$SQL" && -z "$SQL_FILE" ]]; then
   echo "✗ Falta SQL. Uso: $0 -c <sql> | -f <file> [-y]" >&2
+  exit 1
+fi
+
+if [[ "$READ_ONLY" -eq 1 && "$SKIP_CONFIRM" -eq 1 ]]; then
+  echo "✗ -y no aplica con -r: en solo lectura la base rechaza cualquier escritura." >&2
   exit 1
 fi
 
@@ -78,7 +93,7 @@ fi
 # ------------------------------------------------------------------------------
 SQL_STRIPPED=$(echo "$SQL" | sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g")
 MUTATION_PATTERN='\b(UPDATE|DELETE|INSERT|DROP|CREATE|ALTER|TRUNCATE|GRANT|REVOKE|MERGE|COPY|VACUUM|REINDEX|REFRESH|CLUSTER|LOCK|pg_terminate_backend|pg_cancel_backend|pg_advisory_unlock|pg_advisory_unlock_all|pg_advisory_xact_lock|setseed|setval|nextval|lo_import|lo_export|lo_create|lo_unlink|pg_read_server_files|pg_read_binary_file|pg_write_server_files)\b'
-if [[ "$SKIP_CONFIRM" -eq 0 ]] \
+if [[ "$SKIP_CONFIRM" -eq 0 && "$READ_ONLY" -eq 0 ]] \
    && echo "$SQL_STRIPPED" | grep -qiE "$MUTATION_PATTERN"; then
   echo "⚠ SQL contiene keywords mutantes o funciones de side-effect." >&2
   echo "  Patrones detectados: $(echo "$SQL_STRIPPED" | grep -oiE "$MUTATION_PATTERN" | sort -u | tr '\n' ' ')" >&2
@@ -172,10 +187,33 @@ if [[ "$TUNNEL_READY" -eq 0 ]]; then
 fi
 rm -f "$TUNNEL_LOG"
 
+ADC_TOKEN=$(<"$TOKEN_FILE")
+
+# ------------------------------------------------------------------------------
+# -r: solo lectura con IAM database auth (sin secreto de la base)
+# ------------------------------------------------------------------------------
+# El usuario Postgres de una cuenta de servicio es su email sin
+# ".gserviceaccount.com". La contraseña es un access token de esa cuenta,
+# obtenido impersonándola con el ADC del operador (iamcredentials REST).
+if [[ "$READ_ONLY" -eq 1 ]]; then
+  RO_TOKEN=$(curl -sS -X POST \
+    -H "Authorization: Bearer $ADC_TOKEN" \
+    -H "Content-Type: application/json" \
+    -d '{"scope":["https://www.googleapis.com/auth/sqlservice.login"]}' \
+    "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${AGENT_RO_SA}:generateAccessToken" \
+    | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('accessToken') or sys.exit('✗ sin token de ' + '${AGENT_RO_SA}' + ': ' + json.dumps(d.get('error', d))[:300]))")
+  # El proxy del bastion ya termina TLS hacia Cloud SQL (igual que connect.sh).
+  PGSSLMODE=disable PGPASSWORD="$RO_TOKEN" psql -h 127.0.0.1 -p "$LOCAL_PORT" -U "${AGENT_RO_SA%.gserviceaccount.com}" -d "$DB_NAME" \
+    -v ON_ERROR_STOP=1 -P pager=off \
+    -c "SET default_transaction_read_only TO on" \
+    -c "SET statement_timeout TO '${STATEMENT_TIMEOUT_S}s'" \
+    -c "$SQL"
+  exit 0
+fi
+
 # ------------------------------------------------------------------------------
 # Fetch DB connection URL desde Secret Manager (vía REST + ADC token)
 # ------------------------------------------------------------------------------
-ADC_TOKEN=$(<"$TOKEN_FILE")
 DB_URL=$(curl -sS -H "Authorization: Bearer $ADC_TOKEN" \
   "https://secretmanager.googleapis.com/v1/projects/${PROJECT_ID}/secrets/database-url/versions/latest:access" \
   | python3 -c "import sys,json,base64; print(base64.b64decode(json.load(sys.stdin)['payload']['data']).decode())")

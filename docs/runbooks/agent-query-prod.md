@@ -10,7 +10,13 @@
 
 ## Quick start
 
+Agentes: siempre `-r` (solo lectura). Entra con la cuenta `agente-lectura-db` por IAM database auth: Postgres solo le da SELECT en `public` y `drizzle`, y la sesión corre con `default_transaction_read_only`. No lee el secreto `database-url`. Sin `-r` el script entra como `booster_app`, con escritura.
+
 ```bash
+# Solo lectura (agentes)
+scripts/db/agent-query.sh -r -c "SELECT count(*) FROM viajes"
+scripts/db/agent-query.sh -r -f scripts/sql/check-something.sql
+
 # Query inline
 scripts/db/agent-query.sh -c "SELECT to_regclass('public.usuarios')"
 
@@ -22,6 +28,14 @@ scripts/db/agent-query.sh -y -c "..."
 ```
 
 Output va a stdout. Errors a stderr. Exit code 0 si query exitosa, ≠0 en cualquier error (preconditions, tunnel, SQL).
+
+### Puesta en marcha de `-r` (una vez, PO)
+
+1. `terraform apply` de `infrastructure/db-agente-lectura.tf`: cuenta `agente-lectura-db`, `roles/cloudsql.instanceUser`, `roles/iam.serviceAccountTokenCreator` para los operadores de `local.db_iam_operators` y el usuario IAM en Cloud SQL.
+2. Grants como `booster_app`: `scripts/db/agent-query.sh -y -f scripts/sql/2026-12-11-agente-lectura-grants.sql`.
+3. Validar: `scripts/db/agent-query.sh -r -c "SELECT count(*) FROM usuarios"` responde, y `scripts/db/agent-query.sh -r -c "CREATE TEMP TABLE x (id int)"` falla con `read-only transaction`.
+
+Error `✗ sin token de agente-lectura-db@…`: falta el paso 1 o el ADC no es de un operador con `serviceAccountTokenCreator`. Error `permission denied for table …`: falta el paso 2, o la tabla está en otro schema.
 
 ---
 
