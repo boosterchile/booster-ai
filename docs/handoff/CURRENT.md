@@ -27,6 +27,7 @@ Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`opera
 | Vista en vivo: motor y zoom | main, desplegado sin ver | nada | [estado](../../.specs/indicador-motor-en-vivo/estado.md) |
 | Booster Fleet y servicios | prod | nada | [estado](../../.specs/booster-fleet/estado.md) |
 | Certificados | prod (reemisión) | nada | [estado](../../.specs/certificados/estado.md) |
+| Huella: fuente única (#1330) | PR abierto | nada | [estado](../../.specs/huella-fuente-unica/estado.md) |
 | Alta desde el panel | main, condición 1 sin cumplir | nada | [estado](../../.specs/alta-desde-panel-admin/estado.md) |
 | Ruta, parada y servicio | spec aceptada, sin código | nada | [estado](../../.specs/ruta-parada-servicio/estado.md) |
 | Programa TRL 10 | 11 de 30 criterios | E2 a E8 | [estado](../../.specs/trl10/estado.md) |

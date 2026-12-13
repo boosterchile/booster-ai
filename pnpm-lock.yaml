@@ -786,6 +786,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@booster-ai/carbon-calculator':
+        specifier: workspace:*
+        version: link:../../packages/carbon-calculator
       '@booster-ai/pricing-engine':
         specifier: workspace:*
         version: link:../../packages/pricing-engine
