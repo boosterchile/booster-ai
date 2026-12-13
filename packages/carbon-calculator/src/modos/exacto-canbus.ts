@@ -1,6 +1,7 @@
 import { obtenerFactorEmision } from '../factores/sec-chile-2024.js';
 import { calcularEmptyBackhaul } from '../glec/empty-backhaul.js';
 import type { CategoriaVehiculo } from '../glec/factor-carga.js';
+import { redondear } from '../redondear.js';
 import type { ParametrosExactoCanbus, ResultadoEmisiones } from '../tipos.js';
 
 /**
@@ -54,15 +55,15 @@ export function calcularExactoCanbus(
     cargaTon > 0 && distanciaKm > 0 ? (emisionesWtw * 1000) / (distanciaKm * cargaTon) : 0;
 
   const resultado: ResultadoEmisiones = {
-    emisionesKgco2eWtw: round3(emisionesWtw),
-    emisionesKgco2eTtw: round3(emisionesTtw),
-    emisionesKgco2eWtt: round3(emisionesWtt),
-    combustibleConsumido: round2(combustibleConsumido),
+    emisionesKgco2eWtw: redondear(emisionesWtw, 3),
+    emisionesKgco2eTtw: redondear(emisionesTtw, 3),
+    emisionesKgco2eWtt: redondear(emisionesWtt, 3),
+    combustibleConsumido: redondear(combustibleConsumido, 2),
     unidadCombustible: factor.unidad,
-    distanciaKm: round2(distanciaKm),
-    intensidadGco2ePorTonKm: round2(intensidad),
+    distanciaKm: redondear(distanciaKm, 2),
+    intensidadGco2ePorTonKm: redondear(intensidad, 2),
     metodoPrecision: 'exacto_canbus',
-    factorEmisionUsado: round5(factorWtw),
+    factorEmisionUsado: redondear(factorWtw, 5),
     // Metodología (GLEC v3.0); la versión de los factores va en fuenteFactores.
     versionGlec: 'v3.0',
     fuenteFactores: factor.fuente,
@@ -81,21 +82,11 @@ export function calcularExactoCanbus(
     const intensidadConBackhaul = (emisionesTotalesWtw * 1000) / (distanciaKm * cargaTon);
     resultado.backhaul = {
       emisionesKgco2eWtw: empty.emisionesKgco2eWtw,
-      intensidadConBackhaulGco2ePorTonKm: round2(intensidadConBackhaul),
+      intensidadConBackhaulGco2ePorTonKm: redondear(intensidadConBackhaul, 2),
       ahorroVsSinMatchingKgco2e: empty.ahorroVsSinMatchingKgco2e,
-      factorMatchingAplicado: round2(backhaul.factorMatching),
+      factorMatchingAplicado: redondear(backhaul.factorMatching, 2),
     };
   }
 
   return resultado;
-}
-
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
-}
-function round3(n: number): number {
-  return Math.round(n * 1000) / 1000;
-}
-function round5(n: number): number {
-  return Math.round(n * 100000) / 100000;
 }
