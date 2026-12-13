@@ -82,17 +82,35 @@ const PROHIBIDOS = new Set(
   [...factoresVigentes(), ...FACTORES_HISTORICOS].map(redondear3).filter(distintivo),
 );
 
+interface Excepcion {
+  archivo: string;
+  /** Texto exacto del nodo (literal o string) en el que aparece la cifra. */
+  texto: string;
+  motivo: string;
+}
+
 /**
- * Apariciones conocidas que no son un factor aplicado. Clave: `archivo|valor`.
- * El segundo test comprueba que cada una sigue existiendo, para que la lista no
- * quede vieja.
+ * Apariciones conocidas que no son un factor aplicado. Cada una cubre un solo
+ * nodo: el mismo valor en otro literal del mismo archivo sí se reporta. El
+ * tercer test comprueba que cada una aparece exactamente una vez (fuera de
+ * comentarios), para que la lista no quede vieja.
  */
-const PERMITIDOS: Record<string, string> = {
-  'apps/api/src/jobs/reemitir-certificado.ts|3.24':
-    'ejemplo de formato («p. ej. 3.24») en el mensaje de error de la variable FACTOR_NUEVO del job',
-  'packages/fuel-report/src/lienzo.ts|0.45':
-    'componente verde del color GRIS, rgb(0.42, 0.45, 0.48)',
-};
+const PERMITIDOS: readonly Excepcion[] = [
+  {
+    archivo: 'apps/api/src/jobs/reemitir-certificado.ts',
+    texto: "'el factor va con punto decimal, p. ej. 3.24'",
+    motivo: 'ejemplo de formato en el mensaje de error de la variable FACTOR_NUEVO del job',
+  },
+  {
+    archivo: 'packages/fuel-report/src/lienzo.ts',
+    texto: '0.45',
+    motivo: 'componente verde del color GRIS, rgb(0.42, 0.45, 0.48)',
+  },
+];
+
+function claveExcepcion(archivo: string, texto: string): string {
+  return `${archivo}|${texto}`;
+}
 
 const EXTENSIONES = /\.(?:ts|tsx|mts|cts|js|mjs|cjs|jsx)$/;
 const ES_PRUEBA = /\.(?:test|spec)\.[cm]?[jt]sx?$|\.local\.test\./;
@@ -164,27 +182,80 @@ function valoresDelNodo(nodo: ts.Node, fuente: ts.SourceFile): number[] {
   return [];
 }
 
-function buscarFactoresSueltos(rutas: readonly string[]): Hallazgo[] {
+/**
+ * Descarte barato antes del AST: un archivo sin ninguna cifra prohibida en su
+ * texto crudo (comentarios incluidos) no puede tener un hallazgo.
+ */
+function puedeTenerFactores(contenido: string): boolean {
+  return [...contenido.matchAll(CIFRA_EN_TEXTO)].some((m) =>
+    PROHIBIDOS.has(redondear3(Number(m[0].replace(',', '.')))),
+  );
+}
+
+interface Revision {
+  hallazgos: Hallazgo[];
+  /** Veces que se usó cada excepción, por `claveExcepcion`. */
+  excepcionesUsadas: Map<string, number>;
+}
+
+interface Fuente {
+  /** Ruta relativa a la raíz del repo, con `/`. */
+  archivo: string;
+  contenido: string;
+}
+
+function revisarFuentes(fuentes: Iterable<Fuente>): Revision {
   const hallazgos: Hallazgo[] = [];
-  for (const ruta of rutas) {
-    const archivo = relative(RAIZ, ruta).split('\\').join('/');
-    const contenido = readFileSync(ruta, 'utf8');
-    const tipo = /x$/.test(ruta) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-    const fuente = ts.createSourceFile(ruta, contenido, ts.ScriptTarget.Latest, true, tipo);
+  const excepcionesUsadas = new Map<string, number>();
+  const permitidos = new Set(PERMITIDOS.map((e) => claveExcepcion(e.archivo, e.texto)));
+  for (const { archivo, contenido } of fuentes) {
+    if (!puedeTenerFactores(contenido)) {
+      continue;
+    }
+    const tipo = /x$/.test(archivo) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+    const fuente = ts.createSourceFile(archivo, contenido, ts.ScriptTarget.Latest, true, tipo);
     const visitar = (nodo: ts.Node): void => {
-      for (const valor of valoresDelNodo(nodo, fuente)) {
-        const v = redondear3(valor);
-        if (PROHIBIDOS.has(v) && !(`${archivo}|${v}` in PERMITIDOS)) {
+      const prohibidos = valoresDelNodo(nodo, fuente)
+        .map(redondear3)
+        .filter((v) => PROHIBIDOS.has(v));
+      if (prohibidos.length > 0) {
+        const texto = nodo.getText(fuente);
+        const clave = claveExcepcion(archivo, texto);
+        if (permitidos.has(clave)) {
+          excepcionesUsadas.set(clave, (excepcionesUsadas.get(clave) ?? 0) + 1);
+        } else {
           const { line } = fuente.getLineAndCharacterOfPosition(nodo.getStart(fuente));
-          hallazgos.push({ archivo, linea: line + 1, valor: v, texto: nodo.getText(fuente) });
+          for (const valor of prohibidos) {
+            hallazgos.push({ archivo, linea: line + 1, valor, texto });
+          }
         }
       }
       ts.forEachChild(nodo, visitar);
     };
     visitar(fuente);
   }
-  return hallazgos;
+  return { hallazgos, excepcionesUsadas };
 }
+
+function* leer(rutas: readonly string[]): Generator<Fuente> {
+  for (const ruta of rutas) {
+    yield {
+      archivo: relative(RAIZ, ruta).split('\\').join('/'),
+      contenido: readFileSync(ruta, 'utf8'),
+    };
+  }
+}
+
+let revisionDelRepo: Revision | undefined;
+
+/** El recorrido del repo se hace una vez y lo comparten los tests. */
+function revisarRepo(): Revision {
+  revisionDelRepo ??= revisarFuentes(leer(codigoDeProduccion()));
+  return revisionDelRepo;
+}
+
+/** Recorrer y parsear todo el monorepo tarda varios segundos con CI en paralelo. */
+const TIEMPO_RECORRIDO_MS = 60_000;
 
 describe('factores de emisión fuera de @booster-ai/carbon-calculator', () => {
   it('el conjunto de valores prohibidos incluye los factores vigentes y los históricos', () => {
@@ -198,22 +269,29 @@ describe('factores de emisión fuera de @booster-ai/carbon-calculator', () => {
     }
   });
 
-  it('ningún archivo de producción escribe un factor a mano', () => {
-    const rutas = codigoDeProduccion();
-    expect(rutas.length).toBeGreaterThan(100);
-    const hallazgos = buscarFactoresSueltos(rutas).map(
-      (h) => `${h.archivo}:${h.linea} — ${h.valor} — ${h.texto.slice(0, 120)}`,
-    );
-    expect(hallazgos).toEqual([]);
-  });
+  it(
+    'ningún archivo de producción escribe un factor a mano',
+    () => {
+      expect(codigoDeProduccion().length).toBeGreaterThan(100);
+      const hallazgos = revisarRepo().hallazgos.map(
+        (h) => `${h.archivo}:${h.linea} — ${h.valor} — ${h.texto.slice(0, 120)}`,
+      );
+      expect(hallazgos).toEqual([]);
+    },
+    TIEMPO_RECORRIDO_MS,
+  );
 
-  it('las excepciones declaradas siguen existiendo', () => {
-    for (const clave of Object.keys(PERMITIDOS)) {
-      const [archivo = '', valor = ''] = clave.split('|');
-      const contenido = readFileSync(join(RAIZ, archivo), 'utf8');
-      expect(contenido.includes(valor), `${archivo} ya no contiene ${valor}`).toBe(true);
-    }
-  });
+  it(
+    'cada excepción declarada aparece exactamente una vez, fuera de comentarios',
+    () => {
+      const { excepcionesUsadas } = revisarRepo();
+      for (const e of PERMITIDOS) {
+        const clave = claveExcepcion(e.archivo, e.texto);
+        expect(excepcionesUsadas.get(clave) ?? 0, `${clave} (${e.motivo})`).toBe(1);
+      }
+    },
+    TIEMPO_RECORRIDO_MS,
+  );
 
   it('detecta un factor en literal, en string, en template y en texto JSX, y no en comentarios', () => {
     const casos: Record<string, string> = {
@@ -247,5 +325,24 @@ describe('factores de emisión fuera de @booster-ai/carbon-calculator', () => {
       'comentario.ts': [],
       'miles.ts': [],
     });
+  });
+
+  it('una excepción cubre un solo nodo: otro literal con el mismo valor en el archivo se reporta', () => {
+    const archivo = 'apps/api/src/jobs/reemitir-certificado.ts';
+    const conOtro = revisarFuentes([
+      {
+        archivo,
+        contenido:
+          "z.string().regex(/x/, 'el factor va con punto decimal, p. ej. 3.24');\nconst F = 3.24;",
+      },
+    ]);
+    expect(conOtro.hallazgos.map((h) => `${h.linea}:${h.texto}`)).toEqual(['2:3.24']);
+    expect(conOtro.excepcionesUsadas.get(claveExcepcion(archivo, PERMITIDOS[0]?.texto ?? ''))).toBe(
+      1,
+    );
+
+    const soloComentario = revisarFuentes([{ archivo, contenido: '// p. ej. 3.24\nconst x = 1;' }]);
+    expect(soloComentario.hallazgos).toEqual([]);
+    expect(soloComentario.excepcionesUsadas.size).toBe(0);
   });
 });
