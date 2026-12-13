@@ -1,131 +1,106 @@
 /**
- * Helpers de 2FA opcional vía Firebase Phone Multi-Factor (ADR-028 §"Acciones derivadas §6").
+ * Verificación en dos pasos con app autenticadora (TOTP) vía Firebase /
+ * Identity Platform (`.specs/mfa-admin-plataforma`).
  *
- * Estado: **infraestructura activable, no enforced**. Permite que un user
- * habilite 2FA por SMS desde su perfil; ningún flujo lo exige todavía.
+ * - Enrolamiento: `iniciarEnrolamientoTotp` genera el secreto (QR + clave para
+ *   copiar) y `completarEnrolamientoTotp` lo confirma con el primer código.
+ * - Ingreso: cuando `signInWith*` lanza `auth/multi-factor-auth-required`,
+ *   `resolverDeSegundoFactor` entrega el resolver y `completarIngresoTotp`
+ *   termina el ingreso con el código de la app.
  *
- * Decisión arquitectónica:
- *   - Usamos Firebase Phone Auth como segundo factor (Google maneja el
- *     SMS, free tier 10k/mes — suficiente para piloto). No reinventamos.
- *   - Frontend invoca `enrollPhoneAsSecondFactor()` que abre el flow
- *     reCAPTCHA + SMS verification en una sola call. El user-action es
- *     el handler de un botón "Activar 2FA" en `/me/security`.
- *   - Backend NO requiere cambios para 2FA: el ID token que Firebase
- *     emite tras enrollment incluye `firebase.sign_in_second_factor` y
- *     `firebase.identities.phone`, accesibles via `decodedToken` en el
- *     middleware de auth si en el futuro queremos enforce 2FA en
- *     endpoints sensibles (ADR-027 v2 cuando se active cobro).
+ * El api exige el segundo factor a los admins de plataforma solo con
+ * `MFA_ADMIN_PLATAFORMA_OBLIGATORIO` encendido: responde 403 `mfa_requerido`
+ * si el ID token no trae `firebase.sign_in_second_factor`.
  *
- * UI mínima viable (P1, no implementada en este commit):
- *   1. Página `/me/security` con sección "Autenticación de dos factores".
- *   2. Si user no tiene 2FA: botón "Activar 2FA por SMS" → llama
- *      `enrollPhoneAsSecondFactor()`.
- *   3. Si user ya tiene 2FA: mostrar últimos 4 dígitos del teléfono
- *      enrolled + botón "Desactivar".
- *   4. Login: cuando el user tiene 2FA, Firebase devuelve
- *      `MultiFactorError` en `signInWithEmailAndPassword` — el frontend
- *      llama `resolveMultiFactorSignIn()` para completar el flow.
- *
- * Pre-requisito de configuración:
- *   - Firebase Console → Authentication → Settings → SMS Multi-factor
- *     authentication: enable.
- *   - Cloud Identity Platform: upgrade tier (Identity Platform es
- *     superset de Firebase Auth con MFA. Free hasta 10k MAU).
- *   - reCAPTCHA Enterprise: ya activo si Phone Auth está activo
- *     (Firebase lo provisiona automáticamente).
+ * Reemplaza el 2FA por SMS que existía acá (costo y riesgo de SMS pumping).
  */
 
 import {
   type Auth,
   type MultiFactorError,
-  PhoneAuthProvider,
-  PhoneMultiFactorGenerator,
-  RecaptchaVerifier,
+  type MultiFactorResolver,
+  TotpMultiFactorGenerator,
+  type TotpSecret,
   getMultiFactorResolver,
   multiFactor,
+  sendEmailVerification,
 } from 'firebase/auth';
 import { logger } from './logger.js';
 
-export interface EnrollOpts {
-  /** Firebase Auth instance (apps/web/src/lib/firebase.ts:firebaseAuth). */
-  auth: Auth;
-  /** Número en formato E.164: +56912345678 */
-  phoneE164: string;
-  /** Container DOM id donde renderizar el reCAPTCHA invisible. */
-  recaptchaContainerId: string;
-  /** Función que pide al user el código SMS recibido (UI prompt). Retorna el código o null si cancela. */
-  promptSmsCode: () => Promise<string | null>;
-}
+/** Nombre del emisor que muestra la app autenticadora junto a la cuenta. */
+export const EMISOR_TOTP = 'Booster';
 
-export type EnrollResult =
-  | { ok: true }
-  | {
-      ok: false;
-      reason: 'no_user' | 'phone_invalid' | 'sms_cancelled' | 'sms_invalid' | 'unknown';
-      detail?: string;
-    };
+/** Nombre con que queda registrado el factor (lo ve el usuario en su perfil). */
+const NOMBRE_FACTOR = 'App autenticadora';
 
-/**
- * Inscribe el teléfono del user actual como segundo factor MFA.
- * Llamar desde un user-action (click). reCAPTCHA invisible se gatilla
- * automáticamente en el send.
- */
-export async function enrollPhoneAsSecondFactor(opts: EnrollOpts): Promise<EnrollResult> {
-  const user = opts.auth.currentUser;
-  if (!user) {
-    return { ok: false, reason: 'no_user' };
-  }
-
-  if (!/^\+\d{8,15}$/.test(opts.phoneE164)) {
-    return { ok: false, reason: 'phone_invalid' };
-  }
-
-  try {
-    const session = await multiFactor(user).getSession();
-    const verifier = new RecaptchaVerifier(opts.auth, opts.recaptchaContainerId, {
-      size: 'invisible',
-    });
-
-    const provider = new PhoneAuthProvider(opts.auth);
-    const verificationId = await provider.verifyPhoneNumber(
-      { phoneNumber: opts.phoneE164, session },
-      verifier,
-    );
-
-    const code = await opts.promptSmsCode();
-    if (!code) {
-      verifier.clear();
-      return { ok: false, reason: 'sms_cancelled' };
-    }
-
-    const cred = PhoneAuthProvider.credential(verificationId, code);
-    const assertion = PhoneMultiFactorGenerator.assertion(cred);
-    await multiFactor(user).enroll(assertion, 'SMS');
-
-    verifier.clear();
-    logger.info({ uid: user.uid }, '2FA SMS enrolled');
-    return { ok: true };
-  } catch (err) {
-    const detail = err instanceof Error ? err.message : String(err);
-    const code = (err as { code?: string } | null)?.code;
-    if (code === 'auth/invalid-verification-code') {
-      return { ok: false, reason: 'sms_invalid', detail };
-    }
-    logger.error({ err: detail, code }, 'enrollPhoneAsSecondFactor falló');
-    return { ok: false, reason: 'unknown', detail };
-  }
-}
-
-/**
- * Lista los segundos factores activos del user actual.
- * Útil para mostrar "Activar/Desactivar 2FA" en /me/security.
- */
-export function listEnrolledSecondFactors(opts: { auth: Auth }): Array<{
+export interface FactorEnrolado {
   uid: string;
   displayName: string | null;
   factorId: string;
-}> {
-  const user = opts.auth.currentUser;
+}
+
+/** Motivos de falla de enrolar, quitar e ingresar, ya listos para la UI. */
+export type MotivoFalla =
+  | 'sin_sesion'
+  | 'correo_sin_verificar'
+  | 'sesion_antigua'
+  | 'primer_factor_no_soportado'
+  | 'codigo_invalido'
+  | 'sin_totp'
+  | 'sesion_mfa_vencida'
+  | 'desconocido';
+
+export interface Falla {
+  ok: false;
+  motivo: MotivoFalla;
+  detalle?: string;
+}
+
+function codigoDeError(err: unknown): string | undefined {
+  if (typeof err === 'object' && err !== null && 'code' in err) {
+    const { code } = err;
+    return typeof code === 'string' ? code : undefined;
+  }
+  return undefined;
+}
+
+function motivoDeCodigo(code: string | undefined): MotivoFalla {
+  switch (code) {
+    case 'auth/unverified-email':
+      return 'correo_sin_verificar';
+    case 'auth/requires-recent-login':
+      return 'sesion_antigua';
+    case 'auth/unsupported-first-factor':
+      return 'primer_factor_no_soportado';
+    case 'auth/invalid-verification-code':
+      return 'codigo_invalido';
+    case 'auth/invalid-multi-factor-session':
+    case 'auth/missing-multi-factor-session':
+    case 'auth/code-expired':
+      return 'sesion_mfa_vencida';
+    default:
+      return 'desconocido';
+  }
+}
+
+/**
+ * Traduce el error del SDK a un motivo y lo registra: los esperables como
+ * `warn`, el resto como `error` (llega a Sentry, ADR-074).
+ */
+function falla(err: unknown, contexto: string): Falla {
+  const code = codigoDeError(err);
+  const motivo = motivoDeCodigo(code);
+  const detalle = err instanceof Error ? err.message : String(err);
+  if (motivo === 'desconocido') {
+    logger.error({ err: detalle, code }, contexto);
+  } else {
+    logger.warn({ code }, contexto);
+  }
+  return { ok: false, motivo, detalle };
+}
+
+export function listarFactores(auth: Auth): FactorEnrolado[] {
+  const user = auth.currentUser;
   if (!user) {
     return [];
   }
@@ -136,91 +111,147 @@ export function listEnrolledSecondFactors(opts: { auth: Auth }): Array<{
   }));
 }
 
+export type IniciarEnrolamientoResultado =
+  | { ok: true; secreto: TotpSecret; claveSecreta: string; urlQr: string }
+  | Falla;
+
 /**
- * Desactiva un segundo factor por su uid (típicamente el del SMS phone).
+ * Genera el secreto TOTP de la cuenta en sesión. `urlQr` es la URL
+ * `otpauth://` que se muestra como QR; `claveSecreta` es la misma clave para
+ * escribirla a mano en la app.
  */
-export async function unenrollSecondFactor(opts: {
+export async function iniciarEnrolamientoTotp(auth: Auth): Promise<IniciarEnrolamientoResultado> {
+  const user = auth.currentUser;
+  if (!user) {
+    return { ok: false, motivo: 'sin_sesion' };
+  }
+  try {
+    const session = await multiFactor(user).getSession();
+    const secreto = await TotpMultiFactorGenerator.generateSecret(session);
+    return {
+      ok: true,
+      secreto,
+      claveSecreta: secreto.secretKey,
+      urlQr: secreto.generateQrCodeUrl(user.email ?? user.uid, EMISOR_TOTP),
+    };
+  } catch (err) {
+    return falla(err, 'iniciarEnrolamientoTotp falló');
+  }
+}
+
+/**
+ * Confirma el enrolamiento con el primer código de la app. Después fuerza un
+ * ID token nuevo para que las llamadas siguientes al api lleven el factor.
+ */
+export async function completarEnrolamientoTotp(opts: {
   auth: Auth;
-  factorUid: string;
-}): Promise<{ ok: boolean }> {
+  secreto: TotpSecret;
+  codigo: string;
+}): Promise<{ ok: true } | Falla> {
   const user = opts.auth.currentUser;
   if (!user) {
-    return { ok: false };
+    return { ok: false, motivo: 'sin_sesion' };
+  }
+  try {
+    const assertion = TotpMultiFactorGenerator.assertionForEnrollment(opts.secreto, opts.codigo);
+    await multiFactor(user).enroll(assertion, NOMBRE_FACTOR);
+  } catch (err) {
+    return falla(err, 'completarEnrolamientoTotp falló');
+  }
+  logger.info({ uid: user.uid }, 'TOTP enrolado');
+  // El factor ya quedó: si el refresco del token falla, el SDK lo renueva solo
+  // al vencer. Reportar falla acá haría reintentar un enrolamiento ya hecho.
+  try {
+    await user.getIdToken(true);
+  } catch (err) {
+    logger.warn({ code: codigoDeError(err) }, 'TOTP enrolado, pero no se pudo refrescar el token');
+  }
+  return { ok: true };
+}
+
+export async function quitarFactor(opts: {
+  auth: Auth;
+  factorUid: string;
+}): Promise<{ ok: true } | Falla> {
+  const user = opts.auth.currentUser;
+  if (!user) {
+    return { ok: false, motivo: 'sin_sesion' };
   }
   try {
     await multiFactor(user).unenroll(opts.factorUid);
-    logger.info({ uid: user.uid, factorUid: opts.factorUid }, '2FA factor unenrolled');
+    logger.info({ uid: user.uid, factorUid: opts.factorUid }, 'segundo factor quitado');
     return { ok: true };
   } catch (err) {
-    logger.error({ err: err instanceof Error ? err.message : String(err) }, 'unenroll falló');
-    return { ok: false };
+    return falla(err, 'quitarFactor falló');
   }
 }
 
-/**
- * Resuelve un MultiFactorError de signInWith* — el flow es:
- *   try {
- *     await signInWithEmailAndPassword(auth, email, password);
- *   } catch (err) {
- *     if ((err as MultiFactorError).code === 'auth/multi-factor-auth-required') {
- *       const result = await resolveMultiFactorSignIn({ auth, error: err, recaptchaContainerId, promptSmsCode });
- *       if (!result.ok) ... handle
- *     }
- *   }
- */
-export interface ResolveOpts {
-  auth: Auth;
-  error: MultiFactorError;
-  recaptchaContainerId: string;
-  promptSmsCode: () => Promise<string | null>;
-}
-
-export type ResolveResult =
-  | { ok: true }
-  | {
-      ok: false;
-      reason: 'no_phone_factor' | 'sms_cancelled' | 'sms_invalid' | 'unknown';
-      detail?: string;
-    };
-
-export async function resolveMultiFactorSignIn(opts: ResolveOpts): Promise<ResolveResult> {
+/** Envía el correo de verificación: Firebase exige correo verificado para enrolar. */
+export async function enviarVerificacionCorreo(auth: Auth): Promise<{ ok: true } | Falla> {
+  const user = auth.currentUser;
+  if (!user) {
+    return { ok: false, motivo: 'sin_sesion' };
+  }
   try {
-    const resolver = getMultiFactorResolver(opts.auth, opts.error);
-    const phoneHint = resolver.hints.find(
-      (h) => h.factorId === PhoneMultiFactorGenerator.FACTOR_ID,
-    );
-    if (!phoneHint) {
-      return { ok: false, reason: 'no_phone_factor' };
-    }
-
-    const verifier = new RecaptchaVerifier(opts.auth, opts.recaptchaContainerId, {
-      size: 'invisible',
-    });
-
-    const provider = new PhoneAuthProvider(opts.auth);
-    const verificationId = await provider.verifyPhoneNumber(
-      { multiFactorHint: phoneHint, session: resolver.session },
-      verifier,
-    );
-
-    const code = await opts.promptSmsCode();
-    if (!code) {
-      verifier.clear();
-      return { ok: false, reason: 'sms_cancelled' };
-    }
-
-    const cred = PhoneAuthProvider.credential(verificationId, code);
-    const assertion = PhoneMultiFactorGenerator.assertion(cred);
-    await resolver.resolveSignIn(assertion);
-    verifier.clear();
+    await sendEmailVerification(user);
     return { ok: true };
   } catch (err) {
-    const detail = err instanceof Error ? err.message : String(err);
-    const code = (err as { code?: string } | null)?.code;
-    if (code === 'auth/invalid-verification-code') {
-      return { ok: false, reason: 'sms_invalid', detail };
-    }
-    logger.error({ err: detail, code }, 'resolveMultiFactorSignIn falló');
-    return { ok: false, reason: 'unknown', detail };
+    return falla(err, 'enviarVerificacionCorreo falló');
+  }
+}
+
+function esErrorDeSegundoFactor(err: unknown): err is MultiFactorError {
+  return codigoDeError(err) === 'auth/multi-factor-auth-required';
+}
+
+/**
+ * Si el error de un `signInWith*` pide segundo factor, devuelve el resolver
+ * para completar el ingreso. Cualquier otro error devuelve `null` y el caller
+ * lo trata como siempre.
+ */
+export function resolverDeSegundoFactor(auth: Auth, err: unknown): MultiFactorResolver | null {
+  if (!esErrorDeSegundoFactor(err)) {
+    return null;
+  }
+  return getMultiFactorResolver(auth, err);
+}
+
+/** Termina el ingreso con el código del factor TOTP de la cuenta. */
+export async function completarIngresoTotp(opts: {
+  resolver: MultiFactorResolver;
+  codigo: string;
+}): Promise<{ ok: true } | Falla> {
+  const hint = opts.resolver.hints.find((h) => h.factorId === TotpMultiFactorGenerator.FACTOR_ID);
+  if (!hint) {
+    return { ok: false, motivo: 'sin_totp' };
+  }
+  try {
+    const assertion = TotpMultiFactorGenerator.assertionForSignIn(hint.uid, opts.codigo);
+    await opts.resolver.resolveSignIn(assertion);
+    return { ok: true };
+  } catch (err) {
+    return falla(err, 'completarIngresoTotp falló');
+  }
+}
+
+/** Texto en español para cada motivo de falla. */
+export function mensajeDeFalla(motivo: MotivoFalla): string {
+  switch (motivo) {
+    case 'sin_sesion':
+      return 'Necesitas iniciar sesión para continuar.';
+    case 'correo_sin_verificar':
+      return 'Primero verifica tu correo. Te podemos enviar el enlace de verificación.';
+    case 'sesion_antigua':
+      return 'Por seguridad, cierra sesión y vuelve a entrar antes de cambiar la verificación en dos pasos.';
+    case 'primer_factor_no_soportado':
+      return 'Para configurar la verificación en dos pasos entra con tu correo y tu clave.';
+    case 'codigo_invalido':
+      return 'El código no es correcto. Revisa la hora de tu teléfono y usa el código vigente de tu app.';
+    case 'sesion_mfa_vencida':
+      return 'Pasó demasiado tiempo. Toca «Volver» y entra de nuevo con tu correo y tu clave.';
+    case 'sin_totp':
+      return 'Tu cuenta no tiene una app autenticadora configurada. Contacta a soporte.';
+    default:
+      return 'Ocurrió un error. Intenta de nuevo en unos minutos.';
   }
 }
