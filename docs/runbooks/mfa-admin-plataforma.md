@@ -23,6 +23,31 @@ Authenticator, 1Password, etc.). El 2FA por SMS que existía (no exigido) se ret
 
 Encender el flag antes de que cada admin tenga su app autenticadora los deja sin panel.
 
+0. **Antes del apply: factores SMS previos.** La sección anterior del perfil ofrecía 2FA por
+   SMS. Una cuenta que lo enroló no puede completar el ingreso en la web nueva (solo pide código
+   TOTP), y el bloque `mfa` no declara `enabled_providers`: si PHONE_SMS está activo hoy, el plan
+   lo quita. Listar esas cuentas con el Admin SDK (ADC de owner, desde `apps/api`):
+
+   ```bash
+   cd apps/api
+   node --input-type=module -e "
+   import { initializeApp, applicationDefault } from 'firebase-admin/app';
+   import { getAuth } from 'firebase-admin/auth';
+   initializeApp({ credential: applicationDefault(), projectId: 'booster-ai-494222' });
+   let token;
+   do {
+     const page = await getAuth().listUsers(1000, token);
+     for (const u of page.users) {
+       const sms = (u.multiFactor?.enrolledFactors ?? []).filter((f) => f.factorId === 'phone');
+       if (sms.length > 0) console.log(u.uid, u.email, sms.length);
+     }
+     token = page.pageToken;
+   } while (token);
+   "
+   ```
+
+   Si aparece alguna, avisarle y quitarle los factores (ver «Recuperación»); después se enrola
+   con TOTP. Si no aparece ninguna, seguir.
 1. **Terraform apply con el flag apagado.** Habilita TOTP en `google_identity_platform_config`
    (bloque `mfa`) y agrega `MFA_ADMIN_PLATAFORMA_OBLIGATORIO=false` al env de `booster-ai-api`.
    Seguir [`terraform-apply.md`](terraform-apply.md) (plan a archivo → preflight → apply del plan).
@@ -45,11 +70,18 @@ Encender el flag antes de que cada admin tenga su app autenticadora los deja sin
 
 ## Cómo se enrola un admin
 
+0. **Contraseña de correo.** El admin creado por el bootstrap
+   (`apps/api/src/services/bootstrap-platform-admin.ts`) no tiene contraseña de Firebase: entra
+   con RUT + clave numérica, y con el flag encendido esa vía se cierra. Antes de enrolarse, crea
+   su contraseña: `/login?legacy=1` → «Olvidé mi contraseña» → abre el enlace del correo y define
+   la contraseña. Comprobar que entra con correo + contraseña en `/login?tipo=booster` antes de
+   seguir. (No verificado en staging: confirmar ahí que el enlace llega a una cuenta sin
+   contraseña.)
 1. **Correo verificado.** Identity Platform no deja enrolar un segundo factor si el correo no
    está verificado. Las cuentas creadas por el bootstrap de admin nacen con
    `emailVerified: false` (`apps/api/src/services/bootstrap-platform-admin.ts`). Si la PWA dice
    «Primero verifica tu correo», usar el botón «Enviar correo de verificación» y abrir el enlace.
-2. Entrar con **correo y clave** en `/login?tipo=booster`. Una sesión abierta con RUT + clave
+2. Entrar con **correo y contraseña** en `/login?tipo=booster`. Una sesión abierta con RUT + clave
    (custom token) no puede enrolar: la PWA pide cerrar sesión y volver a entrar con el correo.
    Google como primer factor también sirve.
 3. Ir a **Perfil → Verificación en dos pasos → «Configurar app autenticadora»**.

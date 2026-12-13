@@ -42,8 +42,10 @@ resource "google_identity_platform_config" "default" {
   # (docs/runbooks/mfa-admin-plataforma.md).
   #
   # Sin `enabled_providers`: ese campo es solo para SMS (PHONE_SMS), que no se
-  # usa por costo y riesgo de SMS pumping. `adjacent_intervals = 5` acepta
-  # códigos de hasta 5 intervalos de 30 s antes o después (desfase de reloj).
+  # usa por costo y riesgo de SMS pumping. Si PHONE_SMS estaba activo, el plan
+  # lo quita: revisar antes las cuentas con factor SMS (paso 0 del runbook).
+  # `adjacent_intervals = 5` acepta códigos de hasta 5 intervalos de 30 s
+  # antes o después (desfase de reloj).
   mfa {
     state = "ENABLED"
     provider_configs {

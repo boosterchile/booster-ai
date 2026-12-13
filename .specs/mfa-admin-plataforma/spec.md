@@ -20,10 +20,11 @@ Un admin de plataforma entra hoy solo con algo que sabe: correo + clave, o RUT +
    - `POST /auth/login-rut` rechaza a quien tiene acceso al panel (misma regla `tieneAccesoPlataforma`) con 403 `{ error: 'admin_plataforma_usa_correo', code: 'admin_plataforma_usa_correo' }`, **después** de verificar la clave, para no revelar qué RUT es de un admin.
 4. **Infra**: `google_identity_platform_config.default` habilita el proveedor TOTP (`mfa.state = ENABLED`, `provider_configs { state = ENABLED, totp_provider_config { adjacent_intervals = 5 } }`). Permite enrolar; no obliga a nadie.
 5. **Web**:
-   - `/app/perfil`, sección «Verificación en dos pasos»: genera el secreto, muestra el QR y la clave para copiar, pide el código de 6 dígitos y completa el enrolamiento; lista y quita factores.
+   - `/app/perfil`, sección «Verificación en dos pasos», solo para admins de plataforma (`me.user.is_platform_admin`): genera el secreto, muestra el QR y la clave para copiar, pide el código de 6 dígitos y completa el enrolamiento; lista y quita factores.
+   - La re-autenticación del perfil (cambiar o vincular contraseña) también pide el código cuando la cuenta tiene app autenticadora.
    - Login con correo (`LoginUniversal`, y el login legado con correo o Google): ante `auth/multi-factor-auth-required` pide el código de la app y completa el ingreso.
    - `api-client`: un 403 `mfa_requerido` lleva a `/app/perfil?mfa=requerido`, que explica qué hacer.
-   - Login RUT: `admin_plataforma_usa_correo` lleva al formulario de correo del tipo Booster con «Tu cuenta es del personal Booster: entra con tu correo y tu clave.»
+   - Login RUT: `admin_plataforma_usa_correo` muestra «Tu cuenta es del personal Booster: entra con tu correo y tu clave.» con un enlace a `/login?tipo=booster` (formulario de correo del tipo Booster). Es un enlace y no un cambio de paso porque el efecto de `?tipo=` revierte el tipo elegido.
 
 ## 3. Criterios de aceptación
 
@@ -42,6 +43,7 @@ Un admin de plataforma entra hoy solo con algo que sabe: correo + clave, o RUT +
 | SC11 | Web: con `?mfa=requerido` la sección explica que el panel exige el segundo factor; si ya hay factor pero la sesión no lo usó, pide salir y volver a entrar. | `TwoFactorSection.test.tsx` |
 | SC12 | Web: un 403 `mfa_requerido` de cualquier llamada lleva a `/app/perfil?mfa=requerido`; otros 403 no. | `apps/web/src/lib/api-client.test.ts` |
 | SC13 | Web: el login con correo pide el código TOTP ante `auth/multi-factor-auth-required` y completa el ingreso; el código incorrecto se avisa. `admin_plataforma_usa_correo` lleva al formulario de correo. | `apps/web/src/components/login/LoginUniversal.test.tsx`, `apps/web/src/routes/login.test.tsx` |
+| SC14 | Web: la sección de dos pasos aparece solo para admins de plataforma; cambiar o vincular contraseña con app autenticadora pide el código y sigue. | `apps/web/src/routes/perfil.test.tsx`, `apps/web/src/components/profile/AuthProvidersSection.test.tsx` |
 
 ## 4. Contratos
 
@@ -53,7 +55,7 @@ Un admin de plataforma entra hoy solo con algo que sabe: correo + clave, o RUT +
 ## 5. Archivos
 
 - api: `src/config.ts`, `src/middleware/require-platform-admin.ts` (+ test), `src/routes/auth-universal.ts`, `src/server.ts`, `test/unit/auth-universal.test.ts`, `test/unit/config-flags.test.ts`.
-- web: `src/lib/two-factor.ts` (+ test), `src/components/profile/TwoFactorSection.tsx` (+ test), `src/routes/perfil.tsx` (+ test), `src/lib/api-client.ts` (+ test), `src/components/login/CodigoSegundoFactor.tsx`, `src/components/login/LoginUniversal.tsx` (+ test), `src/routes/login.tsx` (+ test), `package.json` (`qrcode.react`).
+- web: `src/lib/two-factor.ts` (+ test), `src/components/profile/TwoFactorSection.tsx` (+ test), `src/components/profile/AuthProvidersSection.tsx` (+ test), `src/hooks/use-auth.ts`, `src/lib/mfa-requerido.ts` (+ test), `src/routes/perfil.tsx` (+ test), `src/lib/api-client.ts` (+ test), `src/components/login/CodigoSegundoFactor.tsx`, `src/components/login/LoginUniversal.tsx` (+ test), `src/routes/login.tsx` (+ test), `package.json` (`qrcode.react`).
 - infra: `infrastructure/identity-platform.tf`, `infrastructure/variables.tf`, `infrastructure/compute.tf`.
 - docs: `docs/runbooks/mfa-admin-plataforma.md`, `docs/runbooks/README.md`.
 
@@ -79,8 +81,11 @@ Orden obligatorio (runbook): 1) `terraform apply` del bloque `mfa` con el flag e
 
 - Firebase exige correo verificado para enrolar MFA. Las cuentas del personal invitadas por correo nacen verificadas; la del primer admin (bootstrap) no: la sección ofrece enviar el correo de verificación.
 - Un custom token (`signInWithCustomToken`) nunca trae segundo factor: por eso el login RUT de un admin se rechaza con el flag encendido.
+- El admin creado por el bootstrap no tiene contraseña de correo (entra por RUT + clave): debe crearla antes de enrolarse (runbook).
+- Cuentas con un factor SMS enrolado con la sección anterior no pueden completar el ingreso en la web nueva, y el bloque `mfa` sin `enabled_providers` quita PHONE_SMS si estaba activo: el runbook pide revisarlas y quitarles el factor antes del apply.
 
 ## 10. Decision log
 
 - 2026-12-13 — Decisiones fijadas por quien integra, a partir del pedido del PO: TOTP y no SMS (costo y SMS pumping); exigencia detrás de un flag del api en `false` por defecto; `mfa_requerido` en `requirePlatformAdmin`; `login-rut` rechaza a los admins con el flag encendido; TOTP habilitado en Identity Platform con `adjacent_intervals = 5`; runbook con el orden de activación y la recuperación.
 - 2026-12-13 — El rechazo de `login-rut` va después de verificar la clave (anti-enumeración, como el resto del endpoint).
+- 2026-12-13 — Revisión independiente: la sección de dos pasos queda solo para admins de plataforma; la re-autenticación del perfil maneja el segundo factor; `admin_plataforma_usa_correo` usa una vista con enlace (ver §2); el runbook suma la contraseña del admin del bootstrap y los factores SMS previos.
