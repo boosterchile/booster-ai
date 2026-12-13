@@ -24,10 +24,18 @@ vi.mock('@tanstack/react-router', () => ({
 
 const signInUniversalWithCustomTokenMock = vi.fn();
 const signInWithEmailMock = vi.fn();
+const resolverSegundoFactorDeIngresoMock = vi.fn((_err: unknown): unknown => null);
 vi.mock('../../hooks/use-auth.js', () => ({
   signInUniversalWithCustomToken: signInUniversalWithCustomTokenMock,
   signInWithEmail: (...args: unknown[]) => signInWithEmailMock(...args),
+  resolverSegundoFactorDeIngreso: (err: unknown) => resolverSegundoFactorDeIngresoMock(err),
 }));
+
+const completarIngresoTotpMock = vi.fn();
+vi.mock('../../lib/two-factor.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../lib/two-factor.js')>();
+  return { mensajeDeFalla: real.mensajeDeFalla, completarIngresoTotp: completarIngresoTotpMock };
+});
 
 vi.mock('../../lib/api-url.js', () => ({
   getApiUrl: () => 'http://test',
@@ -47,6 +55,7 @@ function makeJsonResponse(status: number, body: unknown): Response {
 beforeEach(() => {
   vi.clearAllMocks();
   useSearchMock.mockReturnValue({});
+  resolverSegundoFactorDeIngresoMock.mockReturnValue(null);
   vi.stubGlobal('fetch', fetchSpy);
 });
 
@@ -461,5 +470,99 @@ describe('LoginUniversal — «¿Olvidaste tu clave?»', () => {
     await userEvent.click(screen.getByTestId(`login-tipo-${tipo}`));
 
     expect(screen.queryByTestId('login-link-restablecer-clave')).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * `.specs/mfa-admin-plataforma` SC13 — el personal Booster entra con correo,
+ * clave y el código de su app autenticadora; por RUT + clave el api lo manda
+ * al correo.
+ */
+describe('LoginUniversal — verificación en dos pasos', () => {
+  const RESOLVER = { hints: [{ uid: 'f-totp', factorId: 'totp' }] };
+
+  async function entrarConCorreoQuePideCodigo() {
+    const errMfa = Object.assign(new Error('mfa'), { code: 'auth/multi-factor-auth-required' });
+    signInWithEmailMock.mockRejectedValueOnce(errMfa);
+    resolverSegundoFactorDeIngresoMock.mockImplementation((err) =>
+      err === errMfa ? RESOLVER : null,
+    );
+    render(<LoginUniversal />);
+    await userEvent.click(screen.getByTestId('login-tipo-booster'));
+    await userEvent.type(screen.getByTestId('login-email-input'), 'gerencia@boosterchile.com');
+    await userEvent.type(screen.getByTestId('login-password-input'), 'Secreta99');
+    await userEvent.click(screen.getByTestId('login-submit'));
+    await screen.findByTestId('login-mfa-form');
+  }
+
+  it('correo + clave de una cuenta con TOTP → pide el código de la app', async () => {
+    await entrarConCorreoQuePideCodigo();
+    expect(screen.getByText(/código de 6 dígitos de tu app autenticadora/)).toBeInTheDocument();
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it('código correcto → completa el ingreso con el resolver y navega a /app', async () => {
+    completarIngresoTotpMock.mockResolvedValueOnce({ ok: true });
+    await entrarConCorreoQuePideCodigo();
+    fireEvent.change(screen.getByTestId('login-mfa-codigo'), { target: { value: '123456' } });
+    await userEvent.click(screen.getByTestId('login-mfa-submit'));
+    await waitFor(() =>
+      expect(completarIngresoTotpMock).toHaveBeenCalledWith({
+        resolver: RESOLVER,
+        codigo: '123456',
+      }),
+    );
+    expect(navigateMock).toHaveBeenCalledWith({ to: '/app' });
+  });
+
+  it('código incorrecto → mensaje y no navega', async () => {
+    completarIngresoTotpMock.mockResolvedValueOnce({ ok: false, motivo: 'codigo_invalido' });
+    await entrarConCorreoQuePideCodigo();
+    fireEvent.change(screen.getByTestId('login-mfa-codigo'), { target: { value: '000000' } });
+    await userEvent.click(screen.getByTestId('login-mfa-submit'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/código no es correcto/);
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it('código que no son 6 dígitos → aviso sin llamar a Firebase', async () => {
+    await entrarConCorreoQuePideCodigo();
+    fireEvent.change(screen.getByTestId('login-mfa-codigo'), { target: { value: '12' } });
+    await userEvent.click(screen.getByTestId('login-mfa-submit'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/6 dígitos/);
+    expect(completarIngresoTotpMock).not.toHaveBeenCalled();
+  });
+
+  it('«Volver» regresa al formulario de correo', async () => {
+    await entrarConCorreoQuePideCodigo();
+    await userEvent.click(screen.getByTestId('login-mfa-volver'));
+    expect(screen.getByTestId('login-universal-email-form')).toBeInTheDocument();
+  });
+
+  it('login-rut de una cuenta del personal → 403 admin_plataforma_usa_correo → manda al correo', async () => {
+    fetchSpy.mockResolvedValueOnce(
+      makeJsonResponse(403, {
+        error: 'admin_plataforma_usa_correo',
+        code: 'admin_plataforma_usa_correo',
+      }),
+    );
+    render(<LoginUniversal />);
+    await userEvent.click(screen.getByTestId('login-tipo-transporte'));
+    fireEvent.change(screen.getByTestId('login-rut-input'), { target: { value: '11.111.111-1' } });
+    fireEvent.change(screen.getByTestId('login-clave-input'), { target: { value: '123456' } });
+    await userEvent.click(screen.getByTestId('login-submit'));
+    expect(await screen.findByText(/Entra con tu correo/)).toBeInTheDocument();
+    expect(screen.getByTestId('usa-correo-ir')).toHaveAttribute('href', '/login?tipo=booster');
+    expect(signInUniversalWithCustomTokenMock).not.toHaveBeenCalled();
+  });
+
+  it('otro 403 de login-rut → error inesperado, no el aviso del correo', async () => {
+    fetchSpy.mockResolvedValueOnce(makeJsonResponse(403, { error: 'otro', code: 'otro' }));
+    render(<LoginUniversal />);
+    await userEvent.click(screen.getByTestId('login-tipo-transporte'));
+    fireEvent.change(screen.getByTestId('login-rut-input'), { target: { value: '11.111.111-1' } });
+    fireEvent.change(screen.getByTestId('login-clave-input'), { target: { value: '123456' } });
+    await userEvent.click(screen.getByTestId('login-submit'));
+    expect(await screen.findByText(/Error inesperado \(403\)/)).toBeInTheDocument();
+    expect(screen.queryByTestId('usa-correo-ir')).toBeNull();
   });
 });

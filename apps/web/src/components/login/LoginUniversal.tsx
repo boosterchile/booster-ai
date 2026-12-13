@@ -7,6 +7,7 @@ import {
 } from '@booster-ai/shared-schemas';
 import { Button, PressableArea } from '@booster-ai/ui-components';
 import { useNavigate, useSearch } from '@tanstack/react-router';
+import type { MultiFactorResolver } from 'firebase/auth';
 import {
   ArrowRight,
   Building2,
@@ -18,8 +19,14 @@ import {
   Users,
 } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
-import { signInUniversalWithCustomToken, signInWithEmail } from '../../hooks/use-auth.js';
+import {
+  resolverSegundoFactorDeIngreso,
+  signInUniversalWithCustomToken,
+  signInWithEmail,
+} from '../../hooks/use-auth.js';
 import { getApiUrl } from '../../lib/api-url.js';
+import { logger } from '../../lib/logger.js';
+import { CodigoSegundoFactor } from './CodigoSegundoFactor.js';
 
 /**
  * Login universal (ADR-035 + ADR-093).
@@ -33,6 +40,12 @@ import { getApiUrl } from '../../lib/api-url.js';
  *      - Booster / Stakeholder → correo + clave Firebase
  *
  * NeedsRotation: 410 en login-rut guía a método anterior / activación.
+ *
+ * `.specs/mfa-admin-plataforma`: si la cuenta de correo tiene app autenticadora,
+ * Firebase pide el código (`auth/multi-factor-auth-required`) y se muestra
+ * `CodigoSegundoFactor`. Si un admin de plataforma intenta RUT + clave con el
+ * MFA obligatorio encendido, el api responde 403 `admin_plataforma_usa_correo`
+ * y lo mandamos al correo.
  */
 
 function usaCorreoClave(tipo: UserTypeHint | null): boolean {
@@ -55,7 +68,10 @@ interface NeedsRotationResponse {
   message: string;
 }
 
-type Step = 'selector' | 'form' | 'needs-rotation' | 'needs-activation';
+type Step = 'selector' | 'form' | 'needs-rotation' | 'needs-activation' | 'usa-correo';
+
+/** Código estable del api para un admin de plataforma que intenta RUT + clave. */
+const CODIGO_ADMIN_USA_CORREO = 'admin_plataforma_usa_correo';
 
 interface UserTypeOption {
   value: UserTypeHint;
@@ -113,6 +129,7 @@ export function LoginUniversal() {
   const [rutError, setRutError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [resolverMfa, setResolverMfa] = useState<MultiFactorResolver | null>(null);
 
   // Si el query param cambia (e.g. user navega entre subdominios), update tipo.
   useEffect(() => {
@@ -131,6 +148,7 @@ export function LoginUniversal() {
     setPassword('');
     setRutError(null);
     setSubmitError(null);
+    setResolverMfa(null);
   }
 
   function handleBackToSelector() {
@@ -142,6 +160,7 @@ export function LoginUniversal() {
     setPassword('');
     setRutError(null);
     setSubmitError(null);
+    setResolverMfa(null);
   }
 
   async function handleSubmitEmail(e: FormEvent) {
@@ -161,6 +180,11 @@ export function LoginUniversal() {
       await signInWithEmail(correo, password);
       void navigate({ to: '/app' });
     } catch (err) {
+      const resolver = resolverSegundoFactorDeIngreso(err);
+      if (resolver) {
+        setResolverMfa(resolver);
+        return;
+      }
       const code =
         err && typeof err === 'object' && 'code' in err
           ? String((err as { code: unknown }).code)
@@ -239,6 +263,11 @@ export function LoginUniversal() {
         return;
       }
 
+      if (res.status === 403 && (await codigoDeError(res)) === CODIGO_ADMIN_USA_CORREO) {
+        setStep('usa-correo');
+        return;
+      }
+
       if (res.status === 400) {
         setSubmitError('Datos inválidos. Verifica RUT y clave.');
         return;
@@ -269,6 +298,26 @@ export function LoginUniversal() {
 
   if (step === 'needs-rotation') {
     return <NeedsRotationView onBack={handleBackToSelector} message={submitError} />;
+  }
+
+  if (step === 'usa-correo') {
+    return <UsaCorreoView onBack={handleBackToSelector} />;
+  }
+
+  if (usaCorreoClave(tipo) && resolverMfa) {
+    return (
+      <SegundoFactorView
+        resolver={resolverMfa}
+        onExito={() => {
+          setResolverMfa(null);
+          void navigate({ to: '/app' });
+        }}
+        onCancelar={() => {
+          setResolverMfa(null);
+          setPassword('');
+        }}
+      />
+    );
   }
 
   if (usaCorreoClave(tipo)) {
@@ -718,6 +767,70 @@ function NeedsActivationView({
             data-testid="needs-activation-alternativa"
           >
             {esConductor ? '¿Te dio de alta Booster o tu empresa?' : '¿Eres conductor?'}
+          </a>
+          <Button variant="ghost" onClick={onBack}>
+            Cambiar tipo de usuario
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Verificación en dos pasos (`.specs/mfa-admin-plataforma`)
+// ---------------------------------------------------------------------------
+
+/** Lee `code` del cuerpo JSON de un error del api; `null` si no viene. */
+async function codigoDeError(res: Response): Promise<string | null> {
+  let body: unknown;
+  try {
+    body = await res.json();
+  } catch (err) {
+    logger.warn({ err, status: res.status }, 'login-rut: respuesta de error sin JSON');
+    return null;
+  }
+  if (body && typeof body === 'object' && 'code' in body && typeof body.code === 'string') {
+    return body.code;
+  }
+  return null;
+}
+
+function SegundoFactorView(props: {
+  resolver: MultiFactorResolver;
+  onExito: () => void;
+  onCancelar: () => void;
+}) {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-neutral-50 p-4">
+      <div className="w-full max-w-md rounded-lg border border-neutral-200 bg-white p-6 shadow-sm">
+        <h1 className="font-semibold text-neutral-900">Verificación en dos pasos</h1>
+        <CodigoSegundoFactor {...props} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * El personal Booster entra con correo, clave y código de su app (ADR-093).
+ * Enlace y no cambio de estado: el `useEffect` de `?tipo=` revertiría el tipo.
+ */
+function UsaCorreoView({ onBack }: { onBack: () => void }) {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-neutral-50 p-4">
+      <div className="w-full max-w-md rounded-lg border border-primary-200 bg-primary-50 p-6 shadow-sm">
+        <h1 className="font-semibold text-lg text-primary-900">Entra con tu correo</h1>
+        <p className="mt-2 text-primary-800 text-sm">
+          Tu cuenta es del personal Booster: entra con tu correo, tu clave y el código de tu app
+          autenticadora.
+        </p>
+        <div className="mt-4 flex flex-col gap-2">
+          <a
+            href="/login?tipo=booster"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-3 font-medium text-base text-white hover:bg-primary-700"
+            data-testid="usa-correo-ir"
+          >
+            Entrar con mi correo
           </a>
           <Button variant="ghost" onClick={onBack}>
             Cambiar tipo de usuario
