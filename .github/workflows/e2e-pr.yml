@@ -255,12 +255,6 @@ jobs:
           fi
       - name: Run E2E conductor
         run: pnpm --filter @booster-ai/web test:e2e:conductor
-      - name: TEMPORAL imprimir capturas nuevas de Certificados
-        if: failure()
-        run: |
-          find apps/web/test-results -name 'certificados-*-actual.png' -print | sort | while read -r f; do
-            echo "=== INICIO $f"; base64 -w 0 "$f"; echo; echo "=== FIN $f"
-          done
       - name: Upload Playwright report (on failure)
         if: failure()
         uses: actions/upload-artifact@v7
