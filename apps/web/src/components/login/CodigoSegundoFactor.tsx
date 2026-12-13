@@ -7,7 +7,8 @@ import { completarIngresoTotp, mensajeDeFalla } from '../../lib/two-factor.js';
 /**
  * `.specs/mfa-admin-plataforma` SC13 — segundo paso del ingreso con correo:
  * la cuenta tiene una app autenticadora y Firebase pide su código de 6 dígitos.
- * Lo usan el login universal (`LoginUniversal`) y el login legado (`/login`).
+ * Lo usan el login universal (`LoginUniversal`), el login legado (`/login`) y la
+ * re-autenticación del perfil (`AuthProvidersSection`).
  */
 export interface CodigoSegundoFactorProps {
   resolver: MultiFactorResolver;
@@ -15,9 +16,16 @@ export interface CodigoSegundoFactorProps {
   onExito: () => void;
   /** Volver al formulario de correo y clave. */
   onCancelar: () => void;
+  /** Texto sobre el campo; por defecto, el del ingreso. */
+  instruccion?: string;
 }
 
-export function CodigoSegundoFactor({ resolver, onExito, onCancelar }: CodigoSegundoFactorProps) {
+export function CodigoSegundoFactor({
+  resolver,
+  onExito,
+  onCancelar,
+  instruccion = 'Ingresa el código de 6 dígitos de tu app autenticadora para terminar de entrar.',
+}: CodigoSegundoFactorProps) {
   const [codigo, setCodigo] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [verificando, setVerificando] = useState(false);
@@ -48,9 +56,7 @@ export function CodigoSegundoFactor({ resolver, onExito, onCancelar }: CodigoSeg
     >
       <div className="flex items-start gap-3 rounded-md border border-primary-200 bg-primary-50 p-3">
         <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-primary-700" aria-hidden />
-        <p className="text-primary-800 text-sm">
-          Ingresa el código de 6 dígitos de tu app autenticadora para terminar de entrar.
-        </p>
+        <p className="text-primary-800 text-sm">{instruccion}</p>
       </div>
       <label className="flex flex-col gap-1">
         <span className="font-medium text-neutral-700 text-sm">Código de verificación</span>

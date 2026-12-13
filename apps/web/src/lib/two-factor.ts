@@ -47,6 +47,7 @@ export type MotivoFalla =
   | 'primer_factor_no_soportado'
   | 'codigo_invalido'
   | 'sin_totp'
+  | 'sesion_mfa_vencida'
   | 'desconocido';
 
 export interface Falla {
@@ -73,6 +74,10 @@ function motivoDeCodigo(code: string | undefined): MotivoFalla {
       return 'primer_factor_no_soportado';
     case 'auth/invalid-verification-code':
       return 'codigo_invalido';
+    case 'auth/invalid-multi-factor-session':
+    case 'auth/missing-multi-factor-session':
+    case 'auth/code-expired':
+      return 'sesion_mfa_vencida';
     default:
       return 'desconocido';
   }
@@ -150,12 +155,18 @@ export async function completarEnrolamientoTotp(opts: {
   try {
     const assertion = TotpMultiFactorGenerator.assertionForEnrollment(opts.secreto, opts.codigo);
     await multiFactor(user).enroll(assertion, NOMBRE_FACTOR);
-    await user.getIdToken(true);
-    logger.info({ uid: user.uid }, 'TOTP enrolado');
-    return { ok: true };
   } catch (err) {
     return falla(err, 'completarEnrolamientoTotp falló');
   }
+  logger.info({ uid: user.uid }, 'TOTP enrolado');
+  // El factor ya quedó: si el refresco del token falla, el SDK lo renueva solo
+  // al vencer. Reportar falla acá haría reintentar un enrolamiento ya hecho.
+  try {
+    await user.getIdToken(true);
+  } catch (err) {
+    logger.warn({ code: codigoDeError(err) }, 'TOTP enrolado, pero no se pudo refrescar el token');
+  }
+  return { ok: true };
 }
 
 export async function quitarFactor(opts: {
@@ -236,6 +247,8 @@ export function mensajeDeFalla(motivo: MotivoFalla): string {
       return 'Para configurar la verificación en dos pasos entra con tu correo y tu clave.';
     case 'codigo_invalido':
       return 'El código no es correcto. Revisa la hora de tu teléfono y usa el código vigente de tu app.';
+    case 'sesion_mfa_vencida':
+      return 'Pasó demasiado tiempo. Toca «Volver» y entra de nuevo con tu correo y tu clave.';
     case 'sin_totp':
       return 'Tu cuenta no tiene una app autenticadora configurada. Contacta a soporte.';
     default:

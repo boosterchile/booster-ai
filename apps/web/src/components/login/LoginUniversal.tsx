@@ -19,6 +19,7 @@ import {
   Users,
 } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
+import { z } from 'zod';
 import {
   resolverSegundoFactorDeIngreso,
   signInUniversalWithCustomToken,
@@ -781,6 +782,8 @@ function NeedsActivationView({
 // Verificación en dos pasos (`.specs/mfa-admin-plataforma`)
 // ---------------------------------------------------------------------------
 
+const errorApiSchema = z.object({ code: z.string() });
+
 /** Lee `code` del cuerpo JSON de un error del api; `null` si no viene. */
 async function codigoDeError(res: Response): Promise<string | null> {
   let body: unknown;
@@ -790,10 +793,8 @@ async function codigoDeError(res: Response): Promise<string | null> {
     logger.warn({ err, status: res.status }, 'login-rut: respuesta de error sin JSON');
     return null;
   }
-  if (body && typeof body === 'object' && 'code' in body && typeof body.code === 'string') {
-    return body.code;
-  }
-  return null;
+  const parsed = errorApiSchema.safeParse(body);
+  return parsed.success ? parsed.data.code : null;
 }
 
 function SegundoFactorView(props: {
@@ -821,8 +822,7 @@ function UsaCorreoView({ onBack }: { onBack: () => void }) {
       <div className="w-full max-w-md rounded-lg border border-primary-200 bg-primary-50 p-6 shadow-sm">
         <h1 className="font-semibold text-lg text-primary-900">Entra con tu correo</h1>
         <p className="mt-2 text-primary-800 text-sm">
-          Tu cuenta es del personal Booster: entra con tu correo, tu clave y el código de tu app
-          autenticadora.
+          Tu cuenta es del personal Booster: entra con tu correo y tu clave.
         </p>
         <div className="mt-4 flex flex-col gap-2">
           <a

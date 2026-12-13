@@ -164,6 +164,17 @@ describe('completarEnrolamientoTotp', () => {
     expect(r).toEqual(expect.objectContaining({ ok: false, motivo: 'codigo_invalido' }));
     expect(getIdTokenMock).not.toHaveBeenCalled();
   });
+
+  it('enrolado pero falla el refresco del token → igual ok (el factor ya quedó)', async () => {
+    enrollMock.mockResolvedValueOnce(undefined);
+    getIdTokenMock.mockRejectedValueOnce(errorFirebase('auth/network-request-failed'));
+    const r = await completarEnrolamientoTotp({
+      auth: makeAuth(),
+      secreto: SECRETO,
+      codigo: '123456',
+    });
+    expect(r).toEqual({ ok: true });
+  });
 });
 
 describe('quitarFactor', () => {
@@ -263,6 +274,19 @@ describe('completarIngresoTotp', () => {
     });
     expect(r).toEqual(expect.objectContaining({ ok: false, motivo: 'codigo_invalido' }));
   });
+
+  it.each([
+    'auth/invalid-multi-factor-session',
+    'auth/missing-multi-factor-session',
+    'auth/code-expired',
+  ])('sesión del segundo paso vencida (%s) → sesion_mfa_vencida', async (code) => {
+    const resolveSignIn = vi.fn().mockRejectedValueOnce(errorFirebase(code));
+    const r = await completarIngresoTotp({
+      resolver: resolver([{ uid: 'f-totp', factorId: 'totp' }], resolveSignIn),
+      codigo: '123456',
+    });
+    expect(r).toEqual(expect.objectContaining({ ok: false, motivo: 'sesion_mfa_vencida' }));
+  });
 });
 
 describe('mensajeDeFalla', () => {
@@ -274,5 +298,6 @@ describe('mensajeDeFalla', () => {
     expect(mensajeDeFalla('sin_totp')).toMatch(/app autenticadora/);
     expect(mensajeDeFalla('sin_sesion')).toMatch(/iniciar sesión/);
     expect(mensajeDeFalla('desconocido')).toMatch(/error/);
+    expect(mensajeDeFalla('sesion_mfa_vencida')).toMatch(/Volver.*correo y tu clave/);
   });
 });

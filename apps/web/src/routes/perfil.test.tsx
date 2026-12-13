@@ -76,13 +76,28 @@ describe('PerfilRoute', () => {
     expect(container.querySelector('[data-testid="profile-form"]')).toBeNull();
   });
 
-  it('contexto onboarded → renderiza Layout + ProfileForm + AuthProviders + TwoFactor', () => {
+  it('contexto onboarded → renderiza Layout + ProfileForm + AuthProviders', () => {
     search = {};
     providedContext = { kind: 'onboarded', me: makeMe() };
     render(<PerfilRoute />);
     expect(screen.getByTestId('layout')).toHaveAttribute('data-title', 'Mi cuenta');
     expect(screen.getByTestId('profile-form')).toHaveAttribute('data-name', 'Felipe Vicencio');
     expect(screen.getByTestId('auth-providers')).toBeInTheDocument();
+  });
+
+  // `.specs/mfa-admin-plataforma`: el MFA es solo del personal Booster. Quien
+  // entra con RUT + clave no puede enrolar (correo sintético, custom token).
+  it('usuario que no es admin de plataforma → sin sección de dos pasos', () => {
+    search = {};
+    providedContext = { kind: 'onboarded', me: makeMe() };
+    render(<PerfilRoute />);
+    expect(screen.queryByTestId('two-factor')).toBeNull();
+  });
+
+  it('admin de plataforma → sección de dos pasos sin aviso', () => {
+    search = {};
+    providedContext = { kind: 'onboarded', me: makeMe({ is_platform_admin: true }) };
+    render(<PerfilRoute />);
     expect(screen.getByTestId('two-factor')).toHaveAttribute('data-mfa-requerido', 'false');
   });
 
@@ -96,7 +111,7 @@ describe('PerfilRoute', () => {
 
   it('otro valor de mfa → sin aviso', () => {
     search = { mfa: 'otro' };
-    providedContext = { kind: 'onboarded', me: makeMe() };
+    providedContext = { kind: 'onboarded', me: makeMe({ is_platform_admin: true }) };
     render(<PerfilRoute />);
     expect(screen.getByTestId('two-factor')).toHaveAttribute('data-mfa-requerido', 'false');
   });
