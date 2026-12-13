@@ -207,6 +207,9 @@ describe('integration: cuentas del proveedor de una aprobación (correos-solicit
         logger,
         firebaseAuth: firebase,
         rateLimitLogin: sinRateLimit,
+        // `.specs/mfa-admin-plataforma`: con el MFA del panel apagado, como hoy.
+        mfaAdminPlataformaObligatorio: false,
+        platformAdminEmails: [],
       }),
     );
     a.route('/me', rutas.createMeRoutes({ db, logger }));

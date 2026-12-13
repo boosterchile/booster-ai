@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import {
   EmailAuthProvider,
+  type MultiFactorResolver,
   type User,
   createUserWithEmailAndPassword,
   linkWithCredential,
@@ -20,6 +21,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { reconciliarEmpresaActiva, setActiveEmpresaId } from '../lib/api-client.js';
 import { firebaseAuth, googleProvider } from '../lib/firebase.js';
+import { resolverDeSegundoFactor } from '../lib/two-factor.js';
 import { volverAlPanel } from '../lib/vista-admin.js';
 
 export interface AuthState {
@@ -100,6 +102,15 @@ export async function signInWithGoogle(): Promise<User> {
 export async function signInWithEmail(email: string, password: string): Promise<User> {
   const result = await signInWithEmailAndPassword(firebaseAuth, email, password);
   return result.user;
+}
+
+/**
+ * `.specs/mfa-admin-plataforma` — si el error de un ingreso es
+ * `auth/multi-factor-auth-required`, devuelve el resolver para pedir el código
+ * de la app autenticadora. Cualquier otro error → `null` (el llamador lo maneja).
+ */
+export function resolverSegundoFactorDeIngreso(err: unknown): MultiFactorResolver | null {
+  return resolverDeSegundoFactor(firebaseAuth, err);
 }
 
 /**

@@ -1,6 +1,7 @@
 import { calcularExactoCanbus } from '../modos/exacto-canbus.js';
 import { calcularModelado } from '../modos/modelado.js';
 import { calcularPorDefecto } from '../modos/por-defecto.js';
+import { redondear } from '../redondear.js';
 import type {
   FactorEmisionCombustible,
   MetodoPrecision,
@@ -76,9 +77,6 @@ export interface ResultadoEmisionesRuta {
   readonly tramos: readonly ResultadoEmisiones[] | null;
 }
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
-const round3 = (n: number) => Math.round(n * 1000) / 1000;
-
 function validarTramos(tramos: readonly TramoDeRuta[]): void {
   if (tramos.length === 0) {
     throw new Error('una ruta necesita al menos un tramo');
@@ -97,7 +95,7 @@ const actividadDe = (tramos: readonly TramoDeRuta[]) =>
   tramos.reduce((suma, t) => suma + (t.cargaKg / 1000) * t.distanciaKm, 0);
 
 const intensidadDe = (emisionesKg: number, actividadTkm: number) =>
-  actividadTkm > 0 ? round2((emisionesKg * 1000) / actividadTkm) : 0;
+  actividadTkm > 0 ? redondear((emisionesKg * 1000) / actividadTkm, 2) : 0;
 
 function calcularTramo(
   params: Exclude<ParametrosRuta, { metodo: 'exacto_canbus' }>,
@@ -140,7 +138,7 @@ function conCombustibleMedido(
     emisionesKgco2eWtt: medido.emisionesKgco2eWtt,
     combustibleConsumido: medido.combustibleConsumido,
     distanciaKm: medido.distanciaKm,
-    actividadTkm: round3(actividad),
+    actividadTkm: redondear(actividad, 3),
     intensidadGco2ePorTonKm: unSoloTramo
       ? medido.intensidadGco2ePorTonKm
       : intensidadDe(medido.emisionesKgco2eWtw, actividad),
@@ -170,7 +168,7 @@ export function calcularEmisionesRuta(params: ParametrosRuta): ResultadoEmisione
       emisionesKgco2eWtt: primero.emisionesKgco2eWtt,
       combustibleConsumido: primero.combustibleConsumido,
       distanciaKm: primero.distanciaKm,
-      actividadTkm: round3(actividad),
+      actividadTkm: redondear(actividad, 3),
       intensidadGco2ePorTonKm: primero.intensidadGco2ePorTonKm,
       ...comunes(primero),
       tramos: resultados,
@@ -181,14 +179,29 @@ export function calcularEmisionesRuta(params: ParametrosRuta): ResultadoEmisione
   // ruta sea exactamente la suma de su desglose.
   const suma = (campo: (r: ResultadoEmisiones) => number) =>
     resultados.reduce((total, r) => total + campo(r), 0);
-  const emisionesWtw = round3(suma((r) => r.emisionesKgco2eWtw));
+  const emisionesWtw = redondear(
+    suma((r) => r.emisionesKgco2eWtw),
+    3,
+  );
   return {
     emisionesKgco2eWtw: emisionesWtw,
-    emisionesKgco2eTtw: round3(suma((r) => r.emisionesKgco2eTtw)),
-    emisionesKgco2eWtt: round3(suma((r) => r.emisionesKgco2eWtt)),
-    combustibleConsumido: round2(suma((r) => r.combustibleConsumido)),
-    distanciaKm: round2(params.tramos.reduce((total, t) => total + t.distanciaKm, 0)),
-    actividadTkm: round3(actividad),
+    emisionesKgco2eTtw: redondear(
+      suma((r) => r.emisionesKgco2eTtw),
+      3,
+    ),
+    emisionesKgco2eWtt: redondear(
+      suma((r) => r.emisionesKgco2eWtt),
+      3,
+    ),
+    combustibleConsumido: redondear(
+      suma((r) => r.combustibleConsumido),
+      2,
+    ),
+    distanciaKm: redondear(
+      params.tramos.reduce((total, t) => total + t.distanciaKm, 0),
+      2,
+    ),
+    actividadTkm: redondear(actividad, 3),
     intensidadGco2ePorTonKm: intensidadDe(emisionesWtw, actividad),
     ...comunes(primero),
     tramos: resultados,

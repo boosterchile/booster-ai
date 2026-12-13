@@ -1,10 +1,25 @@
 name: Deploy staging
 
 # ADR-083: staging es un proyecto GCP gemelo de prod gestionado con el mismo
-# root module de Terraform. Cada push a main despliega a staging con la misma
-# cloudbuild.production.yaml, cambiando proyecto, registry, host público y la
-# config de Firebase del proyecto de staging. El deploy a prod sigue manual
-# (release.yml, gate humano en el Environment `production`).
+# root module de Terraform. Se despliega con la misma cloudbuild.production.yaml,
+# cambiando proyecto, registry, host público y la config de Firebase del
+# proyecto de staging. El deploy a prod sigue manual (release.yml, gate humano
+# en el Environment `production`).
+#
+# Cuándo despliega (ADR-099, decisión del PO del 2026-12-13; antes, cada push a
+# main):
+#   - schedule: una vez por noche.
+#   - workflow_dispatch: a mano; con `forzar`, siempre.
+#   - push a main que toca `.github/release-requests/**`: siempre.
+#     release-on-request.yml exige el E2E de staging (e2e-staging.yml, que corre
+#     tras este workflow) sobre el mismo commit de la solicitud.
+# De noche y a mano sin forzar, el job `decidir` no despliega si la punta ya
+# está en staging o si desde el último deploy exitoso solo cambió
+# documentación (scripts/deploy/decidir_deploy_staging.py); el motivo queda en
+# el resumen del run. Una corrida que no despliega termina en verde y también
+# dispara el E2E: prueba staging tal como está, con el mismo código.
+# GitHub solo mira los primeros 300 archivos del diff de un push para el filtro
+# `paths`: una solicitud de release va en un push propio.
 #
 # Variables de REPOSITORIO (las lee el `if` del job, que se evalúa antes de
 # entrar al Environment):
@@ -26,9 +41,21 @@ name: Deploy staging
 # salta: no falla ni intenta desplegar.
 
 on:
+  schedule:
+    # 06:30 UTC: 03:30 en Chile con horario de verano (UTC-3), 02:30 en
+    # invierno (UTC-4). GitHub puede atrasar un cron unos minutos.
+    - cron: '30 6 * * *'
+  workflow_dispatch:
+    inputs:
+      forzar:
+        description: 'Desplegar aunque la punta ya esté en staging o solo haya cambiado documentación'
+        required: false
+        type: boolean
+        default: false
   push:
     branches: [main]
-  workflow_dispatch: {}
+    paths:
+      - '.github/release-requests/**'
 
 concurrency:
   group: deploy-staging
@@ -43,14 +70,49 @@ env:
   PROD_PROJECT_ID: booster-ai-494222
 
 jobs:
+  # Barato: runner de GitHub, sin GCP ni el worker pool de Cloud Build. Lee las
+  # corridas anteriores de este workflow con la API de Actions (`actions:
+  # read`) y el historial de git.
+  decidir:
+    name: Decidir si se despliega
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: vars.STAGING_PROJECT_ID != ''
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      desplegar: ${{ steps.decision.outputs.desplegar }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Historial completo: el diff va desde el último commit desplegado.
+          fetch-depth: 0
+
+      - name: Decidir
+        id: decision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENTO: ${{ github.event_name }}
+          ANTES: ${{ github.event.before }}
+          # Vacío fuera de workflow_dispatch.
+          FORZAR: ${{ inputs.forzar }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: python3 scripts/deploy/decidir_deploy_staging.py
+
+  # El nombre del job lo busca decidir_deploy_staging.py (JOB_DEPLOY) en las
+  # corridas anteriores: no cambiarlo sin cambiar el script.
   deploy-staging:
     name: Deploy to staging
+    needs: decidir
     runs-on: ubuntu-latest
     timeout-minutes: 75
     environment:
       name: staging
       url: ${{ vars.STAGING_URL }}
-    if: vars.STAGING_PROJECT_ID != ''
+    if: vars.STAGING_PROJECT_ID != '' && needs.decidir.outputs.desplegar == 'true'
     steps:
       - uses: actions/checkout@v4
 
@@ -131,6 +193,10 @@ jobs:
           # Staging atestigua con Fraud Defense: Firebase ya no deja registrar
           # reCAPTCHA clásico en apps nuevas (.specs/app-check-fraud-defense).
           subs+=",_VITE_APPCHECK_PROVIDER=recaptcha-enterprise"
+          # Canary sin ventana (ADR-099): la sonda corre entera de una vez y
+          # canary-verify aplica el mismo gate antes de promover. Prod no pasa
+          # esta sustitución y queda en 1800 s; el pipeline rechaza 0 en prod.
+          subs+=",_CANARY_WINDOW_SECONDS=0"
           # Bucket de fuentes explícito (lo crea Terraform, cloudbuild.tf). Con el
           # bucket por defecto, gcloud además lista los buckets del proyecto para
           # comprobar a quién pertenece, y la cuenta de deploy no tiene ese permiso.

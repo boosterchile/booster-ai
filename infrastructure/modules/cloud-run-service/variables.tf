@@ -171,7 +171,7 @@ variable "traffic_managed_externally" {
     ellos. Esto previene scope creep donde el canary pattern aplique unilateralmente.
 
     **Cuándo poner `true`**: el service tiene un canary deploy step en Cloud Build que rutea
-    traffic vía `--tag` y `--to-tags` antes de promover `--to-latest`. Sin este flag, el siguiente
+    traffic vía `--tag` y `--to-tags` antes de promover la revisión medida. Sin este flag, el siguiente
     `terraform apply` revierte el split y mata el canary.
   EOT
   type        = bool

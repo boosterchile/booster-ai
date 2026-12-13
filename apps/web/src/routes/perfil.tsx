@@ -1,5 +1,6 @@
-import { Link } from '@tanstack/react-router';
+import { Link, useSearch } from '@tanstack/react-router';
 import { ArrowLeft } from 'lucide-react';
+import { z } from 'zod';
 import { Layout } from '../components/Layout.js';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
 import { AuthProvidersSection } from '../components/profile/AuthProvidersSection.js';
@@ -14,7 +15,14 @@ type MeOnboarded = Extract<MeResponse, { needs_onboarding: false }>;
  *
  * Permite cambiar full_name, phone, whatsapp_e164 y (si está null) rut.
  * El email y la empresa activa se gestionan por separado.
+ *
+ * `?mfa=requerido`: la web llega acá cuando el api respondió 403
+ * `mfa_requerido` (`.specs/mfa-admin-plataforma`); la sección de verificación
+ * en dos pasos explica qué hacer. Esa sección es solo para admins de
+ * plataforma: quien entra con RUT + clave no puede enrolar un segundo factor.
  */
+
+const perfilSearchSchema = z.object({ mfa: z.literal('requerido').optional() }).catch({});
 export function PerfilRoute() {
   return (
     <ProtectedRoute meRequirement="require-onboarded">
@@ -29,6 +37,9 @@ export function PerfilRoute() {
 }
 
 function PerfilPage({ me }: { me: MeOnboarded }) {
+  // La ruta no declara validateSearch: se valida acá con Zod.
+  const mfaRequerido =
+    perfilSearchSchema.parse(useSearch({ strict: false }) ?? {}).mfa === 'requerido';
   return (
     <Layout me={me} title="Mi cuenta">
       <div className="mx-auto max-w-3xl">
@@ -57,7 +68,7 @@ function PerfilPage({ me }: { me: MeOnboarded }) {
 
         <AuthProvidersSection />
 
-        <TwoFactorSection initialPhoneE164={me.user.whatsapp_e164 ?? me.user.phone ?? null} />
+        {me.user.is_platform_admin && <TwoFactorSection mfaRequerido={mfaRequerido} />}
       </div>
     </Layout>
   );

@@ -39,7 +39,8 @@ options:
   machineType: E2_HIGHCPU_8
   logging: CLOUD_LOGGING_ONLY
 
-# Mismo SA que el build de prod — tiene permisos a Artifact Registry y storage.
+# Mismo SA que el build de prod: escribe en Artifact Registry y lee la fuente del
+# bucket <proyecto>_cloudbuild (cloudbuild.tf); no tiene storage a nivel proyecto.
 serviceAccount: projects/booster-ai-494222/serviceAccounts/github-deployer@booster-ai-494222.iam.gserviceaccount.com
 
 timeout: 1200s

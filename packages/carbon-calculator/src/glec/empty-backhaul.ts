@@ -1,4 +1,5 @@
 import { obtenerFactorEmision } from '../factores/sec-chile-2024.js';
+import { redondear } from '../redondear.js';
 import type { TipoCombustible } from '../tipos.js';
 import { type CategoriaVehiculo, calcularFactorCorreccionPorCarga } from './factor-carga.js';
 
@@ -149,16 +150,9 @@ export function calcularEmptyBackhaul(opts: ParametrosEmptyBackhaul): ResultadoE
   const ahorroVsSinMatchingKgco2e = emisionesSinMatching - emisionesKgco2eWtw;
 
   return {
-    emisionesKgco2eWtw: round3(emisionesKgco2eWtw),
-    distanciaVaciaKm: round2(distanciaVaciaKm),
-    combustibleConsumido: round2(consumoVacio),
-    ahorroVsSinMatchingKgco2e: round3(ahorroVsSinMatchingKgco2e),
+    emisionesKgco2eWtw: redondear(emisionesKgco2eWtw, 3),
+    distanciaVaciaKm: redondear(distanciaVaciaKm, 2),
+    combustibleConsumido: redondear(consumoVacio, 2),
+    ahorroVsSinMatchingKgco2e: redondear(ahorroVsSinMatchingKgco2e, 3),
   };
-}
-
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
-}
-function round3(n: number): number {
-  return Math.round(n * 1000) / 1000;
 }

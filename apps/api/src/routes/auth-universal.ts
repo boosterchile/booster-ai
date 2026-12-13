@@ -4,6 +4,7 @@ import { eq, sql } from 'drizzle-orm';
 import type { Auth } from 'firebase-admin/auth';
 import { Hono } from 'hono';
 import type { MiddlewareHandler } from 'hono';
+import { tieneAccesoPlataforma } from '../auth/acceso-plataforma.js';
 import type { Db } from '../db/client.js';
 import { users } from '../db/schema.js';
 import { zValidator } from '../lib/validation.js';
@@ -37,6 +38,9 @@ function universalSyntheticEmail(rut: string): string {
  *     - 410 needs_rotation si user existe pero clave_numerica_hash es NULL
  *       (caso migración desde email/password — frontend pide al usuario
  *       setear su primera clave).
+ *     - 403 admin_plataforma_usa_correo si `mfaAdminPlataformaObligatorio`
+ *       está encendido y la cuenta tiene acceso al panel
+ *       (`.specs/mfa-admin-plataforma`). Va después de verificar la clave.
  *     - 502 firebase_error si createCustomToken falla.
  *
  * Diseño:
@@ -64,6 +68,15 @@ export function createAuthUniversalRoutes(opts: {
    * sin defensa no debe compilar.
    */
   rateLimitLogin: MiddlewareHandler;
+  /**
+   * `.specs/mfa-admin-plataforma` SC5: con `true`, una cuenta con acceso al
+   * panel no recibe custom token por esta vía. Un custom token nunca trae
+   * segundo factor; el personal entra con correo + clave + código TOTP.
+   * Requerido a propósito, como `rateLimitLogin`.
+   */
+  mfaAdminPlataformaObligatorio: boolean;
+  /** Lista de respaldo `BOOSTER_PLATFORM_ADMIN_EMAILS` (regla única de acceso). */
+  platformAdminEmails: readonly string[];
 }) {
   const app = new Hono();
 
@@ -85,6 +98,7 @@ export function createAuthUniversalRoutes(opts: {
         // recibían el mismo mensaje.
         activationPinHash: users.activationPinHash,
         status: users.status,
+        isPlatformAdmin: users.isPlatformAdmin,
       })
       .from(users)
       .where(eq(users.rut, rut))
@@ -155,6 +169,23 @@ export function createAuthUniversalRoutes(opts: {
     if (!claveOk) {
       opts.logger.info({ rut, tipo_hint: tipoHint }, 'login-rut: clave incorrecta');
       return c.json({ error: 'invalid_credentials', code: 'invalid_credentials' }, 401);
+    }
+
+    // 3b. `.specs/mfa-admin-plataforma` SC5: con el MFA del panel obligatorio,
+    //     el personal Booster no entra por RUT + clave. Recién después de
+    //     verificar la clave, para no revelar qué RUT es de un admin.
+    if (
+      opts.mfaAdminPlataformaObligatorio &&
+      tieneAccesoPlataforma(user, opts.platformAdminEmails)
+    ) {
+      opts.logger.info(
+        { userId: user.id, tipo_hint: tipoHint },
+        'login-rut: cuenta con acceso al panel → admin_plataforma_usa_correo',
+      );
+      return c.json(
+        { error: 'admin_plataforma_usa_correo', code: 'admin_plataforma_usa_correo' },
+        403,
+      );
     }
 
     // 4. Determinar el firebase_uid a usar para el custom token.
