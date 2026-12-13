@@ -40,12 +40,15 @@ interface Revision {
 
 /**
  * Recorre los nodos de texto visibles. Una cifra de emisiones es un número
- * seguido de «kg CO₂e», «t CO₂e» o «g CO₂e» (la intensidad incluida); un
- * factor de emisión («kg CO₂e/L») no es una huella y no cuenta.
+ * seguido de «kg CO₂e», «t CO₂e» o «g CO₂e» (la intensidad «g CO₂e/t·km»
+ * incluida). Un factor de emisión no es una huella y no cuenta: es «CO₂e/»
+ * seguido de una unidad de combustible de `formatoFactorEmision` (L, m³, kWh o
+ * kg), como «2,41 kg CO₂e/m³». Un nodo con un factor y una cifra cuenta igual,
+ * por la cifra.
  */
 async function revisar(page: Page): Promise<Revision> {
   return await page.evaluate(() => {
-    const cifra = /\d[\d.,]*\s*(?:kg|t|g)\s*CO₂e(?!\/L)/;
+    const cifra = /\d[\d.,]*\s*(?:kg|t|g)\s*CO₂e(?!\/(?:L|m³|kWh|kg)(?!\p{L}))/u;
     const revision = { cifras: 0, sinSello: [] as string[], presentaciones: [] as string[] };
     const recorrido = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let nodo = recorrido.nextNode(); nodo; nodo = recorrido.nextNode()) {
