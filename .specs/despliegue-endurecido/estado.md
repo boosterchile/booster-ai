@@ -15,6 +15,9 @@
 
 ## Verificado aquí
 
+- Revisión independiente (skill code-review, nivel high): 2 hallazgos importantes aplicados (depends_on de WIF,
+  replace_triggered_by de la URL); comentarios viejos corregidos; fila de CURRENT.md queda al coordinador.
+
 - `terraform fmt -check -recursive` y `terraform validate` (TF 1.17.3, google 6.50.0, random 3.9.1): OK.
 - `python3 -m unittest discover -s scripts/deploy -p '*_test.py'`: 92 OK (8 nuevos; rojo antes del script).
 - `shellcheck`, `check-adr-numbering`, `spec-canonical-drift`: OK.

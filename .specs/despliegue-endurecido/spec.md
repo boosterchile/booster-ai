@@ -57,6 +57,7 @@ Los criterios 4 a 10 se verifican cuando el PO aplique; el agente no tiene crede
 - `infrastructure/iam.tf`, `infrastructure/cloudbuild.tf`, `infrastructure/variables.tf`, `infrastructure/data.tf`, `infrastructure/versions.tf`.
 - `.github/workflows/release.yml` y `.github/workflows/release-on-request.yml` (solo `--gcs-source-staging-dir`).
 - `docs/qa/signup-canary-rollback.md` (fila de `deploy-api`).
+- Solo comentarios: `.github/workflows/terraform-drift.yml`, `infrastructure/compute.tf` (bloque de `service_api`, no el de MFA), `infrastructure/modules/cloud-run-service/{main,variables}.tf`, `cloudbuild.merge-job.yaml`.
 - `cloudbuild.production.yaml` (`deploy-canary`, `deploy-api`, comentarios).
 - `scripts/deploy/promote_canary_revision.sh` y su test.
 - `docs/runbooks/despliegue-endurecido.md` (lista de verificación, ADR-076).
