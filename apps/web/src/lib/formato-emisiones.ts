@@ -81,10 +81,11 @@ const UNIDAD_ESCRITA: Record<UnidadCombustible, string> = {
 
 /**
  * Factor de emisión de un combustible, en kilogramos de CO₂e por unidad de
- * combustible: litro por defecto, m³ para el GNC, kWh para el eléctrico y kg
- * para el hidrógeno.
+ * combustible: L, m³ para el GNC, kWh para el eléctrico y kg para el hidrógeno.
+ * La unidad es obligatoria: sale de `obtenerFactorEmision(c).unidad`, para que
+ * ningún factor quede «por litro» por omisión.
  */
-export function formatoFactorEmision(kgPorUnidad: Cifra, unidad: UnidadCombustible = 'L'): string {
+export function formatoFactorEmision(kgPorUnidad: Cifra, unidad: UnidadCombustible): string {
   const n = aNumero(kgPorUnidad);
   if (n === null) {
     return SIN_DATO;

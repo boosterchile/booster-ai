@@ -11,6 +11,7 @@
 - `formatoFactorEmision` acepta la unidad del combustible (m³ para GNC).
 - Guardián de factores sueltos sobre el AST de todo el código de producción.
 - `redondear()` único en el motor; los cuatro helpers duplicados se fueron.
+- Revisión independiente (`/code-review`): 8 nits; 7 aplicados, 1 declarado (pruebas en `test/`).
 
 ## Pendiente
 

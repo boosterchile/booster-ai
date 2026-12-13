@@ -54,11 +54,16 @@ código de producción.
    `packages/carbon-calculator`, **cuando** un literal numérico o una cifra dentro
    de un string, template o texto JSX vale un factor vigente del motor o uno
    histórico (con dos decimales o más), **entonces** la prueba falla con archivo,
-   línea y valor. Los comentarios no cuentan. Las excepciones van declaradas con
-   su motivo y la prueba comprueba que siguen existiendo.
+   línea y valor. Los comentarios no cuentan. Cada excepción declara el nodo
+   exacto que cubre y su motivo; la prueba exige que aparezca exactamente una vez
+   y que otro literal con el mismo valor en el archivo sí se reporte.
+   Alcance del guardián: `src/` y `scripts/` de cada app y paquete, archivos
+   JS/TS, sin pruebas. `index.html`, `public/`, assets y JSON quedan fuera: el
+   inventario del §2 los revisó con `grep` y no tienen factores.
    Test: `packages/carbon-calculator/test/sin-factores-sueltos.test.ts`.
-4. **Dado** `formatoFactorEmision(valor, unidad)`, **cuando** la unidad es `m3`,
-   `kWh` o `kg`, **entonces** escribe `/m³`, `/kWh` o `/kg`; sin unidad, `/L`.
+4. **Dado** `formatoFactorEmision(valor, unidad)`, **cuando** la unidad es `L`,
+   `m3`, `kWh` o `kg`, **entonces** escribe `/L`, `/m³`, `/kWh` o `/kg`. La unidad
+   es obligatoria (sale de `obtenerFactorEmision(c).unidad`).
    Test: `apps/web/src/lib/formato-emisiones.test.ts`.
 5. **Dado** el helper único `redondear(n, 2|3|5)` del motor, **cuando** se compara
    con las fórmulas que reemplaza (`Math.round(n * 100) / 100` y sus pares),
@@ -75,6 +80,9 @@ código de producción.
 - `apps/web/src/routes/certificados.tsx` (usa la tarjeta nueva).
 - `apps/web/src/lib/formato-emisiones.ts` (+ test): unidad del combustible.
 - `apps/web/package.json`, `pnpm-lock.yaml`: el web depende de `@booster-ai/carbon-calculator`.
+- `turbo.json`: la tarea `test` de carbon-calculator declara como inputs el código
+  de `apps/*` y `packages/*`, para que la caché de turbo no salte el guardián.
+- Las pruebas nuevas del motor van en `test/`, como el resto del paquete.
 
 El motor no tiene dependencias ni usa APIs de Node (`grep` de `node:`, `process`,
 `Buffer`, `require`): es seguro en el navegador, como `@booster-ai/pricing-engine`.

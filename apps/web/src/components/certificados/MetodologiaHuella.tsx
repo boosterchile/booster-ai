@@ -77,7 +77,7 @@ export function MetodologiaHuella() {
         />
         <ItemMetodologia
           paso="2. Consumo"
-          texto="Consumo declarado L/100km × distancia. Si el vehículo no declara consumo, usamos default por tipo y combustible."
+          texto="Consumo declarado L/100km × distancia. Si el vehículo no declara consumo, usamos un valor por defecto según el tipo de vehículo y su combustible."
         />
         <ItemMetodologia
           paso="3. Factor emisión"
@@ -96,11 +96,11 @@ export function MetodologiaHuella() {
           <div>{`consumo = ${EJEMPLO_CONSUMO_L_POR_100KM} L/100km · diésel (camión pesado cargado)`}</div>
           <div>{`litros = ${EJEMPLO_DISTANCIA_KM} × ${EJEMPLO_CONSUMO_L_POR_100KM} / 100 = ${EJEMPLO_LITROS} L`}</div>
           <div>
-            {`factor diésel = ${formatoFactorEmision(diesel.ttwKgco2e)} + ${formatoFactorEmision(diesel.wttKgco2e)} = ${formatoFactorEmision(wtwDiesel)}`}
+            {`factor diésel = ${formatoFactorEmision(diesel.ttwKgco2e, diesel.unidad)} + ${formatoFactorEmision(diesel.wttKgco2e, diesel.unidad)} = ${formatoFactorEmision(wtwDiesel, diesel.unidad)}`}
           </div>
           <div>
             {/* Consumo y distancia modelados: el ejemplo es «Estimado» (ADR-091). */}
-            {`emisiones = ${EJEMPLO_LITROS} L × ${formatoFactorEmision(wtwDiesel)} = `}
+            {`emisiones = ${EJEMPLO_LITROS} L × ${formatoFactorEmision(wtwDiesel, diesel.unidad)} = `}
             <CifraHuella
               valor={EJEMPLO_LITROS * wtwDiesel}
               presentacion="estimado"
@@ -112,8 +112,8 @@ export function MetodologiaHuella() {
 
       <p className="mt-3 text-neutral-600 text-xs">
         El <strong>«Ahorro {CO2E} vía matching»</strong> compara la emisión real del viaje contra el
-        escenario sin matching (vehículo regresa vacío). Con backhaul ese viaje contraflujo no
-        ocurre, así que el ahorro es la emisión evitada del trip espejo.
+        escenario sin matching (vehículo regresa vacío). Con carga de retorno ese viaje vacío no
+        ocurre, así que el ahorro es la emisión evitada del viaje espejo.
       </p>
     </section>
   );

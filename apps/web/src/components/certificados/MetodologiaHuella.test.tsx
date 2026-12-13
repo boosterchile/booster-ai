@@ -69,7 +69,9 @@ describe('MetodologiaHuella', () => {
       };
     });
     await renderizar();
-    expect(textoDe('metodologia-factores')).toContain('Diésel: 4,00 kg CO₂e/L');
+    expect(textoDe('metodologia-factores')).toContain('Diésel: 4,00 kg CO₂e/L.');
+    // La cita de GLEC v2.0 es de 3,24: con otro factor la tarjeta no la imprime.
+    expect(textoDe('metodologia-factores')).not.toContain('Tabla 32');
     expect(textoDe('metodologia-ejemplo')).toContain(
       'factor diésel = 3,00 kg CO₂e/L + 1,00 kg CO₂e/L = 4,00 kg CO₂e/L',
     );
