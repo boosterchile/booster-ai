@@ -208,7 +208,13 @@ resource "google_sql_database" "booster_ai" {
   project  = google_project.booster_ai.project_id
 }
 
-resource "random_password" "pg_app_password" {
+# Contraseña de `booster_app`, efímera: no queda en el state ni en el plan
+# (antes `resource "random_password"`, cuyo `result` el state guardaba en texto
+# plano junto con `google_sql_user.app.password` y el `secret_data` de
+# `database_url`). Se genera en cada plan/apply, pero solo se escribe cuando
+# cambia var.pg_app_password_version: los atributos *_wo se envían a la API
+# únicamente en ese caso. Spec .specs/despliegue-endurecido.
+ephemeral "random_password" "pg_app_password" {
   # 32 chars, ~190 bits entropía con este alfabeto (62 alphanum + 4 safe).
   # `override_special` restringe los specials a chars URL-safe (RFC 3986
   # unreserved + algunos sub-delims sin riesgo) — evita que `urlencode()`
@@ -226,7 +232,12 @@ resource "google_sql_user" "app" {
   name     = "booster_app"
   instance = google_sql_database_instance.main.name
   project  = google_project.booster_ai.project_id
-  password = random_password.pg_app_password.result
+
+  # Solo escritura: Terraform la manda a Cloud SQL cuando cambia la versión y
+  # no la guarda. La misma apply escribe la URL del secreto `database-url` con
+  # la misma contraseña (ver `database_url` abajo, que depende de este recurso).
+  password_wo         = ephemeral.random_password.pg_app_password.result
+  password_wo_version = var.pg_app_password_version
 }
 
 # IAM users con acceso a la DB. Cada operador agregar su email acá.
@@ -273,7 +284,8 @@ resource "google_project_iam_member" "engineers_cloudsql_instanceuser" {
   member  = "group:${var.engineers_group}"
 }
 
-# Guardar password en Secret Manager (rotación posterior vía otro flujo).
+# Guardar la URL con la contraseña en Secret Manager. Rotación: subir
+# var.pg_app_password_version (docs/runbooks/despliegue-endurecido.md).
 #
 # urlencode() en el password evita que chars reservados de URL (`:`, `?`,
 # `*`, `}`, etc.) rompan el parser zod del API. libpq decodifica el
@@ -288,15 +300,28 @@ resource "google_project_iam_member" "engineers_cloudsql_instanceuser" {
 # es aceptable porque la conexión va por VPC privada hacia Cloud SQL.
 # Para verify-full real habría que montar el server CA de Cloud SQL como
 # secret y pasar sslrootcert= — task de hardening pendiente (#TODO).
+#
+# Solo escritura (secret_data_wo): la URL no queda en el state. Al cambiar
+# var.pg_app_password_version se crea una versión nueva del secreto (la vieja
+# se borra después, create_before_destroy) con la contraseña que la misma apply
+# acaba de poner en Cloud SQL. Los servicios montan `database-url` en
+# `latest`, que Cloud Run resuelve al arrancar cada instancia: las instancias
+# vivas siguen con la URL vieja hasta que se crea una revisión nueva. Rotación:
+# docs/runbooks/despliegue-endurecido.md.
 resource "google_secret_manager_secret_version" "database_url" {
   secret = google_secret_manager_secret.secrets["database-url"].id
-  secret_data = format(
+  secret_data_wo = format(
     "postgresql://%s:%s@%s:5432/%s?sslmode=require&uselibpqcompat=true",
     google_sql_user.app.name,
-    urlencode(random_password.pg_app_password.result),
+    urlencode(ephemeral.random_password.pg_app_password.result),
     google_sql_database_instance.main.private_ip_address,
     google_sql_database.booster_ai.name,
   )
+  secret_data_wo_version = var.pg_app_password_version
+
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 # =============================================================================

@@ -1,18 +1,24 @@
 terraform {
-  required_version = ">= 1.9.0"
+  # 1.11: atributos de solo escritura (password_wo, secret_data_wo) y recursos
+  # efímeros (ephemeral "random_password") de data.tf. Spec despliegue-endurecido.
+  required_version = ">= 1.11.0"
 
   required_providers {
     google = {
-      source  = "hashicorp/google"
-      version = "~> 6.12"
+      source = "hashicorp/google"
+      # 6.50: versión con la que se validaron password_wo (google_sql_user) y
+      # secret_data_wo (google_secret_manager_secret_version). Versiones 6.x
+      # anteriores pueden traerlos; no se probaron.
+      version = "~> 6.50"
     }
     google-beta = {
       source  = "hashicorp/google-beta"
       version = "~> 6.12"
     }
     random = {
-      source  = "hashicorp/random"
-      version = "~> 3.6"
+      source = "hashicorp/random"
+      # 3.7: `ephemeral "random_password"`.
+      version = "~> 3.7"
     }
     archive = {
       source  = "hashicorp/archive"
