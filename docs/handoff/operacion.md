@@ -18,7 +18,7 @@ Traspasado tal cual desde `docs/handoff/CURRENT.md` el 2026-12-11. Se actualiza 
 
 ## Staging
 
-En servicio desde el 2026-11-24 ([ADR-083](../adr/083-staging-gemelo-y-extraccion-con-shadow.md), proyecto `booster-ai-stg-494222`; runbook `docs/runbooks/staging.md`; detalle en `.specs/staging-preparacion-defectos/spec.md`; USD 150 a 250 al mes). «Deploy staging» corre en cada push a `main`; el E2E apunta a staging (`.specs/e2e-staging/`) con dos empresas de prueba sembradas por `scripts/db/seed-staging-e2e.sh`.
+En servicio desde el 2026-11-24 ([ADR-083](../adr/083-staging-gemelo-y-extraccion-con-shadow.md), proyecto `booster-ai-stg-494222`; runbook `docs/runbooks/staging.md`; detalle en `.specs/staging-preparacion-defectos/spec.md`; USD 150 a 250 al mes según esa estimación; con la facturación del 1 al 12 de diciembre, ~CLP 606.000 al mes, ver `docs/audits/costos-2026-12.md`). «Deploy staging» corre una vez por noche, con cada solicitud de release y a mano ([ADR-099](../adr/099-staging-nocturno-y-canary-sin-ventana.md)): de noche no despliega si la punta ya está o solo cambió documentación, y el canary de staging va sin ventana; el E2E apunta a staging (`.specs/e2e-staging/`) con dos empresas de prueba sembradas por `scripts/db/seed-staging-e2e.sh`.
 
 - **Gateway de telemetría** (2026-11-30): solo TCP (sin cert-manager); probado con el simulador. Sin probar: un dispositivo real, un IMEI asociado a un vehículo y TLS.
 - **Correo** por Resend como `contacto@staging.boosterchile.com`, probado el 2026-11-30.
