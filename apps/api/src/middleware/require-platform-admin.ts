@@ -1,4 +1,5 @@
 import type { Context } from 'hono';
+import { z } from 'zod';
 import { tieneAccesoPlataforma } from '../auth/acceso-plataforma.js';
 import { config as appConfig } from '../config.js';
 import type { UserContext } from '../services/user-context.js';
@@ -31,7 +32,27 @@ import type { UserContext } from '../services/user-context.js';
  * - 503 `feature_disabled` si `featureFlag` se pasó y es false
  * - 401 `unauthorized` si no hay user context (Firebase auth missing)
  * - 403 `forbidden_platform_admin` si la cuenta no tiene acceso al panel
+ * - 403 `mfa_requerido` si `MFA_ADMIN_PLATAFORMA_OBLIGATORIO` está encendido y
+ *   el ID token no trae `firebase.sign_in_second_factor`
+ *   (`.specs/mfa-admin-plataforma`). Con el flag apagado no se mira.
  */
+
+/**
+ * Claim que Firebase pone en el ID token cuando el ingreso completó un segundo
+ * factor (`'totp'` o `'phone'`). `firebase-auth.ts` copia el token decodificado
+ * entero en `firebaseClaims.custom`; se valida con Zod antes de usarlo.
+ */
+const tokenConSegundoFactorSchema = z.object({
+  firebase: z.object({ sign_in_second_factor: z.string().min(1) }),
+});
+
+function ingresoConSegundoFactor(c: Context): boolean {
+  const claims = c.get('firebaseClaims');
+  if (!claims) {
+    return false;
+  }
+  return tokenConSegundoFactorSchema.safeParse(claims.custom).success;
+}
 
 interface RequirePlatformAdminSuccess {
   ok: true;
@@ -73,6 +94,12 @@ export function requirePlatformAdmin(
     return {
       ok: false,
       response: c.json({ error: 'forbidden_platform_admin' }, 403),
+    };
+  }
+  if (appConfig.MFA_ADMIN_PLATAFORMA_OBLIGATORIO === true && !ingresoConSegundoFactor(c)) {
+    return {
+      ok: false,
+      response: c.json({ error: 'mfa_requerido', code: 'mfa_requerido' }, 403),
     };
   }
   return { ok: true, userContext, adminEmail: (userContext.user.email ?? '').toLowerCase() };

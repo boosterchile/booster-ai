@@ -151,6 +151,9 @@ describe('integration: restablecer la clave desde el panel', () => {
         firebaseAuth: firebase.auth,
         logger,
         rateLimitLogin: sinRateLimit,
+        // `.specs/mfa-admin-plataforma`: con el MFA del panel apagado, como hoy.
+        mfaAdminPlataformaObligatorio: false,
+        platformAdminEmails: [],
       }),
     );
     return a;

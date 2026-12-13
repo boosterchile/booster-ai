@@ -106,12 +106,23 @@ async function buildApp(
   >[0]['db'],
   firebaseAuth: Auth,
   rateLimitLogin = passthroughRateLimit,
+  mfa: { obligatorio: boolean; listaRespaldo: string[] } = {
+    obligatorio: false,
+    listaRespaldo: [],
+  },
 ) {
   const { createAuthUniversalRoutes } = await import('../../src/routes/auth-universal.js');
   const app = new Hono();
   app.route(
     '/auth',
-    createAuthUniversalRoutes({ db, firebaseAuth, logger: noopLogger, rateLimitLogin }),
+    createAuthUniversalRoutes({
+      db,
+      firebaseAuth,
+      logger: noopLogger,
+      rateLimitLogin,
+      mfaAdminPlataformaObligatorio: mfa.obligatorio,
+      platformAdminEmails: mfa.listaRespaldo,
+    }),
   );
   return app;
 }
@@ -479,5 +490,99 @@ describe('POST /auth/login-rut — cuenta del proveedor que ya existe (correos-s
     expect(updateSet).not.toHaveBeenCalled();
     expect(fb.spies.createUser).not.toHaveBeenCalled();
     expect(fb.spies.createCustomToken).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * `.specs/mfa-admin-plataforma` SC5–SC7: con el flag encendido, una cuenta con
+ * acceso al panel no entra por RUT + clave (un custom token nunca trae segundo
+ * factor). El rechazo va después de verificar la clave: con la clave
+ * incorrecta responde lo mismo que a cualquiera.
+ */
+describe('POST /auth/login-rut — MFA admin: login-rut (mfa-admin-plataforma)', () => {
+  const LISTA = ['dev@boosterchile.com'];
+
+  function filaAdmin(extra: Record<string, unknown> = {}) {
+    return {
+      id: USER_ID,
+      firebaseUid: 'fb-admin',
+      email: 'ana.soto@boosterchile.com',
+      rut: '11111111-1',
+      claveNumericaHash: hashClaveNumerica(CORRECT_CLAVE),
+      activationPinHash: null,
+      status: 'activo',
+      isPlatformAdmin: true,
+      ...extra,
+    };
+  }
+
+  async function login(
+    userRow: Record<string, unknown>,
+    obligatorio: boolean,
+    clave = CORRECT_CLAVE,
+  ) {
+    const { db, updateSet } = makeDbStub({ userRow });
+    const fb = makeFirebaseStub();
+    const app = await buildApp(db, fb.auth, passthroughRateLimit, {
+      obligatorio,
+      listaRespaldo: LISTA,
+    });
+    const res = await app.request('/auth/login-rut', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ rut: VALID_RUT, clave }),
+    });
+    return { res, fb, updateSet };
+  }
+
+  it('flag encendido: admin marcado y activo con clave correcta → 403 admin_plataforma_usa_correo', async () => {
+    const { res, fb, updateSet } = await login(filaAdmin(), true);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({
+      error: 'admin_plataforma_usa_correo',
+      code: 'admin_plataforma_usa_correo',
+    });
+    expect(fb.spies.createCustomToken).not.toHaveBeenCalled();
+    expect(updateSet).not.toHaveBeenCalled();
+  });
+
+  it('flag encendido: correo de la lista de respaldo sin marca → 403 admin_plataforma_usa_correo', async () => {
+    const { res, fb } = await login(
+      filaAdmin({ email: 'DEV@boosterchile.com', isPlatformAdmin: false }),
+      true,
+    );
+    expect(res.status).toBe(403);
+    expect(((await res.json()) as { code: string }).code).toBe('admin_plataforma_usa_correo');
+    expect(fb.spies.createCustomToken).not.toHaveBeenCalled();
+  });
+
+  it('flag encendido: admin con clave incorrecta → 401 invalid_credentials (no enumera admins)', async () => {
+    const { res, fb } = await login(filaAdmin(), true, WRONG_CLAVE);
+    expect(res.status).toBe(401);
+    expect(((await res.json()) as { code: string }).code).toBe('invalid_credentials');
+    expect(fb.spies.createCustomToken).not.toHaveBeenCalled();
+  });
+
+  it('flag encendido: usuario no admin entra como hoy', async () => {
+    const { res, fb } = await login(
+      filaAdmin({ email: 'user@example.com', isPlatformAdmin: false }),
+      true,
+    );
+    expect(res.status).toBe(200);
+    expect(fb.spies.createCustomToken).toHaveBeenCalledWith('fb-admin', {
+      auth_method: 'rut_clave',
+      booster_login_hint: null,
+    });
+  });
+
+  it('flag encendido: cuenta marcada pero suspendida no se trata como admin (401 de siempre)', async () => {
+    const { res } = await login(filaAdmin({ status: 'suspendido' }), true);
+    expect(res.status).toBe(401);
+  });
+
+  it('flag apagado: admin entra por login-rut como hoy', async () => {
+    const { res, fb } = await login(filaAdmin(), false);
+    expect(res.status).toBe(200);
+    expect(fb.spies.createCustomToken).toHaveBeenCalledTimes(1);
   });
 });

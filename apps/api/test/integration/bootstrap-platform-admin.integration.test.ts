@@ -183,6 +183,9 @@ describe('integration: bootstrap-platform-admin (Gap A, spec criterios 1-3)', ()
         rateLimitLogin: async (_c, next) => {
           await next();
         },
+        // `.specs/mfa-admin-plataforma`: con el MFA del panel apagado, como hoy.
+        mfaAdminPlataformaObligatorio: false,
+        platformAdminEmails: [],
       }),
     );
     app.use('/admin/*', async (c, next) => {
