@@ -30,7 +30,7 @@ curl -fsS https://api.boosterchile.com/ready   ; echo   # 503 ⇒ DB inalcanzabl
 |---|---|---|
 | `API error rate > 1%` (`monitoring.tf:106`) | 5xx/total > 1% sostenido 5 min | [5xx elevado](#5xx-elevado--error-rate--1) |
 | `API latency p95 > 2s` (`monitoring.tf:137`) | p95 de `request_latencies` > 2000 ms 5 min | [Latencia alta](#latencia-p95-alta) |
-| `Uptime check failing` (`monitoring.tf:168`) | `/health` no responde 200 | [API caída](#api-caída--uptime-failing) |
+| `Uptime check failing` (`monitoring.tf:168`) | `/health` no responde 200 desde 2 o más regiones de checkers | [API caída](#api-caída--uptime-failing) |
 | `Cloud SQL storage > 80%` (`monitoring.tf:218`) | disco Cloud SQL llenándose | [DB / Cloud SQL](#dependencia-db--cloud-sql) |
 | `routes_api_rate` / `gemini_api_rate` (`api-cost-guardrails.tf`) | gasto/QPS anómalo a Google Routes o Gemini | [Costos APIs externas](#costos-de-apis-externas-routes--gemini) |
 

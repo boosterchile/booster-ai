@@ -31,7 +31,7 @@ Caching servido por nginx (relevante para incidentes de "versión vieja"):
 
 | Señal | Significado |
 |---|---|
-| `Uptime check failing` con host `app.boosterchile.com` (`monitoring.tf:168`, agrupado por `resource.host`) | la PWA no responde 200 |
+| `Uptime check failing` con host `app.boosterchile.com` (`monitoring.tf:168`, agrupado por `resource.label.host` y check) | la PWA no responde 200 desde 2 o más regiones de checkers |
 | Usuarios reportan **pantalla en blanco / app no carga** | bundle roto, nginx mal desplegado, o `index.html` ausente |
 | Usuarios reportan **"versión vieja" / UI desincronizada con el backend** | service worker sirviendo bundle stale (caching) |
 | Errores 4xx/5xx del **api** desde la web | el problema es del backend, no de la web → `service-api.md` |
