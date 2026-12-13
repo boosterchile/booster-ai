@@ -113,7 +113,7 @@ resource "google_cloud_run_v2_service" "service" {
   #   ignore_changes abajo previene drift cosmético en applies posteriores.
   # - var.traffic_managed_externally=true (solo service_api): el block NO
   #   se declara. Cloud Build canary sequence (deploy-canary --no-traffic
-  #   + route-canary --to-tags + deploy-api --to-latest) gestiona el split
+  #   + route-canary --to-tags + deploy-api --to-revisions) gestiona el split
   #   sin que Terraform intervenga. El primer create del recurso usa el
   #   default de Cloud Run API (100% latest), que es safe.
   dynamic "traffic" {
