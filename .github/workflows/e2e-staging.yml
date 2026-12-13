@@ -9,7 +9,9 @@ name: E2E Staging
 run-name: E2E Staging ${{ github.event.workflow_run.head_sha || github.sha }}
 
 on:
-  # Tras cada deploy a staging desde main, prueba ese mismo commit en staging.
+  # Tras cada corrida verde de «Deploy staging» en main, prueba ese commit en
+  # staging. También corre cuando la corrida no desplegó (ADR-099): prueba el
+  # mismo código que ya estaba.
   workflow_run:
     workflows: ['Deploy staging']
     types: [completed]

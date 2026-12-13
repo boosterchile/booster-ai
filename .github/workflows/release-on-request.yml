@@ -131,7 +131,7 @@ jobs:
             fi
             sleep 60
           done
-          echo "::error::No hubo E2E de staging verde sobre ${SHA} en 110 min. Si el deploy a staging de este commit se canceló o falló, revisa release-staging.yml y pide el release sobre un commit que haya pasado por staging."
+          echo "::error::No hubo E2E de staging verde sobre ${SHA} en 110 min. Si el deploy a staging de este commit se canceló o falló, revisa release-staging.yml y pide el release sobre un commit que haya pasado por staging. Staging despliega de noche, con cada solicitud de release y a mano (ADR-099): para un dispatch manual sobre un commit que aún no pasó por staging, lanza antes «Deploy staging» a mano sobre main."
           exit 1
 
   deploy-production:
