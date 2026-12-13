@@ -1,4 +1,4 @@
-# ADR-099 — Reglas de bloqueo de Claude Code versionadas y reglas por área en `.claude/rules/`
+# ADR-100 — Reglas de bloqueo de Claude Code versionadas y reglas por área en `.claude/rules/`
 
 **Estado**: Vigente
 **Fecha**: 2026-12-11
