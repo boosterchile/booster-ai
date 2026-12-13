@@ -15,6 +15,7 @@ import unittest
 from contextlib import redirect_stdout
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest import mock
 
 import canary_synthetic_probe as sonda
 from canary_synthetic_probe import (
@@ -367,7 +368,9 @@ class CloudBuildTest(unittest.TestCase):
         self.assertIn('--estado-job', script)
         self.assertIn('--job-estado perdido', script)
         self.assertIn('timeout: 2100s', script)
-        self.assertIn('WINDOW=1800', script)
+        # La ventana viene de la sustitución: 1800 por defecto (prod) y 0 en
+        # staging (.specs/costos-diciembre, ventana_canary_test.py).
+        self.assertIn("WINDOW='${_CANARY_WINDOW_SECONDS}'", script)
         self.assertIn(
             'Camino directo: 404 de ingress; el Job es el camino que llega',
             script,
@@ -747,6 +750,54 @@ class ResultadoSondaTest(unittest.TestCase):
         self.assertEqual(doc['total_plan'], 35)
         self.assertEqual(doc['errores_transporte'], 0)
         self.assertNotEqual(decidir_resultado_sonda(doc)[0], 0)
+
+
+class SinVentanaTest(unittest.TestCase):
+    """Ventana 0 (staging, .specs/costos-diciembre): el plan sale de una vez."""
+
+    def _correr(self, ventana: str) -> tuple[int, Path]:
+        original = sonda._pedir
+
+        def pedir_200(url: str, path: str, timeout: float = 10) -> tuple[int | None, str, str]:
+            return 200, 'application/json', '{"status":"ok"}'
+
+        sonda._pedir = pedir_200
+        self.addCleanup(lambda: setattr(sonda, '_pedir', original))
+        fd, nombre = tempfile.mkstemp(suffix='.json')
+        os.close(fd)
+        destino = Path(nombre)
+        self.addCleanup(lambda: destino.unlink(missing_ok=True))
+        with mock.patch.object(sonda.time, 'sleep', side_effect=AssertionError('durmió sin ventana')):
+            codigo = sonda.main(
+                [
+                    '--url',
+                    URL,
+                    '--tag',
+                    TAG,
+                    '--min-requests',
+                    '30',
+                    '--window-seconds',
+                    ventana,
+                    '--margin-seconds',
+                    '180',
+                    '--result-out',
+                    str(destino),
+                ]
+            )
+        return codigo, destino
+
+    def test_ventana_cero_manda_el_plan_sin_esperar(self) -> None:
+        codigo, destino = self._correr('0')
+        self.assertEqual(codigo, 0)
+        doc = json.loads(destino.read_text(encoding='utf-8'))
+        self.assertTrue(doc['llego_a_la_app'])
+        self.assertEqual(doc['respuestas_app'], 35)
+        self.assertEqual(doc['total_plan'], 35)
+        self.assertEqual(decidir_resultado_sonda(doc)[0], 0)
+
+    def test_ventana_negativa_se_rechaza(self) -> None:
+        codigo, _ = self._correr('-1')
+        self.assertEqual(codigo, 1)
 
 
 class JobEstadoTest(unittest.TestCase):

@@ -11,10 +11,12 @@ Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`opera
 |---|---|---|---|
 | Combustible | prod (análisis v11); v12 en main | release de #1311 y #1315; resolver 3 desviaciones (D3) | [estado](../../.specs/combustible/estado.md) |
 | Cambio de cuenta (#1296) | main, desplegado sin ver | nada | [estado](../../.specs/cambio-de-cuenta-mismo-navegador/estado.md) |
+| Despliegue endurecido (#1327) | PR abierto | `terraform apply` staging y prod según el runbook | [estado](../../.specs/despliegue-endurecido/estado.md) |
 | Defectos del recorrido 12-08 | prod (#1299) | nada | [estado](../../.specs/defectos-recorrido-2026-12-08/estado.md) |
 | Restablecer la clave | main, desplegado sin ver | nada | [estado](../../.specs/restablecer-clave-panel/estado.md) |
 | Frente 9: conductor | main, desplegado sin ver | nada | [estado](../../.specs/frente9-conductor/estado.md) |
 | Frente 10: panel pendientes | main, desplegado sin ver | nada | [estado](../../.specs/frente10-panel-pendientes/estado.md) |
+| Costos de diciembre (#1328) | PR abierto | ver la primera noche de staging | [estado](../../.specs/costos-diciembre/estado.md) |
 | Frente 4: alta al primer viaje | prod hasta el enlace | nada | [estado](../../.specs/frente4-alta-primer-viaje/estado.md) |
 | Frente 7: Flota diaria | main, desplegado sin ver | nada | [estado](../../.specs/frente7-flota-diaria/estado.md) |
 | Frente 6: publicar y repetir | main, desplegado sin ver | nada | [estado](../../.specs/frente6-publicar-repetir/estado.md) |

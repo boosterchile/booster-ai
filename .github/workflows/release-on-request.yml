@@ -131,7 +131,7 @@ jobs:
             fi
             sleep 60
           done
-          echo "::error::No hubo E2E de staging verde sobre ${SHA} en 110 min. Si el deploy a staging de este commit se canceló o falló, revisa release-staging.yml y pide el release sobre un commit que haya pasado por staging."
+          echo "::error::No hubo E2E de staging verde sobre ${SHA} en 110 min. Si el deploy a staging de este commit se canceló o falló, revisa release-staging.yml y pide el release sobre un commit que haya pasado por staging. Staging despliega de noche, con cada solicitud de release y a mano (ADR-099): para un dispatch manual sobre un commit que aún no pasó por staging, lanza antes «Deploy staging» a mano sobre main."
           exit 1
 
   deploy-production:
@@ -239,7 +239,13 @@ jobs:
           echo "✓ Sin otros deploys a prod en curso"
       - name: Trigger Cloud Build (production)
         run: |
+          # Bucket de fuentes explícito (cloudbuild.tf), como release-staging.yml.
+          # Con el bucket por defecto gcloud además lista los buckets del
+          # proyecto (storage.buckets.list) para comprobar a quién pertenece, y
+          # github-deployer ya no tiene permisos de Storage a nivel de proyecto
+          # (spec despliegue-endurecido).
           gcloud builds submit --config=cloudbuild.production.yaml \
+            --gcs-source-staging-dir="gs://${{ env.GCP_PROJECT_ID }}_cloudbuild/source" \
             --region=${{ env.GCP_REGION }} \
             --substitutions=_COMMIT_SHA=${{ github.sha }}
       - name: Smoke test — API health

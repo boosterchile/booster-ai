@@ -153,7 +153,13 @@ jobs:
         # inline from `${_COMMIT_SHA}` inside the cloudbuild canary steps
         # (bash ${VAR:0:12} slice). No separate substitution needed.
         run: |
+          # Bucket de fuentes explícito (cloudbuild.tf), como release-staging.yml.
+          # Con el bucket por defecto gcloud además lista los buckets del
+          # proyecto (storage.buckets.list) para comprobar a quién pertenece, y
+          # github-deployer ya no tiene permisos de Storage a nivel de proyecto
+          # (spec despliegue-endurecido).
           gcloud builds submit --config=cloudbuild.production.yaml \
+            --gcs-source-staging-dir="gs://${{ env.GCP_PROJECT_ID }}_cloudbuild/source" \
             --region=${{ env.GCP_REGION }} \
             --substitutions=_COMMIT_SHA=${{ github.sha }}
 
