@@ -5,6 +5,8 @@
  * falla si otro lo hace.
  */
 
+import type { FactorEmisionCombustible } from '@booster-ai/carbon-calculator';
+
 /** Así se escribe en toda la aplicación. */
 export const CO2E = 'CO₂e';
 
@@ -67,11 +69,25 @@ export function formatoIntensidad(gramosPorTonKm: Cifra): string {
   return `${cifra(n, 0)} g ${CO2E}/t·km`;
 }
 
-/** Factor de emisión de un combustible, en kilogramos de CO₂e por litro. */
-export function formatoFactorEmision(kgPorLitro: Cifra): string {
-  const n = aNumero(kgPorLitro);
+/** Unidad en que el motor mide cada combustible. */
+export type UnidadCombustible = FactorEmisionCombustible['unidad'];
+
+const UNIDAD_ESCRITA: Record<UnidadCombustible, string> = {
+  L: 'L',
+  m3: 'm³',
+  kWh: 'kWh',
+  kg: 'kg',
+};
+
+/**
+ * Factor de emisión de un combustible, en kilogramos de CO₂e por unidad de
+ * combustible: litro por defecto, m³ para el GNC, kWh para el eléctrico y kg
+ * para el hidrógeno.
+ */
+export function formatoFactorEmision(kgPorUnidad: Cifra, unidad: UnidadCombustible = 'L'): string {
+  const n = aNumero(kgPorUnidad);
   if (n === null) {
     return SIN_DATO;
   }
-  return `${cifra(n, 2)} kg ${CO2E}/L`;
+  return `${cifra(n, 2)} kg ${CO2E}/${UNIDAD_ESCRITA[unidad]}`;
 }
