@@ -164,3 +164,14 @@ resource "google_storage_bucket_iam_member" "cloudbuild_source_deployer" {
   role   = "roles/storage.legacyBucketWriter"
   member = "serviceAccount:${google_service_account.github_deployer.email}"
 }
+
+# Lectura de los tarballs: el build corre como `github-deployer`
+# (cloudbuild.production.yaml, `serviceAccount`) y lee de aquí la fuente que
+# `gcloud builds submit` subió. legacyBucketWriter no trae storage.objects.get;
+# antes lo daba roles/storage.objectAdmin a nivel de proyecto, que se quitó
+# (spec despliegue-endurecido). Acotado a este bucket.
+resource "google_storage_bucket_iam_member" "cloudbuild_source_deployer_reader" {
+  bucket = google_storage_bucket.cloudbuild_source.name
+  role   = "roles/storage.objectViewer"
+  member = "serviceAccount:${google_service_account.github_deployer.email}"
+}

@@ -171,7 +171,11 @@ resource "google_service_account" "github_deployer" {
 
 locals {
   github_deployer_roles = [
-    "roles/run.admin",                 # Deploy a Cloud Run
+    # run.developer y no run.admin: el pipeline solo hace `services update`,
+    # `update-traffic` y `describe` (cloudbuild.production.yaml). run.admin
+    # sumaba run.services.setIamPolicy, con el que un workflow podía abrir un
+    # servicio a allUsers. Spec .specs/despliegue-endurecido.
+    "roles/run.developer",             # Deploy a Cloud Run
     "roles/cloudbuild.builds.editor",  # Trigger Cloud Build
     "roles/cloudbuild.workerPoolUser", # Usar el private worker pool (PR #68)
     "roles/artifactregistry.writer",   # Push Docker images
@@ -179,7 +183,10 @@ locals {
     # AVD-GCP-0008 — too broad; permitia impersonar CUALQUIER SA del proyecto).
     # Reemplazado por google_service_account_iam_member.github_can_impersonate_runtime
     # mas abajo, que da iam.serviceAccountUser solo sobre cloud_run_runtime.
-    "roles/storage.objectAdmin",               # Subir source al bucket _cloudbuild
+    # roles/storage.objectAdmin REMOVIDO del project-level (spec
+    # despliegue-endurecido): daba lectura y escritura de todos los objetos de
+    # todos los buckets. La cuenta solo usa el bucket de fuentes de Cloud Build,
+    # y los permisos sobre ese bucket están en cloudbuild.tf.
     "roles/serviceusage.serviceUsageConsumer", # Attribution de quota al usar APIs
     "roles/container.developer",               # Deploy a GKE (telemetry gateway)
     "roles/logging.viewer",                    # Leer logs de Cloud Build (gcloud builds submit los streamea)
@@ -285,6 +292,35 @@ resource "google_iam_workload_identity_pool" "github" {
   depends_on                = [google_project_service.apis]
 }
 
+# Quién puede pedir un token (spec .specs/despliegue-endurecido):
+#   - El provider acepta solo tokens de este repo emitidos para un job que
+#     corre sobre `refs/heads/main` (y, si var.github_repository_id no está
+#     vacío, con ese ID numérico, que no se reutiliza si el repo se borra y
+#     otro toma el nombre). Ningún uso legítimo corre en otra rama: release.yml,
+#     release-on-request.yml, release-staging.yml y terraform-drift.yml corren
+#     en main (los workflow_dispatch se lanzan con --ref main).
+#   - Cada SA filtra además por un atributo propio: el deployer, por el
+#     Environment de GitHub (que tiene el gate humano); el drift, por el
+#     archivo de workflow que lo usa.
+locals {
+  github_main_ref = "refs/heads/main"
+  github_condition_repo_id = (
+    var.github_repository_id == ""
+    ? ""
+    : " && assertion.repository_id == \"${var.github_repository_id}\""
+  )
+  # Environment de GitHub de los jobs de deploy de cada entorno:
+  # release.yml y release-on-request.yml usan `production`;
+  # release-staging.yml usa `staging`.
+  github_deploy_environment = {
+    prod    = "production"
+    staging = "staging"
+    dev     = "dev"
+  }[var.environment]
+  # job_workflow_ref del único workflow que usa el SA de drift.
+  github_drift_workflow_ref = "${var.github_repository}/.github/workflows/terraform-drift.yml@${local.github_main_ref}"
+}
+
 resource "google_iam_workload_identity_pool_provider" "github" {
   workload_identity_pool_id          = google_iam_workload_identity_pool.github.workload_identity_pool_id
   workload_identity_pool_provider_id = "github"
@@ -292,27 +328,44 @@ resource "google_iam_workload_identity_pool_provider" "github" {
   project                            = google_project.booster_ai.project_id
 
   attribute_mapping = {
-    "google.subject"       = "assertion.sub"
-    "attribute.actor"      = "assertion.actor"
-    "attribute.repository" = "assertion.repository"
-    "attribute.ref"        = "assertion.ref"
-    "attribute.ref_type"   = "assertion.ref_type"
+    "google.subject"          = "assertion.sub"
+    "attribute.actor"         = "assertion.actor"
+    "attribute.repository"    = "assertion.repository"
+    "attribute.repository_id" = "assertion.repository_id"
+    "attribute.ref"           = "assertion.ref"
+    "attribute.ref_type"      = "assertion.ref_type"
+    # Environment de GitHub del job; "none" si el job no declara uno (el
+    # claim no viene en el token).
+    "attribute.environment" = "has(assertion.environment) ? assertion.environment : \"none\""
+    # Archivo de workflow del job, con su ref:
+    # <owner>/<repo>/.github/workflows/<archivo>@<ref>.
+    "attribute.workflow" = "assertion.job_workflow_ref"
   }
 
-  # CRÍTICO: restringir a nuestro repo solamente. Sin esto, cualquier repo GitHub
-  # podría obtener tokens.
-  attribute_condition = "assertion.repository == \"${var.github_repository}\""
+  # CRÍTICO: solo nuestro repo y solo jobs sobre main. Sin el repo, cualquier
+  # repo de GitHub podría obtener tokens; sin la rama, cualquier rama del repo
+  # (un PR que agrega un workflow con id-token: write) podía pedir uno.
+  attribute_condition = "assertion.repository == \"${var.github_repository}\" && assertion.ref == \"${local.github_main_ref}\"${local.github_condition_repo_id}"
 
   oidc {
     issuer_uri = "https://token.actions.githubusercontent.com"
   }
 }
 
-# Permitir que el WIF del repo asuma la identidad del github-deployer SA
+# Solo los jobs que corren en el Environment de deploy del entorno
+# (`production` en prod, `staging` en staging) asumen github-deployer. El
+# Environment `production` exige aprobación humana, así que ningún job llega a
+# esta cuenta en prod sin pasar por el gate. Antes bastaba con ser del repo.
 resource "google_service_account_iam_member" "wif_to_deployer" {
   service_account_id = google_service_account.github_deployer.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository/${var.github_repository}"
+  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.environment/${local.github_deploy_environment}"
+
+  # El member nuevo es otro binding: se crea antes de borrar el anterior para
+  # que no haya un instante sin ninguno.
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -369,12 +422,17 @@ resource "google_storage_bucket_iam_member" "terraform_drift_state" {
   member = "serviceAccount:${google_service_account.terraform_drift.email}"
 }
 
-# GitHub Actions del repo puede impersonar el drift SA via WIF (mismo principalSet
-# que el deployer, restringido al repo por attribute_condition del provider).
+# Solo terraform-drift.yml (en main, por la condición del provider) asume el
+# SA de drift. Antes cualquier workflow del repo podía, y el SA lee el state de
+# prod, que guarda secretos.
 resource "google_service_account_iam_member" "wif_to_drift" {
   service_account_id = google_service_account.terraform_drift.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository/${var.github_repository}"
+  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.workflow/${local.github_drift_workflow_ref}"
+
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -413,7 +471,7 @@ resource "google_project_iam_member" "claude_cloud_readonly_roles" {
 }
 
 # -----------------------------------------------------------------------------
-# Cursor Cloud Agent — escritura mínima para terraform apply de schedulers
+# Cursor Cloud Agent — Cloud Scheduler
 # -----------------------------------------------------------------------------
 # Autorización PO (Felipe Vicencio, 2026-11-15): «ampliar entonces» — ampliar
 # IAM de cursor-agent@ para poder aplicar el job
@@ -424,9 +482,15 @@ resource "google_project_iam_member" "claude_cloud_readonly_roles" {
 # gestionamos su lifecycle aquí — solo bindings. Ya tiene roles/viewer +
 # lecturas auxiliares; NO puede impersonar github-deployer@.
 #
-# Mínimo explícito (nada más):
-#   (a) roles/storage.objectUser en el bucket de tfstate → lock create/delete
-#       + write del state (storage.objects.create/delete/get/update/list).
+# Quitado el 2026-12-13 (spec .specs/despliegue-endurecido, permiso del PO en
+# el chat): roles/storage.objectUser sobre el bucket del state de prod, y el
+# bloque «update acotado a booster-ai-api» (roles/run.developer sobre el api +
+# actAs sobre cloud_run_runtime). Servían para que Cursor corriera
+# `terraform apply`, que el contrato vigente prohíbe a todo agente en prod
+# (CLAUDE.md §5, AGENTS.md), y dejaban a la llave leer los secretos del state
+# y publicar revisiones del api sin el gate de `production`.
+#
+# Queda:
 #   (b) custom role cursorAgentSchedulerWriter → create/delete/get/list/update
 #       + fullView (refresh) + locations.get/list. Sin jobs.run / jobs.enable /
 #       jobs.pause: Terraform no los necesita para google_cloud_scheduler_job.
@@ -434,8 +498,11 @@ resource "google_project_iam_member" "claude_cloud_readonly_roles" {
 #       para el OIDC del http_target (requerido al create/update del job).
 # Lecturas de Cloud Run URL / SA email: cubiertas por roles/viewer existente.
 # NO se otorga redis.instances.getAuthString a cursor-agent@ (queda en
-# terraform-drift@). Apply de service_api usa -refresh=false para no
-# refrescar auth_string; ver bloque Cloud Run abajo.
+# terraform-drift@).
+# Sin acceso al state, (b) y (c) ya no sirven para `terraform apply`; siguen
+# permitiendo crear o cambiar jobs de Scheduler con gcloud. Quitarlos, o
+# revocar la llave de la SA (ADR-086 §1 admite una sola llave en el proyecto,
+# la de claude-cloud-readonly), queda como decisión del PO (spec §6).
 #
 # Riesgo residual (aceptado, inherente a writer a nivel proyecto):
 #   El custom role es project-level → create/update/delete de CUALQUIER job
@@ -454,19 +521,6 @@ resource "google_project_iam_member" "claude_cloud_readonly_roles" {
 locals {
   cursor_agent_member  = "serviceAccount:cursor-agent@${google_project.booster_ai.project_id}.iam.gserviceaccount.com"
   cursor_agent_enabled = var.environment == "prod"
-}
-
-resource "google_storage_bucket_iam_member" "cursor_agent_tfstate" {
-  count = local.cursor_agent_enabled ? 1 : 0
-
-  bucket = var.tfstate_bucket
-  role   = "roles/storage.objectUser"
-  member = local.cursor_agent_member
-}
-
-moved {
-  from = google_storage_bucket_iam_member.cursor_agent_tfstate
-  to   = google_storage_bucket_iam_member.cursor_agent_tfstate[0]
 }
 
 resource "google_project_iam_custom_role" "cursor_agent_scheduler_writer" {
@@ -515,59 +569,4 @@ resource "google_service_account_iam_member" "cursor_agent_act_as_cron_invoker" 
 moved {
   from = google_service_account_iam_member.cursor_agent_act_as_cron_invoker
   to   = google_service_account_iam_member.cursor_agent_act_as_cron_invoker[0]
-}
-
-# -----------------------------------------------------------------------------
-# Cursor Cloud Agent — update acotado a booster-ai-api (service_api)
-# -----------------------------------------------------------------------------
-# Autorización PO (Felipe Vicencio, 2026-11-16): «amplía IAM del agent» — para
-# reconciliar drift EMAIL_FROM en module.service_api.google_cloud_run_v2_service
-# (Terraform Drift Check #173 / run 43955716887). Archivo protegido (IAM);
-# se declara en el PR.
-#
-# Mínimo explícito (nada más) — remedia Agentic Security Review HIGH/MEDIUM
-# en #996 (project-level run.services.update + getAuthString en writer):
-#   (d) roles/run.developer SOLO sobre el recurso Cloud Run `booster-ai-api`
-#       (google_cloud_run_v2_service_iam_member). No project-level custom
-#       role: no puede mutar web/matching/notificaciones/otros.
-#   (e) roles/iam.serviceAccountUser SOLO sobre cloud_run_runtime → actAs
-#       exigido por el provider al update del servicio con esa SA.
-#   Sin redis.instances.getAuthString (sigue exclusivo de terraform-drift@).
-#   Apply de EMAIL_FROM: `terraform apply -refresh=false -target=...` para
-#   no refrescar auth_string; el state ya tiene REDIS_* / secret redis-auth.
-#
-# Riesgo residual (aceptado):
-#   Quien controle la llave puede publicar revisiones en booster-ai-api
-#   (imagen/env/args) ejecutándose como cloud_run_runtime. No elude el
-#   Environment production de release.yml para los OTROS servicios; sí
-#   elude el gate humano para env/config del api. Mitigación: binding a
-#   un solo servicio; sin setIamPolicy project-wide; sin getAuthString;
-#   sin impersonar github-deployer@.
-
-resource "google_cloud_run_v2_service_iam_member" "cursor_agent_api_developer" {
-  count = local.cursor_agent_enabled ? 1 : 0
-
-  project  = google_project.booster_ai.project_id
-  location = var.region
-  name     = module.service_api.name
-  role     = "roles/run.developer"
-  member   = local.cursor_agent_member
-}
-
-moved {
-  from = google_cloud_run_v2_service_iam_member.cursor_agent_api_developer
-  to   = google_cloud_run_v2_service_iam_member.cursor_agent_api_developer[0]
-}
-
-resource "google_service_account_iam_member" "cursor_agent_act_as_cloud_run_runtime" {
-  count = local.cursor_agent_enabled ? 1 : 0
-
-  service_account_id = google_service_account.cloud_run_runtime.name
-  role               = "roles/iam.serviceAccountUser"
-  member             = local.cursor_agent_member
-}
-
-moved {
-  from = google_service_account_iam_member.cursor_agent_act_as_cloud_run_runtime
-  to   = google_service_account_iam_member.cursor_agent_act_as_cloud_run_runtime[0]
 }
