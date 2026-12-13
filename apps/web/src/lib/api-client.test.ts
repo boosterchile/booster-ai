@@ -13,6 +13,13 @@ vi.mock('./firebase.js', () => ({
   },
 }));
 
+// `.specs/mfa-admin-plataforma` SC12: el 403 mfa_requerido lleva al enrolamiento.
+const llevarAEnrolamientoMfaMock = vi.fn();
+vi.mock('./mfa-requerido.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./mfa-requerido.js')>();
+  return { ...real, llevarAEnrolamientoMfa: llevarAEnrolamientoMfaMock };
+});
+
 // Estado mutable para currentUser
 const currentUserState: { value: typeof currentUserMock | null } = { value: currentUserMock };
 
@@ -386,5 +393,40 @@ describe('ApiError', () => {
     expect(e.status).toBe(404);
     expect(e.code).toBe('not_found');
     expect(e.details).toEqual({ detail: 'x' });
+  });
+});
+
+describe('403 mfa_requerido (.specs/mfa-admin-plataforma SC12)', () => {
+  function respuesta(status: number, body: unknown) {
+    return new Response(JSON.stringify(body), {
+      status,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
+
+  it('lleva al enrolamiento y lanza ApiError con el código', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      respuesta(403, { error: 'mfa_requerido', code: 'mfa_requerido' }),
+    );
+    const err = await api.get('/admin/plataforma/indicadores').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as InstanceType<typeof ApiError>).code).toBe('mfa_requerido');
+    expect(llevarAEnrolamientoMfaMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('también en descargas (getBlob)', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      respuesta(403, { error: 'mfa_requerido', code: 'mfa_requerido' }),
+    );
+    await expect(api.getBlob('/admin/archivo')).rejects.toBeInstanceOf(ApiError);
+    expect(llevarAEnrolamientoMfaMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('otro 403 no navega', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      respuesta(403, { error: 'forbidden_platform_admin' }),
+    );
+    await expect(api.get('/admin/algo')).rejects.toBeInstanceOf(ApiError);
+    expect(llevarAEnrolamientoMfaMock).not.toHaveBeenCalled();
   });
 });

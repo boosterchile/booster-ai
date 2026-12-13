@@ -6,13 +6,21 @@ const signInWithGoogleMock = vi.fn();
 const signInWithEmailMock = vi.fn();
 const signUpWithEmailMock = vi.fn();
 const requestPasswordResetMock = vi.fn();
+const resolverSegundoFactorDeIngresoMock = vi.fn((_err: unknown): unknown => null);
 vi.mock('../hooks/use-auth.js', () => ({
   useAuth: useAuthMock,
   signInWithGoogle: signInWithGoogleMock,
   signInWithEmail: signInWithEmailMock,
   signUpWithEmail: signUpWithEmailMock,
   requestPasswordReset: requestPasswordResetMock,
+  resolverSegundoFactorDeIngreso: (err: unknown) => resolverSegundoFactorDeIngresoMock(err),
 }));
+
+const completarIngresoTotpMock = vi.fn();
+vi.mock('../lib/two-factor.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../lib/two-factor.js')>();
+  return { mensajeDeFalla: real.mensajeDeFalla, completarIngresoTotp: completarIngresoTotpMock };
+});
 
 const navigateMock = vi.fn();
 const useSearchMock = vi.fn(() => ({}));
@@ -54,6 +62,7 @@ beforeEach(() => {
   // y el historial de calls) — reset explícito para que un override de
   // useSearchMock en un test no filtre al siguiente.
   useSearchMock.mockReturnValue({});
+  resolverSegundoFactorDeIngresoMock.mockReturnValue(null);
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -352,5 +361,58 @@ describe('LoginRoute — reset password', () => {
     fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: 'a@b.cl' } });
     fireEvent.click(screen.getByRole('button', { name: /Enviar link/ }));
     expect(await screen.findByText(/te llegó un email/i)).toBeInTheDocument();
+  });
+});
+
+/** `.specs/mfa-admin-plataforma` SC13 — el login legado también pide el código TOTP. */
+describe('LoginRoute — verificación en dos pasos', () => {
+  const RESOLVER = { hints: [{ uid: 'f-totp', factorId: 'totp' }] };
+
+  beforeEach(() => {
+    useAuthMock.mockReturnValue({ user: null, loading: false });
+  });
+
+  function errorMfa() {
+    const err = Object.assign(new Error('mfa'), { code: 'auth/multi-factor-auth-required' });
+    resolverSegundoFactorDeIngresoMock.mockImplementation((e) => (e === err ? RESOLVER : null));
+    return err;
+  }
+
+  it('correo + contraseña de una cuenta con TOTP → pide el código y completa el ingreso', async () => {
+    signInWithEmailMock.mockRejectedValueOnce(errorMfa());
+    completarIngresoTotpMock.mockResolvedValueOnce({ ok: true });
+    render(<LoginRoute />);
+    fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: 'a@boosterchile.com' } });
+    fireEvent.change(screen.getByLabelText(/^Contraseña/), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: /Entrar/ }));
+    fireEvent.change(await screen.findByTestId('login-mfa-codigo'), {
+      target: { value: '654321' },
+    });
+    fireEvent.click(screen.getByTestId('login-mfa-submit'));
+    await waitFor(() =>
+      expect(completarIngresoTotpMock).toHaveBeenCalledWith({
+        resolver: RESOLVER,
+        codigo: '654321',
+      }),
+    );
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith({ to: '/app', href: '/app' }));
+  });
+
+  it('Google de una cuenta con TOTP → pide el código', async () => {
+    signInWithGoogleMock.mockRejectedValueOnce(errorMfa());
+    render(<LoginRoute />);
+    fireEvent.click(screen.getByRole('button', { name: /Continuar con Google/ }));
+    expect(await screen.findByTestId('login-mfa-form')).toBeInTheDocument();
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it('«Volver» regresa al formulario', async () => {
+    signInWithEmailMock.mockRejectedValueOnce(errorMfa());
+    render(<LoginRoute />);
+    fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: 'a@boosterchile.com' } });
+    fireEvent.change(screen.getByLabelText(/^Contraseña/), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: /Entrar/ }));
+    fireEvent.click(await screen.findByTestId('login-mfa-volver'));
+    expect(screen.getByRole('button', { name: /Continuar con Google/ })).toBeInTheDocument();
   });
 });

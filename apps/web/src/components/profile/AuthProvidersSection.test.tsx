@@ -9,8 +9,16 @@ const linkPasswordProviderMock = vi.fn();
 const reauthCurrentMock = vi.fn();
 const unlinkProviderMock = vi.fn();
 const updatePasswordCurrentMock = vi.fn();
+const resolverSegundoFactorDeIngresoMock = vi.fn((_err: unknown): unknown => null);
+const completarIngresoTotpMock = vi.fn();
+
+vi.mock('../../lib/two-factor.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../lib/two-factor.js')>();
+  return { mensajeDeFalla: real.mensajeDeFalla, completarIngresoTotp: completarIngresoTotpMock };
+});
 
 vi.mock('../../hooks/use-auth.js', () => ({
+  resolverSegundoFactorDeIngreso: (err: unknown) => resolverSegundoFactorDeIngresoMock(err),
   useAuth: useAuthMock,
   getLinkedProviders: getLinkedProvidersMock,
   linkGoogleProvider: linkGoogleProviderMock,
@@ -41,6 +49,7 @@ function firstButton(name: string | RegExp): HTMLElement {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resolverSegundoFactorDeIngresoMock.mockReturnValue(null);
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -330,5 +339,90 @@ describe('AuthProvidersSection — ChangePasswordForm', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cambiar' }));
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
     expect(screen.queryByLabelText('Contraseña actual')).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * `.specs/mfa-admin-plataforma` — con app autenticadora, Firebase pide el código
+ * también al re-autenticar (cambiar o vincular contraseña).
+ */
+describe('AuthProvidersSection — re-autenticación con segundo factor', () => {
+  const RESOLVER = { hints: [{ uid: 'f-totp', factorId: 'totp' }] };
+
+  function errorMfa() {
+    const err = Object.assign(new Error('mfa'), { code: 'auth/multi-factor-auth-required' });
+    resolverSegundoFactorDeIngresoMock.mockImplementation((e) => (e === err ? RESOLVER : null));
+    return err;
+  }
+
+  it('cambiar contraseña: pide el código, re-autentica y cambia la contraseña', async () => {
+    const user = makeUser();
+    useAuthMock.mockReturnValue({ user });
+    getLinkedProvidersMock.mockReturnValue(['password']);
+    reauthCurrentMock.mockRejectedValueOnce(errorMfa());
+    completarIngresoTotpMock.mockResolvedValueOnce({ ok: true });
+    updatePasswordCurrentMock.mockResolvedValueOnce(undefined);
+    render(<AuthProvidersSection />);
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar' }));
+    fireEvent.change(screen.getByLabelText(/^Contraseña actual/), { target: { value: 'old123!' } });
+    fireEvent.change(screen.getByLabelText(/^Nueva contraseña/), {
+      target: { value: 'NewPass123' },
+    });
+    fireEvent.change(screen.getByLabelText(/^Confirmar nueva contraseña/), {
+      target: { value: 'NewPass123' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar contraseña' }));
+    fireEvent.change(await screen.findByTestId('login-mfa-codigo'), {
+      target: { value: '123456' },
+    });
+    fireEvent.click(screen.getByTestId('login-mfa-submit'));
+    await waitFor(() =>
+      expect(completarIngresoTotpMock).toHaveBeenCalledWith({
+        resolver: RESOLVER,
+        codigo: '123456',
+      }),
+    );
+    await waitFor(() => expect(updatePasswordCurrentMock).toHaveBeenCalledWith(user, 'NewPass123'));
+    expect(await screen.findByText('Contraseña actualizada.')).toBeInTheDocument();
+  });
+
+  it('cambiar contraseña: «Volver» descarta el código y no cambia nada', async () => {
+    useAuthMock.mockReturnValue({ user: makeUser() });
+    getLinkedProvidersMock.mockReturnValue(['password']);
+    reauthCurrentMock.mockRejectedValueOnce(errorMfa());
+    render(<AuthProvidersSection />);
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar' }));
+    fireEvent.change(screen.getByLabelText(/^Contraseña actual/), { target: { value: 'old123!' } });
+    fireEvent.change(screen.getByLabelText(/^Nueva contraseña/), {
+      target: { value: 'NewPass123' },
+    });
+    fireEvent.change(screen.getByLabelText(/^Confirmar nueva contraseña/), {
+      target: { value: 'NewPass123' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar contraseña' }));
+    fireEvent.click(await screen.findByTestId('login-mfa-volver'));
+    expect(screen.queryByTestId('login-mfa-form')).toBeNull();
+    expect(updatePasswordCurrentMock).not.toHaveBeenCalled();
+  });
+
+  it('vincular contraseña: Re-autenticar pide el código y reintenta el vínculo', async () => {
+    const user = makeUser();
+    useAuthMock.mockReturnValue({ user });
+    getLinkedProvidersMock.mockReturnValue(['google.com']);
+    linkPasswordProviderMock
+      .mockRejectedValueOnce(Object.assign(new Error(''), { code: 'auth/requires-recent-login' }))
+      .mockResolvedValueOnce(undefined);
+    reauthCurrentMock.mockRejectedValueOnce(errorMfa());
+    completarIngresoTotpMock.mockResolvedValueOnce({ ok: true });
+    render(<AuthProvidersSection />);
+    fireEvent.click(screen.getByRole('button', { name: /Agregar/ }));
+    fireEvent.change(screen.getByLabelText(/Contraseña nueva/), { target: { value: 'secret123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Vincular' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Re-autenticar y vincular/ }));
+    fireEvent.change(await screen.findByTestId('login-mfa-codigo'), {
+      target: { value: '654321' },
+    });
+    fireEvent.click(screen.getByTestId('login-mfa-submit'));
+    await waitFor(() => expect(linkPasswordProviderMock).toHaveBeenCalledTimes(2));
   });
 });

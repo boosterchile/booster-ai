@@ -695,6 +695,19 @@ export const apiEnvSchema = commonEnvSchema
     IMPERSONATION_V1_ACTIVATED: booleanFlag(false),
 
     /**
+     * `.specs/mfa-admin-plataforma` — con `true`, `requirePlatformAdmin` exige
+     * que el ID token traiga `firebase.sign_in_second_factor` (403
+     * `mfa_requerido` si no) y `POST /auth/login-rut` rechaza a quien tiene
+     * acceso al panel (403 `admin_plataforma_usa_correo`).
+     *
+     * Default `false` en todos los entornos: se enciende con
+     * `var.mfa_admin_plataforma_obligatorio` (Terraform) solo después de que
+     * cada admin se enroló (`docs/runbooks/mfa-admin-plataforma.md`). Apagarlo
+     * es la salida de emergencia si alguien queda fuera.
+     */
+    MFA_ADMIN_PLATAFORMA_OBLIGATORIO: booleanFlag(false),
+
+    /**
      * SEC-001 hotfix (`.specs/sec-001-empresa-onboarding-gate-hotfix/`) —
      * KILL SWITCH para self-service company onboarding.
      *

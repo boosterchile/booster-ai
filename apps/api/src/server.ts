@@ -1415,6 +1415,8 @@ export function createServer(opts: CreateServerOptions): Hono {
         firebaseAuth: opts.firebaseAuth,
         logger,
         rateLimitLogin,
+        mfaAdminPlataformaObligatorio: config.MFA_ADMIN_PLATAFORMA_OBLIGATORIO,
+        platformAdminEmails: config.BOOSTER_PLATFORM_ADMIN_EMAILS,
       }),
     );
 

@@ -34,6 +34,28 @@ resource "google_identity_platform_config" "default" {
     }
   }
 
+  # `.specs/mfa-admin-plataforma` — habilita el segundo factor TOTP (app
+  # autenticadora) para que el personal Booster pueda enrolarse desde
+  # `/app/perfil`. Habilitar NO obliga a nadie: lo exige el api con
+  # `MFA_ADMIN_PLATAFORMA_OBLIGATORIO` (var.mfa_admin_plataforma_obligatorio),
+  # que se enciende recién cuando todos los admins se enrolaron
+  # (docs/runbooks/mfa-admin-plataforma.md).
+  #
+  # Sin `enabled_providers`: ese campo es solo para SMS (PHONE_SMS), que no se
+  # usa por costo y riesgo de SMS pumping. Si PHONE_SMS estaba activo, el plan
+  # lo quita: revisar antes las cuentas con factor SMS (paso 0 del runbook).
+  # `adjacent_intervals = 5` acepta códigos de hasta 5 intervalos de 30 s
+  # antes o después (desfase de reloj).
+  mfa {
+    state = "ENABLED"
+    provider_configs {
+      state = "ENABLED"
+      totp_provider_config {
+        adjacent_intervals = 5
+      }
+    }
+  }
+
   # Multi-tenancy OFF (single-tenant). Declarado para matchear el API y eliminar
   # el diff perpetuo del plan (#412). Sin cambio de comportamiento.
   multi_tenant {

@@ -1,18 +1,31 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { Auth } from 'firebase/auth';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Auth, TotpSecret } from 'firebase/auth';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { FactorEnrolado } from '../../lib/two-factor.js';
 
-const enrollPhoneAsSecondFactorMock = vi.fn();
-const listEnrolledSecondFactorsMock = vi.fn(
-  () => [] as Array<{ uid: string; displayName: string | null; factorId: string }>,
-);
-const unenrollSecondFactorMock = vi.fn();
+/**
+ * `.specs/mfa-admin-plataforma` SC10–SC11 — sección «Verificación en dos
+ * pasos» de `/app/perfil`: enrolamiento TOTP con QR y clave, y el aviso cuando
+ * el api pidió el segundo factor (`?mfa=requerido`).
+ */
 
-vi.mock('../../lib/two-factor.js', () => ({
-  enrollPhoneAsSecondFactor: enrollPhoneAsSecondFactorMock,
-  listEnrolledSecondFactors: listEnrolledSecondFactorsMock,
-  unenrollSecondFactor: unenrollSecondFactorMock,
-}));
+const listarFactoresMock = vi.fn((): FactorEnrolado[] => []);
+const iniciarEnrolamientoTotpMock = vi.fn();
+const completarEnrolamientoTotpMock = vi.fn();
+const quitarFactorMock = vi.fn();
+const enviarVerificacionCorreoMock = vi.fn();
+
+vi.mock('../../lib/two-factor.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../lib/two-factor.js')>();
+  return {
+    mensajeDeFalla: real.mensajeDeFalla,
+    listarFactores: listarFactoresMock,
+    iniciarEnrolamientoTotp: iniciarEnrolamientoTotpMock,
+    completarEnrolamientoTotp: completarEnrolamientoTotpMock,
+    quitarFactor: quitarFactorMock,
+    enviarVerificacionCorreo: enviarVerificacionCorreoMock,
+  };
+});
 
 vi.mock('../../lib/firebase.js', () => ({
   firebaseAuth: { __test__: true } as unknown as Auth,
@@ -21,164 +34,186 @@ vi.mock('../../lib/firebase.js', () => ({
 const { TwoFactorSection } = await import('./TwoFactorSection.js');
 
 const FAKE_AUTH = { __test__: 'override' } as unknown as Auth;
+const SECRETO = { secretKey: 'JBSWY3DPEHPK3PXP' } as unknown as TotpSecret;
+const URL_QR = 'otpauth://totp/Booster:ana@boosterchile.com?secret=JBSWY3DPEHPK3PXP&issuer=Booster';
+const TOTP: FactorEnrolado = { uid: 'f1', displayName: 'App autenticadora', factorId: 'totp' };
+
+const cerrarSesion = vi.fn(async () => undefined);
+
+function renderSeccion(props: { mfaRequerido?: boolean } = {}) {
+  return render(
+    <TwoFactorSection authOverride={FAKE_AUTH} onCerrarSesion={cerrarSesion} {...props} />,
+  );
+}
+
+async function abrirEnrolamiento() {
+  iniciarEnrolamientoTotpMock.mockResolvedValueOnce({
+    ok: true,
+    secreto: SECRETO,
+    claveSecreta: 'JBSWY3DPEHPK3PXP',
+    urlQr: URL_QR,
+  });
+  renderSeccion();
+  fireEvent.click(screen.getByRole('button', { name: 'Configurar app autenticadora' }));
+  await screen.findByText('JBSWY3DPEHPK3PXP');
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
-  listEnrolledSecondFactorsMock.mockReturnValue([]);
-});
-afterEach(() => {
-  vi.restoreAllMocks();
+  listarFactoresMock.mockReturnValue([]);
 });
 
-describe('TwoFactorSection — render', () => {
-  it('sin factors → muestra mensaje "No tienes 2FA activado"', () => {
-    render(<TwoFactorSection authOverride={FAKE_AUTH} />);
-    expect(screen.getByText(/No tienes 2FA activado/)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Tu teléfono/)).toBeInTheDocument();
+describe('TwoFactorSection — estado', () => {
+  it('sin factores: explica y ofrece configurar la app; no hay SMS', () => {
+    renderSeccion();
+    expect(screen.getByRole('heading', { name: 'Verificación en dos pasos' })).toBeInTheDocument();
+    expect(screen.getByText(/Todavía no tienes una app autenticadora/)).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Configurar app autenticadora' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/SMS/)).toBeNull();
   });
 
-  it('con factors → lista cada uno con botón Desactivar', () => {
-    listEnrolledSecondFactorsMock.mockReturnValue([
-      { uid: 'f1', displayName: 'SMS +569****', factorId: 'phone' },
-    ]);
-    render(<TwoFactorSection authOverride={FAKE_AUTH} />);
-    expect(screen.getByText(/SMS \+569\*\*\*\*/)).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: /Desactivar/ })).toHaveLength(1);
+  it('con factor TOTP: lo lista con «Quitar» y no ofrece configurar otro', () => {
+    listarFactoresMock.mockReturnValue([TOTP]);
+    renderSeccion();
+    expect(screen.getByText('App autenticadora')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Quitar' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Configurar app autenticadora' })).toBeNull();
   });
 
-  it('factor sin displayName → muestra "Teléfono"', () => {
-    listEnrolledSecondFactorsMock.mockReturnValue([
-      { uid: 'f1', displayName: null, factorId: 'phone' },
-    ]);
-    render(<TwoFactorSection authOverride={FAKE_AUTH} />);
-    expect(screen.getByText(/Teléfono/)).toBeInTheDocument();
-  });
-
-  it('initialPhoneE164 prefill', () => {
-    render(<TwoFactorSection authOverride={FAKE_AUTH} initialPhoneE164="+56987654321" />);
-    expect(screen.getByLabelText(/Tu teléfono/)).toHaveValue('+56987654321');
+  it('lee los factores del Auth recibido', () => {
+    renderSeccion();
+    expect(listarFactoresMock).toHaveBeenCalledWith(FAKE_AUTH);
   });
 });
 
-describe('TwoFactorSection — enroll flow', () => {
-  it('teléfono inválido → error visible sin llamar enroll', async () => {
-    render(<TwoFactorSection authOverride={FAKE_AUTH} />);
-    fireEvent.change(screen.getByLabelText(/Tu teléfono/), { target: { value: 'no-es-phone' } });
-    fireEvent.click(screen.getByRole('button', { name: /Activar 2FA/ }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/Teléfono inválido/);
-    expect(enrollPhoneAsSecondFactorMock).not.toHaveBeenCalled();
+describe('TwoFactorSection — enrolamiento (SC10)', () => {
+  it('muestra el QR y la clave para copiar', async () => {
+    await abrirEnrolamiento();
+    expect(iniciarEnrolamientoTotpMock).toHaveBeenCalledWith(FAKE_AUTH);
+    expect(screen.getByRole('img', { name: /Código QR/ })).toBeInTheDocument();
+    expect(screen.getByText('JBSWY3DPEHPK3PXP')).toBeInTheDocument();
+    expect(screen.getByLabelText('Código de 6 dígitos')).toBeInTheDocument();
   });
 
-  it('happy path → llama enroll + muestra success + refresca lista', async () => {
-    enrollPhoneAsSecondFactorMock.mockImplementation(async (opts: any) => {
-      // Simula que el helper invoca promptSmsCode (no esperamos código real).
-      void opts.promptSmsCode;
-      return { ok: true };
+  it('copia la clave al portapapeles', async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await abrirEnrolamiento();
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar clave' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('JBSWY3DPEHPK3PXP'));
+    expect(await screen.findByText('Clave copiada.')).toBeInTheDocument();
+  });
+
+  it('código que no son 6 dígitos → aviso sin llamar a Firebase', async () => {
+    await abrirEnrolamiento();
+    fireEvent.change(screen.getByLabelText('Código de 6 dígitos'), { target: { value: '12a' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Activar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/6 dígitos/);
+    expect(completarEnrolamientoTotpMock).not.toHaveBeenCalled();
+  });
+
+  it('código correcto → enrola con el secreto, confirma y refresca la lista', async () => {
+    completarEnrolamientoTotpMock.mockResolvedValueOnce({ ok: true });
+    await abrirEnrolamiento();
+    listarFactoresMock.mockReturnValue([TOTP]);
+    fireEvent.change(screen.getByLabelText('Código de 6 dígitos'), {
+      target: { value: '123456' },
     });
-    listEnrolledSecondFactorsMock
-      .mockReturnValueOnce([])
-      .mockReturnValueOnce([{ uid: 'f1', displayName: 'SMS +569****', factorId: 'phone' }]);
-    render(<TwoFactorSection authOverride={FAKE_AUTH} />);
-    fireEvent.change(screen.getByLabelText(/Tu teléfono/), { target: { value: '+56912345678' } });
-    fireEvent.click(screen.getByRole('button', { name: /Activar 2FA/ }));
-    expect(await screen.findByText(/2FA activado correctamente/)).toBeInTheDocument();
-    expect(enrollPhoneAsSecondFactorMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        auth: FAKE_AUTH,
-        phoneE164: '+56912345678',
-        recaptchaContainerId: 'recaptcha-container-2fa',
-      }),
+    fireEvent.click(screen.getByRole('button', { name: 'Activar' }));
+    expect(await screen.findByText(/Listo\. Desde ahora/)).toBeInTheDocument();
+    expect(completarEnrolamientoTotpMock).toHaveBeenCalledWith({
+      auth: FAKE_AUTH,
+      secreto: SECRETO,
+      codigo: '123456',
+    });
+    expect(screen.getByText('App autenticadora')).toBeInTheDocument();
+    expect(screen.queryByText('JBSWY3DPEHPK3PXP')).toBeNull();
+  });
+
+  it('código incorrecto → mensaje y el QR sigue a la vista', async () => {
+    completarEnrolamientoTotpMock.mockResolvedValueOnce({ ok: false, motivo: 'codigo_invalido' });
+    await abrirEnrolamiento();
+    fireEvent.change(screen.getByLabelText('Código de 6 dígitos'), {
+      target: { value: '000000' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Activar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/código no es correcto/);
+    expect(screen.getByText('JBSWY3DPEHPK3PXP')).toBeInTheDocument();
+  });
+
+  it('cancelar descarta el secreto', async () => {
+    await abrirEnrolamiento();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByText('JBSWY3DPEHPK3PXP')).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Configurar app autenticadora' }),
+    ).toBeInTheDocument();
+  });
+
+  it('correo sin verificar → ofrece enviar el correo de verificación', async () => {
+    iniciarEnrolamientoTotpMock.mockResolvedValueOnce({
+      ok: false,
+      motivo: 'correo_sin_verificar',
+    });
+    enviarVerificacionCorreoMock.mockResolvedValueOnce({ ok: true });
+    renderSeccion();
+    fireEvent.click(screen.getByRole('button', { name: 'Configurar app autenticadora' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/verifica tu correo/);
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar correo de verificación' }));
+    expect(await screen.findByText(/Te enviamos el enlace/)).toBeInTheDocument();
+    expect(enviarVerificacionCorreoMock).toHaveBeenCalledWith(FAKE_AUTH);
+  });
+
+  it('sesión antigua → ofrece cerrar sesión', async () => {
+    iniciarEnrolamientoTotpMock.mockResolvedValueOnce({ ok: false, motivo: 'sesion_antigua' });
+    renderSeccion();
+    fireEvent.click(screen.getByRole('button', { name: 'Configurar app autenticadora' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/cierra sesión/);
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }));
+    await waitFor(() => expect(cerrarSesion).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('TwoFactorSection — quitar', () => {
+  it('quita el factor y refresca', async () => {
+    listarFactoresMock.mockReturnValue([TOTP]);
+    quitarFactorMock.mockResolvedValueOnce({ ok: true });
+    renderSeccion();
+    listarFactoresMock.mockReturnValue([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar' }));
+    expect(await screen.findByText('Quitaste la app autenticadora.')).toBeInTheDocument();
+    expect(quitarFactorMock).toHaveBeenCalledWith({ auth: FAKE_AUTH, factorUid: 'f1' });
+  });
+
+  it('falla al quitar → mensaje', async () => {
+    listarFactoresMock.mockReturnValue([TOTP]);
+    quitarFactorMock.mockResolvedValueOnce({ ok: false, motivo: 'sesion_antigua' });
+    renderSeccion();
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/cierra sesión/);
+  });
+});
+
+describe('TwoFactorSection — el api pidió el segundo factor (SC11)', () => {
+  it('sin factor: explica que el panel lo exige', () => {
+    renderSeccion({ mfaRequerido: true });
+    expect(screen.getByRole('status')).toHaveTextContent(
+      /El panel de Booster exige verificación en dos pasos/,
     );
   });
 
-  it('enroll devuelve reason no_user → mensaje específico', async () => {
-    enrollPhoneAsSecondFactorMock.mockResolvedValueOnce({ ok: false, reason: 'no_user' });
-    render(<TwoFactorSection authOverride={FAKE_AUTH} />);
-    fireEvent.change(screen.getByLabelText(/Tu teléfono/), { target: { value: '+56912345678' } });
-    fireEvent.click(screen.getByRole('button', { name: /Activar 2FA/ }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/Necesitas estar logueado/);
+  it('con factor pero sesión sin código: pide salir y volver a entrar', async () => {
+    listarFactoresMock.mockReturnValue([TOTP]);
+    renderSeccion({ mfaRequerido: true });
+    expect(screen.getByRole('status')).toHaveTextContent(/vuelve a entrar con tu correo/);
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }));
+    await waitFor(() => expect(cerrarSesion).toHaveBeenCalledTimes(1));
   });
 
-  for (const [reason, regex] of [
-    ['phone_invalid', /Formato esperado/],
-    ['sms_cancelled', /Cancelaste el ingreso/],
-    ['sms_invalid', /código SMS es incorrecto/],
-    ['unknown', /Ocurrió un error/],
-  ] as const) {
-    it(`enroll reason=${reason} → ${regex}`, async () => {
-      enrollPhoneAsSecondFactorMock.mockResolvedValueOnce({ ok: false, reason });
-      render(<TwoFactorSection authOverride={FAKE_AUTH} />);
-      fireEvent.change(screen.getByLabelText(/Tu teléfono/), {
-        target: { value: '+56912345678' },
-      });
-      fireEvent.click(screen.getByRole('button', { name: /Activar 2FA/ }));
-      expect(await screen.findByRole('alert')).toHaveTextContent(regex);
-    });
-  }
-});
-
-describe('TwoFactorSection — SMS prompt UI', () => {
-  it('promptSmsCode abre dialog → confirmar resuelve con código', async () => {
-    let resolveValue: string | null | undefined;
-    enrollPhoneAsSecondFactorMock.mockImplementation(async (opts: any) => {
-      resolveValue = await opts.promptSmsCode();
-      return { ok: true };
-    });
-    render(<TwoFactorSection authOverride={FAKE_AUTH} />);
-    fireEvent.change(screen.getByLabelText(/Tu teléfono/), { target: { value: '+56912345678' } });
-    fireEvent.click(screen.getByRole('button', { name: /Activar 2FA/ }));
-    const codeInput = await screen.findByPlaceholderText('123456');
-    fireEvent.change(codeInput, { target: { value: '654321' } });
-    fireEvent.click(screen.getByRole('button', { name: /Confirmar/ }));
-    await waitFor(() => expect(resolveValue).toBe('654321'));
-  });
-
-  it('promptSmsCode cancelar → resuelve con null', async () => {
-    let resolveValue: string | null | undefined;
-    enrollPhoneAsSecondFactorMock.mockImplementation(async (opts: any) => {
-      resolveValue = await opts.promptSmsCode();
-      return { ok: false, reason: 'sms_cancelled' };
-    });
-    render(<TwoFactorSection authOverride={FAKE_AUTH} />);
-    fireEvent.change(screen.getByLabelText(/Tu teléfono/), { target: { value: '+56912345678' } });
-    fireEvent.click(screen.getByRole('button', { name: /Activar 2FA/ }));
-    await screen.findByPlaceholderText('123456');
-    fireEvent.click(screen.getByRole('button', { name: /Cancelar/ }));
-    await waitFor(() => expect(resolveValue).toBeNull());
-  });
-
-  it('confirmar sin código → botón disabled', async () => {
-    enrollPhoneAsSecondFactorMock.mockImplementation(async (opts: any) => {
-      void opts.promptSmsCode();
-      return { ok: false, reason: 'sms_cancelled' };
-    });
-    render(<TwoFactorSection authOverride={FAKE_AUTH} />);
-    fireEvent.change(screen.getByLabelText(/Tu teléfono/), { target: { value: '+56912345678' } });
-    fireEvent.click(screen.getByRole('button', { name: /Activar 2FA/ }));
-    await screen.findByPlaceholderText('123456');
-    expect(screen.getByRole('button', { name: /Confirmar/ })).toBeDisabled();
-  });
-});
-
-describe('TwoFactorSection — unenroll', () => {
-  it('happy → llama unenroll + success + refresca', async () => {
-    listEnrolledSecondFactorsMock
-      .mockReturnValueOnce([{ uid: 'f1', displayName: 'SMS', factorId: 'phone' }])
-      .mockReturnValueOnce([]);
-    unenrollSecondFactorMock.mockResolvedValueOnce({ ok: true });
-    render(<TwoFactorSection authOverride={FAKE_AUTH} />);
-    fireEvent.click(screen.getByRole('button', { name: /Desactivar/ }));
-    expect(await screen.findByText(/Factor desactivado/)).toBeInTheDocument();
-    expect(unenrollSecondFactorMock).toHaveBeenCalledWith({ auth: FAKE_AUTH, factorUid: 'f1' });
-  });
-
-  it('unenroll falla → error visible', async () => {
-    listEnrolledSecondFactorsMock.mockReturnValue([
-      { uid: 'f1', displayName: 'SMS', factorId: 'phone' },
-    ]);
-    unenrollSecondFactorMock.mockResolvedValueOnce({ ok: false });
-    render(<TwoFactorSection authOverride={FAKE_AUTH} />);
-    fireEvent.click(screen.getByRole('button', { name: /Desactivar/ }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/No se pudo desactivar/);
+  it('sin el aviso cuando no viene del api', () => {
+    renderSeccion();
+    expect(screen.queryByRole('status')).toBeNull();
   });
 });

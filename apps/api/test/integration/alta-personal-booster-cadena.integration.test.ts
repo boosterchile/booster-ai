@@ -241,6 +241,9 @@ describe('integration: el panel otorga y quita el acceso del personal de Booster
         logger,
         firebaseAuth: firebase.auth,
         rateLimitLogin: sinRateLimit,
+        // `.specs/mfa-admin-plataforma`: con el MFA del panel apagado, como hoy.
+        mfaAdminPlataformaObligatorio: false,
+        platformAdminEmails: [],
       }),
     );
     a.route('/auth', rutas.createDriverAuthRoutes({ db, logger, firebaseAuth: firebase.auth }));

@@ -50,6 +50,7 @@
 | [`load-content-sids.md`](load-content-sids.md) | Cargar/rotar Content SIDs de templates WhatsApp en Secret Manager. |
 | [`migracion-bucket-certificados.md`](migracion-bucket-certificados.md) | Migrar certificados de carbono al bucket propio. |
 | [`rotacion-maps-api-key.md`](rotacion-maps-api-key.md) | Rotar la Google Maps API key (referrer-restricted). |
+| [`mfa-admin-plataforma.md`](mfa-admin-plataforma.md) | Verificación en dos pasos (TOTP) de los admins de plataforma: orden de activación, enrolamiento, recuperación. |
 | [`secret-init-runbook.md`](secret-init-runbook.md) | Inicializar secrets (placeholders post-`terraform apply`). |
 | [`2026-05-13-workspace-admin-sdk-setup.md`](2026-05-13-workspace-admin-sdk-setup.md) | Setup del Workspace Admin SDK (observability dashboard). |
 | [`agent-query-prod.md`](agent-query-prod.md) | Cómo consultar prod de forma segura (REST + ADC). |

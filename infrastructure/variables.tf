@@ -412,6 +412,19 @@ variable "impersonation_v1_activated" {
   default     = true
 }
 
+# `.specs/mfa-admin-plataforma` — segundo factor obligatorio para el panel.
+# Con `true`, toda ruta admin exige que la sesión haya completado el código
+# TOTP (403 mfa_requerido si no) y `POST /auth/login-rut` rechaza a las cuentas
+# con acceso al panel. Encenderlo SOLO después de que cada admin se enroló en
+# `/app/perfil` (docs/runbooks/mfa-admin-plataforma.md); antes deja fuera a
+# quien no tenga el factor. Apagarlo (`false` + apply) es la salida de
+# emergencia: nueva revisión del api, sin redeploy de código.
+variable "mfa_admin_plataforma_obligatorio" {
+  description = "Exige segundo factor (TOTP) a los admins de plataforma en las rutas /admin y rechaza su login RUT + clave. false (default) = comportamiento actual. Encender solo con todos los admins enrolados."
+  type        = bool
+  default     = false
+}
+
 # Gobierna la CREACIÓN del cron `cobrar_memberships_mensual` (count=0/1).
 variable "cobro_mensual_activado" {
   description = "Crea el Cloud Scheduler del cobro mensual de membresías. false (default) = NO se crea el cron (inerte). true = lo crea → dispara facturación mensual de carriers en tier pagado + dunning (MOVIMIENTO DE DINERO REAL). Activarlo es una decisión de NEGOCIO del PO; el rail de pago hoy está stubeado (ver scheduling.tf). El cron además arranca paused=true."
