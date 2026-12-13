@@ -1,4 +1,4 @@
-import { Link } from '@tanstack/react-router';
+import { Link, useSearch } from '@tanstack/react-router';
 import { ArrowLeft } from 'lucide-react';
 import { Layout } from '../components/Layout.js';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
@@ -14,6 +14,10 @@ type MeOnboarded = Extract<MeResponse, { needs_onboarding: false }>;
  *
  * Permite cambiar full_name, phone, whatsapp_e164 y (si está null) rut.
  * El email y la empresa activa se gestionan por separado.
+ *
+ * `?mfa=requerido`: la web llega acá cuando el api respondió 403
+ * `mfa_requerido` (`.specs/mfa-admin-plataforma`); la sección de verificación
+ * en dos pasos explica qué hacer.
  */
 export function PerfilRoute() {
   return (
@@ -29,6 +33,9 @@ export function PerfilRoute() {
 }
 
 function PerfilPage({ me }: { me: MeOnboarded }) {
+  // La ruta no declara validateSearch: se lee suelto, como en LoginUniversal.
+  const search = (useSearch({ strict: false }) ?? {}) as { mfa?: unknown };
+  const mfaRequerido = search.mfa === 'requerido';
   return (
     <Layout me={me} title="Mi cuenta">
       <div className="mx-auto max-w-3xl">
@@ -57,7 +64,7 @@ function PerfilPage({ me }: { me: MeOnboarded }) {
 
         <AuthProvidersSection />
 
-        <TwoFactorSection initialPhoneE164={me.user.whatsapp_e164 ?? me.user.phone ?? null} />
+        <TwoFactorSection mfaRequerido={mfaRequerido} />
       </div>
     </Layout>
   );
