@@ -1,33 +1,33 @@
 # Estado actual — Booster AI
 
-Actualizado: 2026-12-11. Índice: una fila por frente; el estado de cada uno vive en su `estado.md`.
+Actualizado: 2026-12-13. Índice: una fila por frente; el estado de cada uno vive en su `estado.md`.
 Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`operacion.md`](operacion.md).
 
 **Prod**: `84ae6b96` (2026-12-09 22:19, solicitud #1309).
-**`main`**: prod más #1311 (desviaciones marcadas), #1314 (pruebas) y #1315 (análisis de combustible v12), sin desplegar.
-**Release pendiente**: ninguno. Con un release en espera no se fusiona nada a `main`.
+**`main`**: prod más #1311, #1315 (combustible v12) y #1327 a #1330 (despliegue, costos, MFA, huella), sin desplegar.
+**Release pendiente**: solicitud del 2026-12-13, espera el E2E de staging y la aprobación. Con un release en espera no se fusiona nada a `main`.
 
 | Frente | Nivel | Te toca | Detalle |
 |---|---|---|---|
-| Combustible | prod (análisis v11); v12 en main | release de #1311 y #1315; resolver 3 desviaciones (D3) | [estado](../../.specs/combustible/estado.md) |
+| Combustible | prod (v11); v12 en el release pendiente | aprobar el release; resolver 3 desviaciones (D3) | [estado](../../.specs/combustible/estado.md) |
 | Cambio de cuenta (#1296) | main, desplegado sin ver | nada | [estado](../../.specs/cambio-de-cuenta-mismo-navegador/estado.md) |
-| Despliegue endurecido (#1327) | PR abierto | `terraform apply` staging y prod según el runbook | [estado](../../.specs/despliegue-endurecido/estado.md) |
+| Despliegue endurecido (#1327) | main, sin aplicar | `terraform apply` en staging y prod | [estado](../../.specs/despliegue-endurecido/estado.md) |
 | Defectos del recorrido 12-08 | prod (#1299) | nada | [estado](../../.specs/defectos-recorrido-2026-12-08/estado.md) |
 | Restablecer la clave | main, desplegado sin ver | nada | [estado](../../.specs/restablecer-clave-panel/estado.md) |
 | Frente 9: conductor | main, desplegado sin ver | nada | [estado](../../.specs/frente9-conductor/estado.md) |
 | Frente 10: panel pendientes | main, desplegado sin ver | nada | [estado](../../.specs/frente10-panel-pendientes/estado.md) |
-| Costos de diciembre (#1328) | PR abierto | ver la primera noche de staging | [estado](../../.specs/costos-diciembre/estado.md) |
+| Costos de diciembre (#1328) | main | ver la primera noche de staging | [estado](../../.specs/costos-diciembre/estado.md) |
 | Frente 4: alta al primer viaje | prod hasta el enlace | nada | [estado](../../.specs/frente4-alta-primer-viaje/estado.md) |
 | Frente 7: Flota diaria | main, desplegado sin ver | nada | [estado](../../.specs/frente7-flota-diaria/estado.md) |
 | Frente 6: publicar y repetir | main, desplegado sin ver | nada | [estado](../../.specs/frente6-publicar-repetir/estado.md) |
 | Elegir transportista | main, formas apagadas | `apply` de #1160; encender formas | [estado](../../.specs/asignacion-el-generador-elige/estado.md) |
-| MFA de admins (#1329) | PR abierto, flag apagado | paso 0, apply, enrolarse y encender el flag | [estado](../../.specs/mfa-admin-plataforma/estado.md) |
+| MFA de admins (#1329) | main, flag apagado | paso 0, apply, enrolarse y encender el flag | [estado](../../.specs/mfa-admin-plataforma/estado.md) |
 | Frente 5: dos servicios | main, desplegado sin ver | nada | [estado](../../.specs/frente5-dos-servicios/estado.md) |
 | Frentes 1, 2, 3 y 8 | main, desplegados | nada | [estado](../../.specs/rediseno-frentes-1-2-3-8/estado.md) |
 | Vista en vivo: motor y zoom | main, desplegado sin ver | nada | [estado](../../.specs/indicador-motor-en-vivo/estado.md) |
 | Booster Fleet y servicios | prod | nada | [estado](../../.specs/booster-fleet/estado.md) |
 | Certificados | prod (reemisión) | nada | [estado](../../.specs/certificados/estado.md) |
-| Huella: fuente única (#1330) | PR abierto | nada | [estado](../../.specs/huella-fuente-unica/estado.md) |
+| Huella: fuente única (#1330) | main, en el release pendiente | nada | [estado](../../.specs/huella-fuente-unica/estado.md) |
 | Alta desde el panel | main, condición 1 sin cumplir | nada | [estado](../../.specs/alta-desde-panel-admin/estado.md) |
 | Ruta, parada y servicio | spec aceptada, sin código | nada | [estado](../../.specs/ruta-parada-servicio/estado.md) |
 | Programa TRL 10 | 11 de 30 criterios | E2 a E8 | [estado](../../.specs/trl10/estado.md) |
@@ -35,7 +35,7 @@ Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`opera
 ## Esperan al PO
 
 1. `terraform apply` del Scheduler `cierre-plazos-asignacion` (#1160; una alta, sin IAM). Elegir transportista.
-2. Pedir o no el release de #1311 y #1315. Combustible.
+2. Aprobar el release del 2026-12-13; antes, el paso 0 del runbook de MFA (2FA por SMS).
 3. Resolver desde el panel las tres desviaciones del borde de la ventana (D3). Combustible.
 4. Encender las formas de asignación en `ASIGNACION_FORMAS_ACTIVAS`. Elegir transportista.
 5. Fijar el plazo de respuesta de Solicitar acceso («Atrasadas» depende de él). Frentes 4 y 10.
