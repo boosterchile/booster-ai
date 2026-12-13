@@ -321,6 +321,17 @@ resource "google_secret_manager_secret_version" "database_url" {
 
   lifecycle {
     create_before_destroy = true
+    # Con secret_data_wo Terraform no ve cambios en la URL. Si se recrea la
+    # instancia (IP nueva), la base o el usuario (que al crearse recibe la
+    # contraseña efímera de esa apply), la versión se recrea en la misma apply
+    # con los datos nuevos. Un reemplazo del usuario que no cambie su id (p. ej.
+    # solo `type`) no lo dispara: si el plan muestra replace de
+    # google_sql_user.app, subir también pg_app_password_version.
+    replace_triggered_by = [
+      google_sql_database_instance.main.private_ip_address,
+      google_sql_database.booster_ai.id,
+      google_sql_user.app.id,
+    ]
   }
 }
 

@@ -362,10 +362,13 @@ resource "google_service_account_iam_member" "wif_to_deployer" {
   member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.environment/${local.github_deploy_environment}"
 
   # El member nuevo es otro binding: se crea antes de borrar el anterior para
-  # que no haya un instante sin ninguno.
+  # que no haya un instante sin ninguno. depends_on: el atributo
+  # `environment` solo existe cuando el provider ya tiene el mapping nuevo; si
+  # el update del provider falla, el apply se corta antes de tocar el binding.
   lifecycle {
     create_before_destroy = true
   }
+  depends_on = [google_iam_workload_identity_pool_provider.github]
 }
 
 # -----------------------------------------------------------------------------
@@ -430,9 +433,11 @@ resource "google_service_account_iam_member" "wif_to_drift" {
   role               = "roles/iam.workloadIdentityUser"
   member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.workflow/${local.github_drift_workflow_ref}"
 
+  # Igual que wif_to_deployer: después del mapping nuevo del provider.
   lifecycle {
     create_before_destroy = true
   }
+  depends_on = [google_iam_workload_identity_pool_provider.github]
 }
 
 # -----------------------------------------------------------------------------
