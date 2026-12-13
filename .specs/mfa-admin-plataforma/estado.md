@@ -14,6 +14,9 @@ Actualizado: 2026-12-13 · rama `feat/mfa-admin-plataforma`
 - infra: TOTP habilitado en Identity Platform; variable `mfa_admin_plataforma_obligatorio` (default false) → env del api.
 - web: enrolamiento TOTP con QR en `/app/perfil` (reemplaza SMS); código TOTP en el login con correo.
 - web: 403 `mfa_requerido` lleva a `/app/perfil?mfa=requerido`.
+- web: la sección de dos pasos es solo para admins; cambiar o vincular contraseña pide el código si hay TOTP.
+- Revisión independiente hecha; hallazgos aplicados (ver decision log de la spec).
+- `pnpm run ci` completo: rc=0.
 - runbook: `docs/runbooks/mfa-admin-plataforma.md` (orden de activación y recuperación).
 
 ## Sin verificar
@@ -21,6 +24,8 @@ Actualizado: 2026-12-13 · rama `feat/mfa-admin-plataforma`
 - `terraform plan` / `apply` en staging y prod (sin credenciales en esta sesión).
 - Enrolamiento y login TOTP contra Identity Platform real (los tests mockean el SDK de Firebase).
 - Que el ID token posterior al enrolamiento traiga `sign_in_second_factor` sin volver a entrar.
+- Que «Olvidé mi contraseña» le cree contraseña al admin del bootstrap (cuenta sin contraseña).
+- Si hoy hay cuentas con factor SMS o PHONE_SMS activo en Identity Platform.
 
 ## Fuera de alcance
 
