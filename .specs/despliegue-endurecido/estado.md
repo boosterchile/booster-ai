@@ -1,0 +1,32 @@
+# Estado: despliegue-endurecido
+
+- Rama: `fix/despliegue-endurecido` (desde `main` `acea5057`). Sin push ni PR: los abre el coordinador.
+- Fecha: 2026-12-13.
+
+## Hecho (código)
+
+- A. WIF: provider exige repo + `refs/heads/main` (+ `repository_id` opcional). Deployer por Environment; drift por workflow.
+- B. Deployer: `run.admin` → `run.developer`; `storage.objectAdmin` sale del proyecto; `objectViewer` sobre `_cloudbuild`.
+- B. `release.yml` y `release-on-request.yml` pasan `--gcs-source-staging-dir` (sin `storage.buckets.list`).
+- B. Contraseña de `booster_app` fuera del state: `ephemeral random_password`, `password_wo`, `secret_data_wo`.
+- C. cursor-agent: fuera el bucket de state, `run.developer` sobre el api y actAs sobre el runtime.
+- D. `deploy-api` promueve por nombre la revisión de `canary-verify` (`promote_canary_revision.sh`).
+- Runbook: `docs/runbooks/despliegue-endurecido.md` (plan esperado, orden, rollout, verificación, vuelta atrás).
+
+## Verificado aquí
+
+- `terraform fmt -check -recursive` y `terraform validate` (TF 1.17.3, google 6.50.0, random 3.9.1): OK.
+- `python3 -m unittest discover -s scripts/deploy -p '*_test.py'`: 92 OK (8 nuevos; rojo antes del script).
+- `shellcheck`, `check-adr-numbering`, `spec-canonical-drift`: OK.
+
+## Pendiente (PO)
+
+- Criterios 4 a 10: plan, apply y verificación en staging y luego prod (runbook §2–§9).
+- Quitar a mano `storage.admin` y `serviceUsageAdmin` del deployer en prod (runbook §8).
+- Decidir sobre la llave de cursor-agent (ADR-086 §1), su rol de Scheduler y su actAs sobre el cron.
+
+## Sin verificar
+
+- La expresión CEL `has(assertion.environment)` del mapping y el `@` en el valor del principalSet de drift:
+  no hay validador CEL offline aquí; se prueban con el apply de staging y §9 del runbook.
+- Que `run.developer` alcance para todo el pipeline contra GCP real.
