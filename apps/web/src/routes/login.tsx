@@ -1,13 +1,16 @@
 import { Button } from '@booster-ai/ui-components';
 import { Navigate, useNavigate, useSearch } from '@tanstack/react-router';
 import type { FirebaseError } from 'firebase/app';
+import type { MultiFactorResolver } from 'firebase/auth';
 import { LogIn, Mail } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { FormField, inputClass } from '../components/FormField.js';
+import { CodigoSegundoFactor } from '../components/login/CodigoSegundoFactor.js';
 import { LoginUniversal } from '../components/login/LoginUniversal.js';
 import {
   requestPasswordReset,
+  resolverSegundoFactorDeIngreso,
   signInWithEmail,
   signInWithGoogle,
   signUpWithEmail,
@@ -46,6 +49,9 @@ const EMPTY_VALUES: LoginFormValues = { name: '', email: '', password: '' };
  * gateada por admin — W1.3), navegamos ahí en vez de a `/app` para no perder
  * el destino original. `safeRedirectTarget` valida que sea un path relativo
  * propio (nunca una URL externa) antes de usarlo — mitigación de open-redirect.
+ *
+ * `.specs/mfa-admin-plataforma`: si la cuenta (correo o Google) tiene app
+ * autenticadora, Firebase pide el código y se muestra `CodigoSegundoFactor`.
  */
 export function LoginRoute() {
   const { user, loading } = useAuth();
@@ -55,6 +61,7 @@ export function LoginRoute() {
   const postLoginTarget = safeRedirectTarget(search.redirect) ?? '/app';
   const [mode, setMode] = useState<Mode>('sign-in');
   const [resetSent, setResetSent] = useState(false);
+  const [resolverMfa, setResolverMfa] = useState<MultiFactorResolver | null>(null);
 
   // Si el flag está ON y el user NO forzó legacy, ruta al flow universal.
   // Re-evaluamos esto tras `user`/loading checks debajo para mantener la
@@ -118,12 +125,45 @@ export function LoginRoute() {
     return <LoginUniversal />;
   }
 
+  if (resolverMfa) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-neutral-50 p-4">
+        <div className="w-full max-w-sm">
+          <h1 className="font-bold text-2xl text-neutral-900 tracking-tight">
+            Verificación en dos pasos
+          </h1>
+          <CodigoSegundoFactor
+            resolver={resolverMfa}
+            onExito={() => {
+              setResolverMfa(null);
+              void navigate({ to: postLoginTarget, href: postLoginTarget });
+            }}
+            onCancelar={() => setResolverMfa(null)}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  /** Si el ingreso pide el código de la app autenticadora, pasa a esa pantalla. */
+  function pidioSegundoFactor(err: unknown): boolean {
+    const resolver = resolverSegundoFactorDeIngreso(err);
+    if (!resolver) {
+      return false;
+    }
+    setResolverMfa(resolver);
+    return true;
+  }
+
   async function handleGoogleSignIn() {
     setResetSent(false);
     try {
       await signInWithGoogle();
       void navigate({ to: postLoginTarget, href: postLoginTarget });
     } catch (err) {
+      if (pidioSegundoFactor(err)) {
+        return;
+      }
       const code = (err as FirebaseError).code;
       const message = (err as FirebaseError).message;
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
@@ -176,6 +216,9 @@ export function LoginRoute() {
         setResetSent(true);
       }
     } catch (err) {
+      if (pidioSegundoFactor(err)) {
+        return;
+      }
       const code = (err as FirebaseError).code;
       const message = (err as FirebaseError).message;
       setError('root', {

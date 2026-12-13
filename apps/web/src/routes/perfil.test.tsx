@@ -17,8 +17,11 @@ vi.mock('../components/ProtectedRoute.js', () => ({
   ),
 }));
 
+let search: Record<string, unknown> = {};
+
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, ...props }: { children: ReactNode }) => <a {...props}>{children}</a>,
+  useSearch: () => search,
 }));
 
 vi.mock('../components/Layout.js', () => ({
@@ -40,8 +43,8 @@ vi.mock('../components/profile/AuthProvidersSection.js', () => ({
 }));
 
 vi.mock('../components/profile/TwoFactorSection.js', () => ({
-  TwoFactorSection: (props: { initialPhoneE164?: string | null }) => (
-    <div data-testid="two-factor" data-phone={props.initialPhoneE164 ?? ''} />
+  TwoFactorSection: (props: { mfaRequerido?: boolean }) => (
+    <div data-testid="two-factor" data-mfa-requerido={String(props.mfaRequerido ?? false)} />
   ),
 }));
 
@@ -73,27 +76,43 @@ describe('PerfilRoute', () => {
     expect(container.querySelector('[data-testid="profile-form"]')).toBeNull();
   });
 
-  it('contexto onboarded → renderiza Layout + ProfileForm + AuthProviders + TwoFactor', () => {
+  it('contexto onboarded → renderiza Layout + ProfileForm + AuthProviders', () => {
+    search = {};
     providedContext = { kind: 'onboarded', me: makeMe() };
     render(<PerfilRoute />);
     expect(screen.getByTestId('layout')).toHaveAttribute('data-title', 'Mi cuenta');
     expect(screen.getByTestId('profile-form')).toHaveAttribute('data-name', 'Felipe Vicencio');
     expect(screen.getByTestId('auth-providers')).toBeInTheDocument();
-    expect(screen.getByTestId('two-factor')).toHaveAttribute('data-phone', '+56912345678');
   });
 
-  it('whatsapp null + phone presente → TwoFactor recibe phone como fallback', () => {
-    providedContext = { kind: 'onboarded', me: makeMe({ whatsapp_e164: null }) };
+  // `.specs/mfa-admin-plataforma`: el MFA es solo del personal Booster. Quien
+  // entra con RUT + clave no puede enrolar (correo sintético, custom token).
+  it('usuario que no es admin de plataforma → sin sección de dos pasos', () => {
+    search = {};
+    providedContext = { kind: 'onboarded', me: makeMe() };
     render(<PerfilRoute />);
-    expect(screen.getByTestId('two-factor')).toHaveAttribute('data-phone', '+56912345678');
+    expect(screen.queryByTestId('two-factor')).toBeNull();
   });
 
-  it('whatsapp y phone null → TwoFactor recibe string vacío', () => {
-    providedContext = {
-      kind: 'onboarded',
-      me: makeMe({ whatsapp_e164: null, phone: null }),
-    };
+  it('admin de plataforma → sección de dos pasos sin aviso', () => {
+    search = {};
+    providedContext = { kind: 'onboarded', me: makeMe({ is_platform_admin: true }) };
     render(<PerfilRoute />);
-    expect(screen.getByTestId('two-factor')).toHaveAttribute('data-phone', '');
+    expect(screen.getByTestId('two-factor')).toHaveAttribute('data-mfa-requerido', 'false');
+  });
+
+  // `.specs/mfa-admin-plataforma` SC11: el api pidió el segundo factor.
+  it('?mfa=requerido → la sección de dos pasos recibe el aviso', () => {
+    search = { mfa: 'requerido' };
+    providedContext = { kind: 'onboarded', me: makeMe({ is_platform_admin: true }) };
+    render(<PerfilRoute />);
+    expect(screen.getByTestId('two-factor')).toHaveAttribute('data-mfa-requerido', 'true');
+  });
+
+  it('otro valor de mfa → sin aviso', () => {
+    search = { mfa: 'otro' };
+    providedContext = { kind: 'onboarded', me: makeMe({ is_platform_admin: true }) };
+    render(<PerfilRoute />);
+    expect(screen.getByTestId('two-factor')).toHaveAttribute('data-mfa-requerido', 'false');
   });
 });

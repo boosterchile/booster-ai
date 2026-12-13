@@ -162,3 +162,29 @@ describe('EMAIL_OUTBOX_DIR — buzón en disco del E2E (frente 4, criterio 7)', 
     expect(JSON.stringify(con.error?.issues)).toContain('EMAIL_OUTBOX_DIR');
   });
 });
+
+describe('MFA_ADMIN_PLATAFORMA_OBLIGATORIO — default seguro (.specs/mfa-admin-plataforma SC8)', () => {
+  it('false en production sin env var (se enciende tras enrolar a los admins)', async () => {
+    const config = await loadConfigWith({
+      NODE_ENV: 'production',
+      MFA_ADMIN_PLATAFORMA_OBLIGATORIO: undefined,
+    });
+    expect(config.MFA_ADMIN_PLATAFORMA_OBLIGATORIO).toBe(false);
+  });
+
+  it('true SOLO con MFA_ADMIN_PLATAFORMA_OBLIGATORIO=true explícito', async () => {
+    const config = await loadConfigWith({
+      NODE_ENV: 'production',
+      MFA_ADMIN_PLATAFORMA_OBLIGATORIO: 'true',
+    });
+    expect(config.MFA_ADMIN_PLATAFORMA_OBLIGATORIO).toBe(true);
+  });
+
+  it('el string "false" es false (anti-footgun z.coerce.boolean)', async () => {
+    const config = await loadConfigWith({
+      NODE_ENV: 'production',
+      MFA_ADMIN_PLATAFORMA_OBLIGATORIO: 'false',
+    });
+    expect(config.MFA_ADMIN_PLATAFORMA_OBLIGATORIO).toBe(false);
+  });
+});

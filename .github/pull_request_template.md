@@ -15,11 +15,10 @@
 - [ ] chore (mantenimiento)
 - [ ] security (fix de seguridad)
 
-## Spec + Plan + Skill
+## Spec y ADR
 
-- Spec: `docs/specs/<fecha>-<slug>.md` (si aplica)
+- Spec: `.specs/<slug>/spec.md` (si aplica)
 - ADR relevante: `docs/adr/<NNN>-<slug>.md`
-- Skill invocado: `skills/<name>/SKILL.md`
 
 ## Cambios
 
@@ -86,7 +85,3 @@ Por el reviewer (code-reviewer + security-auditor + sre-oncall según aplique):
 - [ ] Tests deterministas + edge cases
 - [ ] Performance (sin N+1, índices usados)
 - [ ] A11y (si hay UI)
-
----
-
-🤖 Generado siguiendo el flujo `/spec → /plan → /build → /test → /review → /ship` definido en `.claude/commands/`.

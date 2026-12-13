@@ -1,5 +1,6 @@
 import { env } from './env.js';
 import { firebaseAuth } from './firebase.js';
+import { esMfaRequerido, llevarAEnrolamientoMfa } from './mfa-requerido.js';
 
 /**
  * Cliente HTTP para hablar con apps/api. Auto-injecta:
@@ -247,6 +248,9 @@ async function request<T>(
       typeof payload.error === 'string'
         ? payload.error
         : undefined);
+    if (esMfaRequerido(res.status, errCode)) {
+      llevarAEnrolamientoMfa();
+    }
     throw new ApiError(res.status, errCode, payload, errMessage);
   }
 
@@ -271,6 +275,9 @@ async function requestBlob(path: string, init?: RequestInit): Promise<Blob> {
       typeof payload.code === 'string'
         ? payload.code
         : undefined;
+    if (esMfaRequerido(res.status, code)) {
+      llevarAEnrolamientoMfa();
+    }
     throw new ApiError(res.status, code, payload);
   }
   return await res.blob();

@@ -92,6 +92,14 @@ export interface AnalyzeFuelOptions {
    * (`.specs/desviaciones-borde-ventana`). Default: everything is reported.
    */
   reportFromMs?: number | undefined;
+  /**
+   * Default true: a cycle starts at the first 10 minutes with readings under
+   * `FULL_TANK_PCT`, once the level has settled after the refuel, so what the
+   * engine burns with the level stuck at the top stays out
+   * (`.specs/calibracion-combustible-dos-medidas`). False starts it a fixed
+   * time after the refuel, as before: the retrospective uses it to compare.
+   */
+  cyclesBelowFull?: boolean | undefined;
 }
 
 function isPartial(refuel: Stop): boolean {
@@ -147,11 +155,39 @@ function hasGap(trip: readonly FuelPoint[], fromMs: number, toMs: number): boole
   return toMs - last > DRIVING_CHECK_MAX_GAP_MS;
 }
 
+/**
+ * Start of the first 10 minutes of the cycle, from `fromMs` on, with readings
+ * under `FULL_TANK_PCT`. Null when the level does not leave the top before
+ * the cycle ends.
+ */
+function firstBelowFullMs(
+  cycle: readonly FuelPoint[],
+  fromMs: number,
+  endMs: number,
+): number | null {
+  let i = 0;
+  for (let t = fromMs; t + CYCLE_EDGE_MS < endMs; t += CYCLE_EDGE_MS) {
+    while (i < cycle.length && (cycle[i] as FuelPoint).tMs < t) {
+      i++;
+    }
+    let j = i;
+    while (j < cycle.length && (cycle[j] as FuelPoint).tMs <= t + CYCLE_EDGE_MS) {
+      j++;
+    }
+    const level = trimmedMeanLevel(cycle.slice(i, j));
+    if (level != null && level < FULL_TANK_PCT) {
+      return t;
+    }
+  }
+  return null;
+}
+
 function calibrate(
   points: readonly FuelPoint[],
   refuels: readonly Stop[],
   declaredCapacityL: number | null,
   records: readonly RefuelRecord[],
+  belowFull: boolean,
 ): Pick<
   Calibration,
   'litersPerPoint' | 'source' | 'cycles' | 'impliedCapacityL' | 'capacityMismatch'
@@ -160,9 +196,16 @@ function calibrate(
   for (let k = 0; k + 1 < refuels.length; k++) {
     const a = refuels[k] as Stop;
     const b = refuels[k + 1] as Stop;
-    const startMs = a.endMs + (isPartial(a) ? SETTLE_AFTER_PARTIAL_MS : CYCLE_START_AFTER_FULL_MS);
+    const settledMs =
+      a.endMs + (isPartial(a) ? SETTLE_AFTER_PARTIAL_MS : CYCLE_START_AFTER_FULL_MS);
     const endMs = b.startMs;
-    if (startMs >= endMs) {
+    if (settledMs >= endMs) {
+      continue;
+    }
+    const startMs = belowFull
+      ? firstBelowFullMs(pointsBetween(points, settledMs, endMs), settledMs, endMs)
+      : settledMs;
+    if (startMs == null) {
       continue;
     }
     const level0 = trimmedMeanLevel(pointsBetween(points, startMs, startMs + CYCLE_EDGE_MS));
@@ -532,6 +575,7 @@ export function analyzeFuel(points: readonly FuelPoint[], opts: AnalyzeFuelOptio
   const hasEngineCounter = points.some((p) => p.engineFuelL != null);
   const records = opts.records ?? [];
   const detected = detectStops(points);
+  const belowFull = opts.cyclesBelowFull !== false;
   // The small rises are checked with the litres per point the rises as detected
   // give; then the truck is calibrated again with the refuels that are left.
   const firstLpp = calibrate(
@@ -539,13 +583,14 @@ export function analyzeFuel(points: readonly FuelPoint[], opts: AnalyzeFuelOptio
     detected.filter((s) => s.kind === 'refuel'),
     opts.declaredCapacityL,
     records,
+    belowFull,
   ).litersPerPoint;
   const validated =
     hasEngineCounter && firstLpp != null && opts.validateSmallRises !== false
       ? detected.map((s) => (sustainedRefuel(points, s, firstLpp, records) ? s : asNormal(s)))
       : detected;
   const refuels = validated.filter((s) => s.kind === 'refuel');
-  const cal = calibrate(points, refuels, opts.declaredCapacityL, records);
+  const cal = calibrate(points, refuels, opts.declaredCapacityL, records, belowFull);
   const lpp = cal.litersPerPoint;
   const burnLpp = hasEngineCounter ? lpp : null;
   const stops =

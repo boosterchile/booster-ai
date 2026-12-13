@@ -8,6 +8,9 @@ la VPC del proyecto. El pod resuelve el host del tag a private.googleapis.com
 (199.36.153.8): el DNS público de *.run.app sale por Cloud NAT y el ingress
 INTERNAL_LOAD_BALANCER responde 404.
 
+Con --window-seconds 0 (staging, sin ventana; ADR-099) el plan sale de una
+vez, sin repartir.
+
 Escribe el resultado en --result-out (por defecto /workspace/canary-probe.json):
 respuestas 5xx, timeouts y errores de conexión. canary-verify aborta si la
 sonda llegó a la app y vio esos errores, o si fallaron el camino directo y
@@ -691,7 +694,8 @@ def main(argv: list[str] | None = None) -> int:
     if not url_es_del_tag(args.url, args.tag):
         print('canary-probe: URL no es la del tag', file=sys.stderr)
         return 1
-    if args.min_requests < 0 or args.window_seconds < 1:
+    # Ventana 0 (staging): el plan sale de una vez, sin repartir.
+    if args.min_requests < 0 or args.window_seconds < 0:
         print('canary-probe: ventana o mínimo inválido', file=sys.stderr)
         return 1
     total = cantidad_a_enviar(args.min_requests)

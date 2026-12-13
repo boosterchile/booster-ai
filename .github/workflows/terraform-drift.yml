@@ -11,7 +11,8 @@
 #    READ-ONLY `terraform-drift@` (iam.tf): roles/viewer + un custom role acotado
 #    (redis.getAuthString + iap.getIamPolicy, los 2 reads que viewer no incluye y
 #    que un plan completo necesita). NO se le da write. Email hardcodeado abajo
-#    (no es secreto). El binding workloadIdentityUser lo limita a este repo.
+#    (no es secreto). El binding workloadIdentityUser lo limita a este archivo
+#    de workflow en refs/heads/main (iam.tf, spec despliegue-endurecido).
 #  - billing_account: `var.billing_account` es opcional para el check — el
 #    proyecto lo tiene en `ignore_changes` (project.tf), así que si la var está
 #    vacía no genera falso diff ni intenta desvincular billing.

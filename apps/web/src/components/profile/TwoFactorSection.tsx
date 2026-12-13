@@ -1,251 +1,369 @@
 import { Button } from '@booster-ai/ui-components';
-import type { Auth } from 'firebase/auth';
-import { Loader2, ShieldCheck, ShieldOff, Smartphone } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import type { Auth, TotpSecret } from 'firebase/auth';
+import { Copy, KeyRound, Loader2, LogOut, ShieldCheck, ShieldOff } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
+import { type FormEvent, useEffect, useState } from 'react';
+import { signOutUser } from '../../hooks/use-auth.js';
 import { firebaseAuth } from '../../lib/firebase.js';
+import { logger } from '../../lib/logger.js';
 import {
-  type EnrollResult,
-  enrollPhoneAsSecondFactor,
-  listEnrolledSecondFactors,
-  unenrollSecondFactor,
+  type FactorEnrolado,
+  type MotivoFalla,
+  completarEnrolamientoTotp,
+  enviarVerificacionCorreo,
+  iniciarEnrolamientoTotp,
+  listarFactores,
+  mensajeDeFalla,
+  quitarFactor,
 } from '../../lib/two-factor.js';
 
 /**
- * Sección "Autenticación de dos factores" en /perfil.
+ * Sección «Verificación en dos pasos» de `/app/perfil`
+ * (`.specs/mfa-admin-plataforma`).
  *
- * Estado (ADR-028 §"Acciones derivadas §6"):
- *  - 2FA es **opcional**, no enforced. Mejora la postura de seguridad
- *    para users que lo activen voluntariamente.
- *  - Pre-requisito de cobro (ADR-027 v2): cuando se active comisión real,
- *    los users con role `dueno` o `admin` deberían tener 2FA enrollment
- *    obligatorio. Esto se enforza en backend en ese momento (no acá).
+ * Enrola una app autenticadora (TOTP): genera el secreto, muestra el QR y la
+ * clave para copiar, pide el primer código y completa el enrolamiento. Desde
+ * ahí, el ingreso con correo pide el código de la app.
+ *
+ * El api exige el factor a los admins de plataforma solo con
+ * `MFA_ADMIN_PLATAFORMA_OBLIGATORIO` encendido. Cuando una llamada responde
+ * 403 `mfa_requerido`, la web trae al admin acá con `?mfa=requerido`
+ * (`mfaRequerido`), y la sección explica qué hacer.
  */
+
+interface Enrolamiento {
+  secreto: TotpSecret;
+  claveSecreta: string;
+  urlQr: string;
+}
+
+async function cerrarSesionYVolverAEntrar(): Promise<void> {
+  await signOutUser();
+  window.location.assign('/login?tipo=booster');
+}
+
+/** Motivos de falla que se resuelven cerrando sesión y entrando con correo. */
+function pideVolverAEntrar(motivo: MotivoFalla): boolean {
+  return motivo === 'sesion_antigua' || motivo === 'primer_factor_no_soportado';
+}
+
 export function TwoFactorSection({
-  initialPhoneE164,
   authOverride,
+  mfaRequerido = false,
+  onCerrarSesion = cerrarSesionYVolverAEntrar,
 }: {
-  /** Teléfono pre-rellenado del perfil del user (opcional). */
-  initialPhoneE164?: string | null;
   /** Override Auth para tests (default: firebaseAuth singleton). */
   authOverride?: Auth;
+  /** El api respondió 403 `mfa_requerido` y la web trajo al usuario acá. */
+  mfaRequerido?: boolean;
+  /** Override para tests: cierra la sesión y lleva al login con correo. */
+  onCerrarSesion?: () => Promise<void>;
 }) {
   const auth = authOverride ?? firebaseAuth;
-  const [enrolledFactors, setEnrolledFactors] = useState<
-    Array<{ uid: string; displayName: string | null; factorId: string }>
-  >([]);
-  const [phone, setPhone] = useState(initialPhoneE164 ?? '');
-  const [smsCodePromptVisible, setSmsCodePromptVisible] = useState(false);
-  const [smsCode, setSmsCode] = useState('');
-  const [smsCodeResolver, setSmsCodeResolver] = useState<((v: string | null) => void) | null>(null);
-  const [enrolling, setEnrolling] = useState(false);
-  const [unenrolling, setUnenrolling] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+  const [factores, setFactores] = useState<FactorEnrolado[]>([]);
+  const [enrolamiento, setEnrolamiento] = useState<Enrolamiento | null>(null);
+  const [codigo, setCodigo] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+  const [quitando, setQuitando] = useState<string | null>(null);
+  const [falla, setFalla] = useState<{ motivo: MotivoFalla; texto: string } | null>(null);
+  const [exito, setExito] = useState<string | null>(null);
+  const [claveCopiada, setClaveCopiada] = useState(false);
 
   useEffect(() => {
-    setEnrolledFactors(listEnrolledSecondFactors({ auth }));
+    setFactores(listarFactores(auth));
   }, [auth]);
 
-  function promptSmsCode(): Promise<string | null> {
-    return new Promise<string | null>((resolve) => {
-      setSmsCodeResolver(() => resolve);
-      setSmsCode('');
-      setSmsCodePromptVisible(true);
-    });
+  const tieneTotp = factores.some((f) => f.factorId === 'totp');
+
+  function mostrarFalla(motivo: MotivoFalla, texto = mensajeDeFalla(motivo)) {
+    setExito(null);
+    setFalla({ motivo, texto });
   }
 
-  function handleSmsCodeConfirm() {
-    if (smsCodeResolver) {
-      smsCodeResolver(smsCode || null);
-      setSmsCodeResolver(null);
-      setSmsCodePromptVisible(false);
+  async function handleIniciar() {
+    setFalla(null);
+    setExito(null);
+    setOcupado(true);
+    try {
+      const r = await iniciarEnrolamientoTotp(auth);
+      if (r.ok) {
+        setEnrolamiento({ secreto: r.secreto, claveSecreta: r.claveSecreta, urlQr: r.urlQr });
+        setCodigo('');
+        setClaveCopiada(false);
+      } else {
+        mostrarFalla(r.motivo);
+      }
+    } finally {
+      setOcupado(false);
     }
   }
 
-  function handleSmsCodeCancel() {
-    if (smsCodeResolver) {
-      smsCodeResolver(null);
-      setSmsCodeResolver(null);
-      setSmsCodePromptVisible(false);
-    }
-  }
-
-  async function handleEnroll() {
-    setError(null);
-    setSuccess(null);
-    if (!/^\+\d{8,15}$/.test(phone)) {
-      setError('Teléfono inválido. Formato esperado: +56912345678');
+  async function handleActivar(e: FormEvent) {
+    e.preventDefault();
+    if (!enrolamiento) {
       return;
     }
-    setEnrolling(true);
+    setFalla(null);
+    setExito(null);
+    if (!/^\d{6}$/.test(codigo)) {
+      mostrarFalla('codigo_invalido', 'Ingresa los 6 dígitos que muestra tu app.');
+      return;
+    }
+    setOcupado(true);
     try {
-      const result: EnrollResult = await enrollPhoneAsSecondFactor({
-        auth,
-        phoneE164: phone,
-        recaptchaContainerId: 'recaptcha-container-2fa',
-        promptSmsCode,
-      });
-      if (result.ok) {
-        setSuccess('2FA activado correctamente.');
-        setEnrolledFactors(listEnrolledSecondFactors({ auth }));
+      const r = await completarEnrolamientoTotp({ auth, secreto: enrolamiento.secreto, codigo });
+      if (r.ok) {
+        setEnrolamiento(null);
+        setCodigo('');
+        setFactores(listarFactores(auth));
+        setExito(
+          'Listo. Desde ahora, al entrar con tu correo y tu clave te pediremos el código de tu app.',
+        );
       } else {
-        setError(reasonToMessage(result.reason));
+        mostrarFalla(r.motivo);
       }
     } finally {
-      setEnrolling(false);
+      setOcupado(false);
     }
   }
 
-  async function handleUnenroll(factorUid: string) {
-    setError(null);
-    setSuccess(null);
-    setUnenrolling(factorUid);
+  function handleCancelar() {
+    setEnrolamiento(null);
+    setCodigo('');
+    setFalla(null);
+  }
+
+  async function handleCopiar() {
+    if (!enrolamiento) {
+      return;
+    }
     try {
-      const result = await unenrollSecondFactor({ auth, factorUid });
-      if (result.ok) {
-        setSuccess('Factor desactivado.');
-        setEnrolledFactors(listEnrolledSecondFactors({ auth }));
+      await navigator.clipboard.writeText(enrolamiento.claveSecreta);
+      setClaveCopiada(true);
+    } catch (err) {
+      logger.warn(
+        { err: err instanceof Error ? err.message : String(err) },
+        'no se pudo copiar la clave TOTP',
+      );
+      mostrarFalla('desconocido', 'No pudimos copiar la clave. Selecciónala y cópiala a mano.');
+    }
+  }
+
+  async function handleQuitar(factorUid: string) {
+    setFalla(null);
+    setExito(null);
+    setQuitando(factorUid);
+    try {
+      const r = await quitarFactor({ auth, factorUid });
+      if (r.ok) {
+        setFactores(listarFactores(auth));
+        setExito('Quitaste la app autenticadora.');
       } else {
-        setError('No se pudo desactivar el factor. Intenta de nuevo.');
+        mostrarFalla(r.motivo);
       }
     } finally {
-      setUnenrolling(null);
+      setQuitando(null);
+    }
+  }
+
+  async function handleCerrarSesion() {
+    try {
+      await onCerrarSesion();
+    } catch (err) {
+      logger.error(
+        { err: err instanceof Error ? err.message : String(err) },
+        'no se pudo cerrar la sesión desde la verificación en dos pasos',
+      );
+      mostrarFalla('desconocido');
+    }
+  }
+
+  async function handleVerificarCorreo() {
+    setOcupado(true);
+    try {
+      const r = await enviarVerificacionCorreo(auth);
+      if (r.ok) {
+        setFalla(null);
+        setExito(
+          'Te enviamos el enlace de verificación a tu correo. Ábrelo y vuelve a configurar la app.',
+        );
+      } else {
+        mostrarFalla(r.motivo);
+      }
+    } finally {
+      setOcupado(false);
     }
   }
 
   return (
-    <section className="mt-8 rounded-lg border border-neutral-200 bg-white p-6 shadow-sm">
+    <section
+      id="seguridad"
+      className="mt-8 rounded-lg border border-neutral-200 bg-white p-6 shadow-sm"
+    >
       <header className="flex items-center gap-2">
         <ShieldCheck className="h-5 w-5 text-neutral-700" aria-hidden />
-        <h2 className="font-semibold text-lg text-neutral-900">Autenticación en dos pasos</h2>
+        <h2 className="font-semibold text-lg text-neutral-900">Verificación en dos pasos</h2>
       </header>
       <p className="mt-2 text-neutral-600 text-sm">
-        Agrega un código por SMS al iniciar sesión. Reduce el riesgo de acceso indebido si tu
-        contraseña es expuesta.
+        Al entrar con tu correo y tu clave te pedimos además un código de una app autenticadora
+        (Google Authenticator, Microsoft Authenticator, 1Password u otra). Así nadie entra a tu
+        cuenta solo con tu clave.
       </p>
 
-      {/* Container del reCAPTCHA invisible — Firebase lo monta acá al verifyPhoneNumber */}
-      <div id="recaptcha-container-2fa" className="hidden" />
+      {mfaRequerido && (
+        // biome-ignore lint/a11y/useSemanticElements: <output> solo admite contenido de frase y el aviso lleva párrafos y un botón.
+        <div
+          role="status"
+          className="mt-4 rounded border border-amber-300 bg-amber-50 p-3 text-amber-900 text-sm"
+        >
+          {tieneTotp ? (
+            <>
+              <p>
+                Ya tienes una app autenticadora configurada, pero esta sesión no usó el código.
+                Cierra sesión y vuelve a entrar con tu correo, tu clave y el código de la app.
+              </p>
+              <Button variant="secondary" size="sm" className="mt-2" onClick={handleCerrarSesion}>
+                <LogOut className="h-3 w-3" aria-hidden />
+                Cerrar sesión
+              </Button>
+            </>
+          ) : (
+            <p>
+              El panel de Booster exige verificación en dos pasos. Configura tu app autenticadora
+              para continuar; después cierra sesión y vuelve a entrar con tu correo.
+            </p>
+          )}
+        </div>
+      )}
 
-      {enrolledFactors.length > 0 ? (
+      {factores.length > 0 ? (
         <ul className="mt-4 space-y-2">
-          {enrolledFactors.map((f) => (
+          {factores.map((f) => (
             <li
               key={f.uid}
               className="flex items-center justify-between rounded border border-neutral-200 bg-neutral-50 px-3 py-2"
             >
               <span className="flex items-center gap-2 text-neutral-800 text-sm">
-                <Smartphone className="h-4 w-4" aria-hidden />
-                {f.displayName ?? 'Teléfono'} ({f.factorId})
+                <KeyRound className="h-4 w-4" aria-hidden />
+                {f.displayName ?? (f.factorId === 'totp' ? 'App autenticadora' : f.factorId)}
               </span>
               <Button
                 variant="danger"
                 size="sm"
-                onClick={() => handleUnenroll(f.uid)}
-                disabled={unenrolling === f.uid}
+                onClick={() => handleQuitar(f.uid)}
+                disabled={quitando === f.uid}
               >
-                {unenrolling === f.uid ? (
+                {quitando === f.uid ? (
                   <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
                 ) : (
                   <ShieldOff className="h-3 w-3" aria-hidden />
                 )}
-                Desactivar
+                Quitar
               </Button>
             </li>
           ))}
         </ul>
       ) : (
         <p className="mt-4 text-neutral-500 text-sm italic">
-          No tienes 2FA activado. Activa SMS para mayor seguridad.
+          Todavía no tienes una app autenticadora configurada.
         </p>
       )}
 
-      <div className="mt-6 border-neutral-200 border-t pt-4">
-        <label htmlFor="2fa-phone" className="block font-medium text-neutral-700 text-sm">
-          Tu teléfono (formato E.164)
-        </label>
-        <input
-          id="2fa-phone"
-          type="tel"
-          value={phone}
-          onChange={(e) => setPhone(e.target.value)}
-          placeholder="+56912345678"
-          className="mt-1 block w-full rounded border border-neutral-300 px-3 py-2 text-sm focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
-        />
-        <Button variant="primary" onClick={handleEnroll} disabled={enrolling} className="mt-3">
-          {enrolling ? (
+      {!tieneTotp && !enrolamiento && (
+        <Button variant="primary" onClick={handleIniciar} disabled={ocupado} className="mt-4">
+          {ocupado ? (
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
           ) : (
             <ShieldCheck className="h-4 w-4" aria-hidden />
           )}
-          Activar 2FA por SMS
+          Configurar app autenticadora
         </Button>
-      </div>
+      )}
 
-      {error && (
+      {enrolamiento && (
+        <form onSubmit={handleActivar} noValidate className="mt-6 border-neutral-200 border-t pt-4">
+          <p className="text-neutral-700 text-sm">
+            1. Abre tu app autenticadora y escanea este código QR.
+          </p>
+          <div className="mt-3 inline-block rounded border border-neutral-200 bg-white p-3">
+            <QRCodeSVG
+              value={enrolamiento.urlQr}
+              size={176}
+              role="img"
+              aria-label="Código QR para agregar Booster a tu app autenticadora"
+            />
+          </div>
+          <p className="mt-3 text-neutral-700 text-sm">
+            ¿No puedes escanearlo? Escribe esta clave en la app:
+          </p>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <code className="rounded bg-neutral-100 px-2 py-1 font-mono text-neutral-900 text-sm tracking-wider">
+              {enrolamiento.claveSecreta}
+            </code>
+            <Button variant="secondary" size="sm" onClick={handleCopiar}>
+              <Copy className="h-3 w-3" aria-hidden />
+              Copiar clave
+            </Button>
+            {claveCopiada && <span className="text-green-700 text-xs">Clave copiada.</span>}
+          </div>
+
+          <label htmlFor="totp-codigo" className="mt-4 block text-neutral-700 text-sm">
+            2. Ingresa el código que muestra la app.
+          </label>
+          <input
+            id="totp-codigo"
+            aria-label="Código de 6 dígitos"
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            value={codigo}
+            onChange={(e) => setCodigo(e.target.value.trim())}
+            placeholder="123456"
+            className="mt-1 block w-40 rounded border border-neutral-300 px-3 py-2 text-center font-mono text-lg tracking-widest focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
+          />
+          <div className="mt-3 flex gap-2">
+            <Button variant="primary" type="submit" disabled={ocupado}>
+              {ocupado && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+              Activar
+            </Button>
+            <Button variant="secondary" onClick={handleCancelar} disabled={ocupado}>
+              Cancelar
+            </Button>
+          </div>
+        </form>
+      )}
+
+      {falla && (
         <div
           role="alert"
           className="mt-4 rounded border border-red-300 bg-red-50 p-3 text-red-800 text-sm"
         >
-          {error}
+          <p>{falla.texto}</p>
+          {falla.motivo === 'correo_sin_verificar' && (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="mt-2"
+              onClick={handleVerificarCorreo}
+              disabled={ocupado}
+            >
+              Enviar correo de verificación
+            </Button>
+          )}
+          {pideVolverAEntrar(falla.motivo) && (
+            <Button variant="secondary" size="sm" className="mt-2" onClick={handleCerrarSesion}>
+              <LogOut className="h-3 w-3" aria-hidden />
+              Cerrar sesión
+            </Button>
+          )}
         </div>
       )}
-      {success && (
+      {exito && (
         <output className="mt-4 block rounded border border-green-300 bg-green-50 p-3 text-green-800 text-sm">
-          {success}
+          {exito}
         </output>
-      )}
-
-      {smsCodePromptVisible && (
-        <dialog
-          open
-          aria-modal="true"
-          aria-labelledby="sms-code-prompt-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
-        >
-          <div className="w-full max-w-sm rounded-lg bg-white p-6 shadow-lg">
-            <h3 id="sms-code-prompt-title" className="font-semibold text-lg text-neutral-900">
-              Código SMS
-            </h3>
-            <p className="mt-2 text-neutral-600 text-sm">
-              Ingresa el código que enviamos a {phone}.
-            </p>
-            <input
-              type="text"
-              inputMode="numeric"
-              pattern="[0-9]*"
-              autoComplete="one-time-code"
-              value={smsCode}
-              onChange={(e) => setSmsCode(e.target.value)}
-              placeholder="123456"
-              className="mt-3 block w-full rounded border border-neutral-300 px-3 py-2 text-center text-lg tracking-widest focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
-            />
-            <div className="mt-4 flex justify-end gap-2">
-              <Button variant="secondary" onClick={handleSmsCodeCancel}>
-                Cancelar
-              </Button>
-              <Button variant="primary" onClick={handleSmsCodeConfirm} disabled={!smsCode}>
-                Confirmar
-              </Button>
-            </div>
-          </div>
-        </dialog>
       )}
     </section>
   );
-}
-
-function reasonToMessage(reason: string): string {
-  switch (reason) {
-    case 'no_user':
-      return 'Necesitas estar logueado para activar 2FA.';
-    case 'phone_invalid':
-      return 'Teléfono inválido. Formato esperado: +56912345678';
-    case 'sms_cancelled':
-      return 'Cancelaste el ingreso del código SMS.';
-    case 'sms_invalid':
-      return 'El código SMS es incorrecto. Intenta de nuevo.';
-    default:
-      return 'Ocurrió un error. Intenta más tarde.';
-  }
 }

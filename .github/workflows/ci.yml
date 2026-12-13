@@ -9,6 +9,9 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Cola de merge de GitHub: prueba cada PR sobre main más los PRs que tiene
+  # delante, así un PR no tiene que ponerse al día cada vez que otro fusiona.
+  merge_group:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}

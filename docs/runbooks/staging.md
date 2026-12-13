@@ -103,7 +103,8 @@ Hecho en staging el 2026-11-24: los cuatro pasos, incluida la variable `STAGING_
 
 Con `STAGING_PROJECT_ID` definida:
 
-- `release-staging.yml` despliega cada push a `main`. Mientras no exista, el job se salta.
+- `release-staging.yml` despliega una vez por noche, con cada push que agrega o cambia una solicitud de release y a mano
+  ([ADR-099](../adr/099-staging-nocturno-y-canary-sin-ventana.md); ver «Desplegar staging» en Operación). Mientras no exista, los jobs se saltan.
 - `e2e-staging.yml` (nightly y PRs) pasa a correr contra staging en vez de prod.
 
 ## 7. Gateway de telemetría (GKE)
@@ -144,11 +145,41 @@ Comprobado el 2026-11-30: pod `1/1 Running`, log «listening for Teltonika plain
 ## 8. Verificación
 
 - [ ] `curl -fsS https://api.staging.boosterchile.com/health` responde 200.
-- [ ] Un push a `main` dispara `Deploy staging` y termina en verde.
+- [ ] `Deploy staging` lanzado a mano con `forzar` termina en verde, y el resumen del run dice «despliega».
 - [ ] El nightly E2E corre contra staging. Verifícalo en la URL del job.
 - [ ] Ningún log de staging contiene datos de prod: staging se puebla solo con seeds.
 
 ## Operación
+
+### Desplegar staging
+
+`release-staging.yml` ([ADR-099](../adr/099-staging-nocturno-y-canary-sin-ventana.md)) corre en tres casos:
+
+| Disparo | Qué hace |
+|---|---|
+| Noche, 06:30 UTC (03:30 en Chile en verano, 02:30 en invierno) | Despliega la punta de `main` salvo que ya esté en staging o que desde el último deploy exitoso solo haya cambiado documentación |
+| Push a `main` que toca `.github/release-requests/**` | Despliega si agrega o modifica una solicitud: `release-on-request.yml` espera el E2E de staging sobre ese commit. Si solo borra o renombra, no |
+| A mano | Sin `forzar`, la misma regla que la noche; con `forzar`, despliega siempre |
+
+Documentación es `docs/**`, `.specs/**`, `**/*.md`, `playbooks/**`, `references/**` y `audit-outputs/**`; una solicitud de release no lo es.
+El job `decidir` deja en el resumen del run si desplegó y por qué. Si no despliega, el run termina en verde y el E2E corre igual
+sobre staging tal como está.
+
+A mano, sobre `main`:
+
+```bash
+# Despliega si hay código nuevo desde el último deploy exitoso (o si ese deploy falló).
+gh workflow run release-staging.yml --ref main
+# Despliega siempre, aunque la punta ya esté en staging o solo haya cambiado documentación.
+gh workflow run release-staging.yml --ref main -f forzar=true
+```
+
+En la web: Actions → «Deploy staging» → Run workflow, con o sin la casilla `forzar`. Para ver el motivo:
+`gh run view <id>` o el resumen del run.
+
+El canary de staging va sin ventana (`_CANARY_WINDOW_SECONDS=0`): la sonda manda sus GET de salud a la revisión nueva de una vez,
+desde la VPC, y `canary-verify` aplica el mismo gate que prod (sin 5xx, error rate menor a 1 % y p95 menor a 500 ms) antes de
+promover. Prod sigue con 30 min, y el pipeline rechaza la ventana 0 en el proyecto de prod.
 
 - **Destruir staging** (si se decide): `terraform destroy` con el state de staging y lista de verificación. Cloud SQL tiene `deletion_protection = true` fijo en `data.tf`. Antes del destroy, desactívala solo en la instancia de staging (`gcloud sql instances patch <instancia> --no-deletion-protection --project=booster-ai-stg-494222`). Nunca toques el `.tf` ni prod.
 - **State separado**: el state de prod guarda la contraseña de la base en texto plano. Por eso staging tiene bucket propio y ninguna identidad de staging recibe acceso al de prod. No apuntes `tfstate_bucket` ni `backend.hcl` de staging al bucket de prod.

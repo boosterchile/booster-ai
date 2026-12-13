@@ -295,6 +295,11 @@ module "service_api" {
     # empresas es_usuario_prueba. Flip reversible (var.impersonation_v1_activated).
     IMPERSONATION_V1_ACTIVATED = tostring(var.impersonation_v1_activated)
 
+    # `.specs/mfa-admin-plataforma` — segundo factor obligatorio para el panel
+    # (requirePlatformAdmin → 403 mfa_requerido; login-rut de admins → 403).
+    # Default false; se enciende tras enrolar a todos los admins.
+    MFA_ADMIN_PLATAFORMA_OBLIGATORIO = tostring(var.mfa_admin_plataforma_obligatorio)
+
     # ADR-036 (Wave 5) — Wake-word "Oye Booster" para conductor. Default
     # `false`. Activar SOLO después de entrenar el modelo custom con
     # voces chilenas (Wave 5 PR 2). El conductor además debe opt-in en
@@ -476,7 +481,7 @@ module "service_api" {
 
   # T13 SEC-001 Sprint 2b (SC-1.2.3 + ADR-052) — Cloud Build canary deploy
   # gestiona traffic split entre revisiones (deploy-canary --no-traffic +
-  # route-canary --to-tags + canary-verify + deploy-api --to-latest). Sin
+  # route-canary --to-tags + canary-verify + deploy-api --to-revisions). Sin
   # este flag, `terraform apply` revierte el split y mata el canary mid-30min.
   # Scope: solo `service_api`; los otros 8 services siguen con traffic
   # gestionado por Terraform (default false).

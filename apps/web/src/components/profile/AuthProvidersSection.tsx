@@ -1,7 +1,12 @@
 import { Button } from '@booster-ai/ui-components';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { FirebaseError } from 'firebase/app';
-import { EmailAuthProvider, GoogleAuthProvider, type User } from 'firebase/auth';
+import {
+  EmailAuthProvider,
+  GoogleAuthProvider,
+  type MultiFactorResolver,
+  type User,
+} from 'firebase/auth';
 import { Check, KeyRound, Mail, Plus, Shield, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -11,6 +16,7 @@ import {
   linkGoogleProvider,
   linkPasswordProvider,
   reauthCurrent,
+  resolverSegundoFactorDeIngreso,
   unlinkProvider,
   updatePasswordCurrent,
   useAuth,
@@ -18,6 +24,7 @@ import {
 import { passwordPolicySchema } from '../../lib/password.js';
 import { translateProviderAuthError } from '../../lib/translate-auth-error.js';
 import { FormField, inputClass } from '../FormField.js';
+import { CodigoSegundoFactor } from '../login/CodigoSegundoFactor.js';
 
 /**
  * Sección "Acceso a tu cuenta" en /perfil. Lista los providers de auth
@@ -35,6 +42,9 @@ import { FormField, inputClass } from '../FormField.js';
  * (linkWithCredential, unlink) requieren auth reciente. Si la sesión es
  * vieja, la API devuelve 'auth/requires-recent-login' y mostramos un
  * inline reauth flow.
+ *
+ * `.specs/mfa-admin-plataforma`: con app autenticadora, la re-autenticación
+ * lanza `auth/multi-factor-auth-required`; pedimos el código y seguimos.
  */
 export function AuthProvidersSection() {
   const { user } = useAuth();
@@ -237,6 +247,7 @@ function PasswordLinkForm({
 }) {
   const [open, setOpen] = useState(false);
   const [needsReauth, setNeedsReauth] = useState(false);
+  const [resolverMfa, setResolverMfa] = useState<MultiFactorResolver | null>(null);
 
   const {
     register,
@@ -282,8 +293,26 @@ function PasswordLinkForm({
   async function handleReauth() {
     try {
       await reauthCurrent(user, { type: 'google' });
-      setNeedsReauth(false);
-      // Reintentar link con los valores actuales del form.
+    } catch (err) {
+      const resolver = resolverSegundoFactorDeIngreso(err);
+      if (resolver) {
+        setResolverMfa(resolver);
+        return;
+      }
+      const code = (err as FirebaseError).code;
+      setError('root', {
+        message: translateProviderAuthError(code) ?? 'No pudimos re-autenticar.',
+      });
+      return;
+    }
+    await vincularTrasReauth();
+  }
+
+  /** Reintenta el vínculo con los valores actuales del form. */
+  async function vincularTrasReauth() {
+    setNeedsReauth(false);
+    setResolverMfa(null);
+    try {
       const { email, password } = getValues();
       await linkPasswordProvider(user, email, password);
       await user.reload();
@@ -292,9 +321,19 @@ function PasswordLinkForm({
     } catch (err) {
       const code = (err as FirebaseError).code;
       setError('root', {
-        message: translateProviderAuthError(code) ?? 'No pudimos re-autenticar.',
+        message: translateProviderAuthError(code) ?? 'No pudimos vincular email + contraseña.',
       });
     }
+  }
+
+  if (resolverMfa) {
+    return (
+      <CodigoReauth
+        resolver={resolverMfa}
+        onExito={() => void vincularTrasReauth()}
+        onCancelar={() => setResolverMfa(null)}
+      />
+    );
   }
 
   if (!open) {
@@ -412,6 +451,10 @@ type ChangePasswordValues = z.infer<typeof changePasswordSchema>;
 function ChangePasswordForm({ user }: { user: User }) {
   const [open, setOpen] = useState(false);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
+  const [reauthMfa, setReauthMfa] = useState<{
+    resolver: MultiFactorResolver;
+    nueva: string;
+  } | null>(null);
 
   const {
     register,
@@ -446,19 +489,51 @@ function ChangePasswordForm({ user }: { user: User }) {
       setSavedAt(new Date());
       closeAndReset();
     } catch (err) {
-      const code = (err as FirebaseError).code;
-      if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
-        setError('currentPassword', { message: 'Contraseña actual incorrecta.' });
-      } else if (code === 'auth/weak-password') {
-        // Defensivo: la política Booster ya cubre esto, pero por si Firebase
-        // valida algo más estricto en el futuro.
-        setError('newPassword', { message: 'Contraseña muy débil para Firebase.' });
-      } else {
-        setError('root', {
-          message: translateProviderAuthError(code) ?? 'No pudimos cambiar la contraseña.',
-        });
+      const resolver = resolverSegundoFactorDeIngreso(err);
+      if (resolver) {
+        setReauthMfa({ resolver, nueva: values.newPassword });
+        return;
       }
+      mostrarFallaCambio(err);
     }
+  }
+
+  /** Re-autenticado con el código de la app: ahora sí cambia la contraseña. */
+  async function cambiarTrasCodigo(nueva: string) {
+    setReauthMfa(null);
+    try {
+      await updatePasswordCurrent(user, nueva);
+      setSavedAt(new Date());
+      closeAndReset();
+    } catch (err) {
+      mostrarFallaCambio(err);
+    }
+  }
+
+  function mostrarFallaCambio(err: unknown) {
+    const code = (err as FirebaseError).code;
+    if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
+      setError('currentPassword', { message: 'Contraseña actual incorrecta.' });
+    } else if (code === 'auth/weak-password') {
+      // Defensivo: la política Booster ya cubre esto, pero por si Firebase
+      // valida algo más estricto en el futuro.
+      setError('newPassword', { message: 'Contraseña muy débil para Firebase.' });
+    } else {
+      setError('root', {
+        message: translateProviderAuthError(code) ?? 'No pudimos cambiar la contraseña.',
+      });
+    }
+  }
+
+  if (reauthMfa) {
+    const { resolver, nueva } = reauthMfa;
+    return (
+      <CodigoReauth
+        resolver={resolver}
+        onExito={() => void cambiarTrasCodigo(nueva)}
+        onCancelar={() => setReauthMfa(null)}
+      />
+    );
   }
 
   if (!open) {
@@ -573,3 +648,20 @@ function ChangePasswordForm({ user }: { user: User }) {
 // El mapeo de errores de provider-linking vive ahora en
 // `../../lib/translate-auth-error.ts` (translateProviderAuthError) — colocado
 // junto al de login pero como función separada (copy diferenciado por dominio).
+
+/** Tarjeta con el código de la app autenticadora para confirmar la identidad. */
+function CodigoReauth(props: {
+  resolver: MultiFactorResolver;
+  onExito: () => void;
+  onCancelar: () => void;
+}) {
+  return (
+    <div className="rounded-lg border border-neutral-200 bg-white p-4 shadow-sm">
+      <div className="font-medium text-neutral-900">Confirma tu identidad</div>
+      <CodigoSegundoFactor
+        {...props}
+        instruccion="Ingresa el código de 6 dígitos de tu app autenticadora para continuar."
+      />
+    </div>
+  );
+}

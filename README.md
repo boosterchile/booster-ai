@@ -2,7 +2,7 @@
 
 Marketplace B2B de carga en Chile. Conecta generadores de carga con transportistas, aprovecha retornos vacíos y certifica huella bajo GLEC v3.0, GHG Protocol e ISO 14064-2. La superficie que el código cierra hoy es la PWA en `app.boosterchile.com`.
 
-**Estado**: en producción sobre GCP (Cloud Run + GKE de telemetría). Reescritura de Booster 2.0 iniciada el 2026-04-23. Qué se construye ahora: [`docs/frentes-vivos.md`](./docs/frentes-vivos.md). Estado breve: [`docs/handoff/CURRENT.md`](./docs/handoff/CURRENT.md).
+**Estado**: en producción sobre GCP (Cloud Run + GKE de telemetría). Reescritura de Booster 2.0 iniciada el 2026-04-23. Qué se construye ahora y en qué estado: [`docs/handoff/CURRENT.md`](./docs/handoff/CURRENT.md).
 
 ## Roles
 
@@ -90,7 +90,7 @@ No existen `packages/dte-provider` ni `packages/ai-provider`.
 
 ## Agentes
 
-El contrato está en [`CLAUDE.md`](./CLAUDE.md). El índice de stack y comandos está en [`AGENTS.md`](./AGENTS.md). El repo no activa plugins ni hooks de Claude Code ([ADR-078](./docs/adr/078-retiro-config-plugins-hooks-claude-code.md)). La disciplina es el contrato, el pre-commit y CI ([ADR-072](./docs/adr/072-disciplina-inline-plugins-como-conocimiento-opcional.md)).
+El contrato está en [`CLAUDE.md`](./CLAUDE.md). El índice de comandos y entorno está en [`AGENTS.md`](./AGENTS.md). El repo no activa plugins de Claude Code ([ADR-078](./docs/adr/078-retiro-config-plugins-hooks-claude-code.md)); `.claude/` versiona dos hooks, reglas de bloqueo, reglas por área y la skill `/solicitud-release` ([ADR-098](./docs/adr/098-hooks-claude-code-biome-y-typecheck.md), [ADR-100](./docs/adr/100-reglas-de-bloqueo-y-reglas-por-area-claude-code.md)). La disciplina es el contrato, el pre-commit y CI ([ADR-072](./docs/adr/072-disciplina-inline-plugins-como-conocimiento-opcional.md)).
 
 ## Comandos
 
@@ -102,7 +102,7 @@ pnpm typecheck
 pnpm test
 pnpm test:e2e     # Playwright
 pnpm build
-pnpm ci           # lint + typecheck + test + build
+pnpm run ci       # lint + typecheck + test + build (`pnpm ci` a secas falla en pnpm 10)
 ```
 
 ## Calidad
@@ -112,7 +112,7 @@ pnpm ci           # lint + typecheck + test + build
 - TypeScript strict.
 - Secretos: gitleaks en pre-commit y en CI; CodeQL, Trivy y npm audit en CI.
 - Accesibilidad: axe-core en Playwright.
-- Deploy a producción: manual, `workflow_dispatch` de `release.yml`. Un merge a `main` no despliega.
+- Deploy a producción: manual, por `workflow_dispatch` de `release.yml` o con una solicitud en `.github/release-requests/` (`release-on-request.yml`); en los dos casos el PO aprueba el Environment production. Un merge de código a `main` no despliega.
 
 ## Licencia
 

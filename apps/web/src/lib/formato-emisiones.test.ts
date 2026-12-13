@@ -67,7 +67,15 @@ describe('formatoIntensidad', () => {
 
 describe('formatoFactorEmision', () => {
   it('kilogramos por litro, con dos decimales', () => {
-    expect(formatoFactorEmision(2.68)).toBe('2,68 kg CO₂e/L');
-    expect(formatoFactorEmision(2.3)).toBe('2,30 kg CO₂e/L');
+    expect(formatoFactorEmision(2.68, 'L')).toBe('2,68 kg CO₂e/L');
+    expect(formatoFactorEmision(2.3, 'L')).toBe('2,30 kg CO₂e/L');
+  });
+
+  it('escribe la unidad del combustible: m³ para GNC, kWh para eléctrico, kg para hidrógeno', () => {
+    expect(formatoFactorEmision(null, 'm3')).toBe('Sin dato');
+    expect(formatoFactorEmision(2.41, 'm3')).toBe('2,41 kg CO₂e/m³');
+    expect(formatoFactorEmision(0.34, 'kWh')).toBe('0,34 kg CO₂e/kWh');
+    expect(formatoFactorEmision(10, 'kg')).toBe('10,00 kg CO₂e/kg');
+    expect(formatoFactorEmision(3.2399999999999998, 'L')).toBe('3,24 kg CO₂e/L');
   });
 });

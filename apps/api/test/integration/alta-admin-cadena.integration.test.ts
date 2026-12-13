@@ -210,6 +210,9 @@ describe('integration: cadena de alta desde el panel admin (T6)', () => {
         logger,
         firebaseAuth: firebase.auth,
         rateLimitLogin: sinRateLimit,
+        // `.specs/mfa-admin-plataforma`: con el MFA del panel apagado, como hoy.
+        mfaAdminPlataformaObligatorio: false,
+        platformAdminEmails: [],
       }),
     );
     return a;
