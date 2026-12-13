@@ -5,7 +5,8 @@
 # con tag canary-signup-<sha> al 1% del tráfico, observa 30 min y en esa
 # ventana manda GET de health al tag (step canary-sleep) + verifica
 # error_rate/p95 (canary-verify) y recién entonces
-# promueve a 100% (step deploy-api: update-traffic --to-latest). Ver T13
+# promueve a 100% esa misma revisión, por nombre (step deploy-api:
+# scripts/deploy/promote_canary_revision.sh, --to-revisions). Ver T13
 # SEC-001 más abajo (~línea 154) y el runbook docs/qa/signup-canary-rollback.md.
 # El timeout global debe cubrir el sleep de 30 min — ver `timeout` al final.
 #
@@ -371,6 +372,8 @@ steps:
           --region=${_REGION} \
           --platform=managed \
           --update-tags=canary-signup-$${SHORT_SHA}=$${REV}
+        # deploy-api promueve exactamente esta revisión (no --to-latest).
+        printf '%s\n' "$${REV}" > /workspace/canary-revision
     waitFor: [push-api]
 
   - id: route-canary
@@ -823,9 +826,18 @@ steps:
   - id: deploy-api
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:591.0.0@sha256:aa2b2728a6f3eaf1d6d37409133fde8220b28460282f6983e3055b1b2c792228
     entrypoint: bash
-    # Promueve la revisión a 100% (--to-latest) y luego limpia los tags
-    # canary-signup-* viejos (cloud-run-canary-tag-cleanup, Opción A). El
-    # update-traffic es la acción crítica (set -e → falla el deploy si falla).
+    # Promueve a 100% la revisión que deploy-canary creó y canary-verify midió,
+    # por nombre (scripts/deploy/promote_canary_revision.sh): falla sin mover
+    # tráfico si el tag del canary no apunta a ella o si falta el archivo que
+    # deja deploy-canary, y falla si al final el servicio no le sirve el 100%.
+    # Antes era --to-latest, que se llevaba cualquier revisión lista creada en
+    # la ventana (p. ej. por un terraform apply sobre el api). Desde aquí el api
+    # queda fijado a esa revisión, como los otros siete servicios
+    # (route_to_commit_revision.sh): una revisión que cree después un apply no
+    # recibe tráfico hasta el siguiente deploy o un update-traffic manual.
+    # Luego limpia los tags canary-signup-* viejos
+    # (cloud-run-canary-tag-cleanup, Opción A). La promoción es la acción
+    # crítica (set -e → falla el deploy si falla).
     # La limpieza es FAIL-SAFE: corre POST-promoción (ningún canary tag sirve
     # tráfico ya), preserva el tag de ESTE deploy para auditoría, y si su parseo
     # falla solo loguea WARN (los tags siguen acumulando como hoy, no rompe el
@@ -834,11 +846,15 @@ steps:
       - -c
       - |
         set -e
-        gcloud run services update-traffic booster-ai-api \
-          --region=${_REGION} --platform=managed --to-latest
         FULL_SHA='${_COMMIT_SHA}'
         SHORT_SHA="$${FULL_SHA:0:12}"
         CURRENT="canary-signup-$${SHORT_SHA}"
+        VERIFICADA=$(cat /workspace/canary-revision 2>/dev/null || true)
+        if [ -z "$${VERIFICADA}" ]; then
+          echo "deploy-api: deploy-canary no dejó /workspace/canary-revision — NO se promueve" >&2
+          exit 1
+        fi
+        bash scripts/deploy/promote_canary_revision.sh booster-ai-api '${_REGION}' "$${CURRENT}" "$${VERIFICADA}"
         OLD=$(gcloud run services describe booster-ai-api --region=${_REGION} \
                 --format='value(spec.traffic[].tag)' 2>/dev/null \
               | tr ';,' '\n' | grep '^canary-signup-' | grep -vx "$${CURRENT}" \

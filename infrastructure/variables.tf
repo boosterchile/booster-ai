@@ -133,9 +133,39 @@ variable "github_repository" {
   default     = "boosterchile/booster-ai"
 }
 
+# ID numérico del repo (`gh api repos/boosterchile/booster-ai --jq .id`). Si no
+# está vacío, el provider de WIF exige además `assertion.repository_id` igual a
+# este valor: el nombre owner/repo se puede volver a registrar si el repo se
+# borra o se renombra; el ID no. Vacío = solo se compara el nombre (iam.tf).
+variable "github_repository_id" {
+  description = "ID numérico del repo de GitHub para la condición del provider WIF. Vacío: no se exige."
+  type        = string
+  default     = ""
+  validation {
+    condition     = can(regex("^[0-9]*$", var.github_repository_id))
+    error_message = "github_repository_id debe ser el ID numérico del repo (solo dígitos) o vacío."
+  }
+}
+
 # -----------------------------------------------------------------------------
 # Cloud SQL
 # -----------------------------------------------------------------------------
+# Versión de la contraseña de Postgres de `booster_app` (data.tf). La contraseña
+# no se guarda en el state: Terraform la genera efímera y la escribe en Cloud
+# SQL y en el secreto `database-url` solo cuando esta versión cambia. Subirla
+# (1 → 2 → …) rota la contraseña; hay que seguir la lista de verificación de
+# docs/runbooks/despliegue-endurecido.md (rollout de los servicios que la leen).
+# Cambiarla en el default, no solo en un tfvars: el drift check usa el default.
+variable "pg_app_password_version" {
+  description = "Versión de la contraseña de booster_app. Cambiarla rota la contraseña (ver docs/runbooks/despliegue-endurecido.md)."
+  type        = number
+  default     = 1
+  validation {
+    condition     = var.pg_app_password_version >= 1 && floor(var.pg_app_password_version) == var.pg_app_password_version
+    error_message = "pg_app_password_version debe ser un entero mayor o igual a 1."
+  }
+}
+
 variable "cloudsql_tier" {
   description = "Cloud SQL machine tier (db-custom-N-M formato)"
   type        = string
