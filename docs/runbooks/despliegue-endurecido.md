@@ -112,14 +112,17 @@ Los servicios montan `DATABASE_URL` en versión `latest`, que se resuelve al arr
 ```bash
 V=1   # valor de pg_app_password_version recién aplicado
 roll() {
-  local svc=$1 rev
+  local svc=$1 rev ready
   gcloud run services update "$svc" --region=$R --project=$P \
     --update-labels=db-password-version=$V --quiet || return 1
+  # La revisión nueva queda sin tráfico (el servicio está fijado a una revisión con nombre)
+  # y Cloud Run la retira: no llega a latestReady hasta que recibe tráfico.
   rev=$(gcloud run services describe "$svc" --region=$R --project=$P \
+    --format='value(status.latestCreatedRevisionName)')
+  gcloud run services update-traffic "$svc" --region=$R --project=$P --to-revisions="$rev=100" --quiet || return 1
+  ready=$(gcloud run services describe "$svc" --region=$R --project=$P \
     --format='value(status.latestReadyRevisionName)')
-  [ "$rev" = "$(gcloud run services describe "$svc" --region=$R --project=$P \
-    --format='value(status.latestCreatedRevisionName)')" ] || { echo "$svc: la revisión nueva no está lista" >&2; return 1; }
-  gcloud run services update-traffic "$svc" --region=$R --project=$P --to-revisions="$rev=100" --quiet
+  [ "$ready" = "$rev" ] || { echo "$svc: $rev no quedó lista (lista: $ready)" >&2; return 1; }
 }
 for s in booster-ai-api booster-ai-matching-engine booster-ai-telemetry-processor \
          booster-ai-sms-fallback-gateway booster-ai-document-service; do
@@ -130,10 +133,10 @@ done; wait   # deben salir 5 líneas OK
 Gateway TCP en GKE (secret K8s manual; no se imprime el valor). Si el cluster no existe en el entorno, salta este bloque.
 
 ```bash
-gcloud container clusters get-credentials booster-ai-telemetry --region=$R --project=$P
+gcloud container clusters get-credentials booster-ai-telemetry --region=$R --dns-endpoint --project=$P
 kubectl -n telemetry patch secret telemetry-gateway-secrets --type=merge \
   --patch-file=<(printf '{"data":{"database-url":"%s"}}' \
-    "$(gcloud secrets versions access latest --secret=database-url --project=$P | base64 -w0)")
+    "$(gcloud secrets versions access latest --secret=database-url --project=$P | base64 | tr -d '\n')")
 kubectl -n telemetry rollout restart deployment/telemetry-tcp-gateway
 kubectl -n telemetry rollout status deployment/telemetry-tcp-gateway --timeout=5m
 ```
@@ -146,18 +149,20 @@ Scripts locales (`scripts/db/connect.sh`, retrospectiva) leen `latest`: no requi
 - [ ] Sin errores de autenticación en los 5 servicios desde el apply:
 
 ```bash
-gcloud logging read 'resource.type="cloud_run_revision" AND textPayload:"password authentication failed"' \
-  --project=$P --freshness=30m --limit=20 --format='value(timestamp,resource.labels.service_name)'
+gcloud logging read 'resource.type="cloud_run_revision" AND "password authentication failed"' \
+  --project=$P --freshness=30m --limit=20 --format='value(timestamp,resource.labels.revision_name)'
 ```
 
-  Puede haber unos pocos entre el apply y el rollout. Ninguno después de que terminó §5.
+  Puede haber unos pocos entre el apply y el rollout. Ninguno después de que terminó §5. Si salen de una revisión
+  vieja, esa revisión sigue con tráfico: revisa §5. La búsqueda va por texto libre: el error no viene en `textPayload`.
 - [ ] El state no guarda la contraseña de la base (solo imprime `true`/`false`). El primero da `false` hasta el paso final de
-  esta sección; los otros dos deben dar `true`:
+  esta sección; los otros dos deben dar `true`
+  (el proveedor deja `password` como texto vacío, no null; la consulta acepta ambos):
 
 ```bash
 terraform -chdir=infrastructure state pull | jq '
   ([.resources[] | select(.type=="random_password" and .name=="pg_app_password")] | length == 0),
-  ([.resources[] | select(.type=="google_sql_user" and .name=="app") | .instances[].attributes.password == null] | all),
+  ([.resources[] | select(.type=="google_sql_user" and .name=="app") | .instances[].attributes.password | . == null or . == ""] | all),
   ([.resources[] | select(.type=="google_secret_manager_secret_version" and .name=="database_url") | .instances[].attributes.secret_data == null] | all)'
 ```
 
