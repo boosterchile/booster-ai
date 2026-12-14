@@ -80,7 +80,7 @@ terraform -chdir=infrastructure show -no-color prod.plan | grep -E '^  # '
 - [ ] `google_service_account_iam_member.wif_to_drift` — `+/-`, member `…/attribute.workflow/boosterchile/booster-ai/.github/workflows/terraform-drift.yml@refs/heads/main`.
 - [ ] `google_project_iam_member.github_deployer_bindings["roles/run.admin"]` — destroy; `["roles/run.developer"]` — create; `["roles/storage.objectAdmin"]` — destroy.
 - [ ] `google_storage_bucket_iam_member.cloudbuild_source_deployer_reader` — create (`roles/storage.objectViewer` sobre `<proyecto>_cloudbuild`).
-- [ ] `random_password.pg_app_password` — destroy (sale del state; no toca la base).
+- [ ] `random_password.pg_app_password` no aparece: la config la conserva sin uso hasta el paso final de §6. Si el plan la destruye o dice «Error: Cycle», para.
 - [ ] `google_sql_user.app` — **update in-place**: `password` pasa a null, `password_wo` (write-only) y `password_wo_version = 1`.
 - [ ] `google_secret_manager_secret_version.database_url` — `+/-` (versión nueva del secret `database-url`, después se destruye la vieja).
 - [ ] `module.service_*.terraform_data.wait_for_secret_versions` — update in-place (cambia el id de la versión). No afecta los servicios.
@@ -151,7 +151,8 @@ gcloud logging read 'resource.type="cloud_run_revision" AND textPayload:"passwor
 ```
 
   Puede haber unos pocos entre el apply y el rollout. Ninguno después de que terminó §5.
-- [ ] El state no guarda la contraseña (solo imprime `true`/`false`; deben ser los tres `true`):
+- [ ] El state no guarda la contraseña de la base (solo imprime `true`/`false`). El primero da `false` hasta el paso final de
+  esta sección; los otros dos deben dar `true`:
 
 ```bash
 terraform -chdir=infrastructure state pull | jq '
@@ -163,6 +164,10 @@ terraform -chdir=infrastructure state pull | jq '
 - [ ] `terraform plan` (mismo entorno) dice «No changes» para estos recursos.
 
 Las versiones anteriores del state en el bucket (versionado) siguen guardando la contraseña vieja. Ya no sirve: el apply la cambió.
+
+- [ ] Paso final, cuando staging y prod ya aplicaron: un PR borra el bloque `resource "random_password" "pg_app_password"`
+  de `infrastructure/data.tf` (la efímera se queda). Su plan en cada entorno muestra solo ese destroy; después, el primer
+  `true` de la consulta de arriba. Antes de ese apply el destroy arma un ciclo con `database_url` y el plan falla.
 
 ## 7. cursor-agent (solo prod)
 
