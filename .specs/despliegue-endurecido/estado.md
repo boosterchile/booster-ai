@@ -25,8 +25,16 @@
 ## Pendiente (PO)
 
 - Criterios 4 a 10: plan, apply y verificación en staging y luego prod (runbook §2–§9).
+- Criterio 7 completo solo con el PR final que borra el `random_password` viejo, después del apply en ambos (runbook §6).
 - Quitar a mano `storage.admin` y `serviceUsageAdmin` del deployer en prod (runbook §8).
 - Decidir sobre la llave de cursor-agent (ADR-086 §1), su rol de Scheduler y su actAs sobre el cron.
+
+## Ciclo del plan (2026-12-14)
+
+- El drift check de `0053600b` falló con «Error: Cycle»: quitar el `random_password` del state ponía su destroy después
+  de actualizar `google_sql_user.app`, y la versión depuesta de `database_url` (create_before_destroy) esperaba a los servicios.
+- Un bloque `removed` arma el mismo ciclo. Reproducido con `terraform_data` (TF 1.17.3): con el recurso viejo en la config,
+  sin uso, el apply pasa; tras ese apply, borrarlo solo destruye y tampoco cicla.
 
 ## Sin verificar
 

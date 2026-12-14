@@ -208,26 +208,28 @@ resource "google_sql_database" "booster_ai" {
   project  = google_project.booster_ai.project_id
 }
 
+# Contraseña vieja, ya sin uso: nada la referencia. Se queda en la config hasta
+# que staging y prod hayan aplicado el despliegue endurecido. Si sale antes, su
+# destroy (o un bloque `removed`, que arma el mismo nodo) queda detrás de la
+# actualización de `google_sql_user.app`, mientras la versión depuesta de
+# `database_url` (create_before_destroy) espera a los servicios: Terraform
+# cierra un ciclo y el plan falla («Error: Cycle», drift check del 2026-12-14).
+# Tras ese apply ningún recurso depende de ella en el state, y un PR aparte la
+# quita sin ciclo (runbook despliegue-endurecido, §6). No tocar sus argumentos:
+# un cambio la reemplaza y vuelve el ciclo. Su valor ya no es la contraseña de
+# la base: el apply la cambia por la efímera de abajo.
+resource "random_password" "pg_app_password" {
+  length           = 32
+  special          = true
+  override_special = "!-_.~"
+}
+
 # Contraseña de `booster_app`, efímera: no queda en el state ni en el plan
 # (antes `resource "random_password"`, cuyo `result` el state guardaba en texto
 # plano junto con `google_sql_user.app.password` y el `secret_data` de
 # `database_url`). Se genera en cada plan/apply, pero solo se escribe cuando
 # cambia var.pg_app_password_version: los atributos *_wo se envían a la API
 # únicamente en ese caso. Spec .specs/despliegue-endurecido.
-# El `random_password` viejo sale del state sin plan de destrucción. Con un
-# destroy, su nodo iba después de actualizar `google_sql_user.app` y de borrar
-# la versión depuesta de `database_url` (create_before_destroy), que a su vez
-# espera a los servicios que montan el secreto nuevo: Terraform cerraba un
-# ciclo y el plan fallaba («Error: Cycle», drift check del 2026-12-14).
-# Olvidarlo no toca nada en GCP: es un valor local del provider random.
-removed {
-  from = random_password.pg_app_password
-
-  lifecycle {
-    destroy = false
-  }
-}
-
 ephemeral "random_password" "pg_app_password" {
   # 32 chars, ~190 bits entropía con este alfabeto (62 alphanum + 4 safe).
   # `override_special` restringe los specials a chars URL-safe (RFC 3986
