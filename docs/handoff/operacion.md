@@ -4,6 +4,8 @@ Traspasado tal cual desde `docs/handoff/CURRENT.md` el 2026-12-11. Se actualiza 
 
 ## Releases recientes
 
+**2026-12-14**: prod en `a94dfb3e` ([49358413829](https://github.com/boosterchile/booster-ai/actions/runs/49358413829), aprobado por el PO, 16:19, solicitud #1336): sin cambios de app; primer release con WIF por `main`, deployer por Environment y `run.developer`. Verde. Después el PO quitó los dos grants manuales del deployer (runbook §8).
+
 **2026-12-13**: prod en `bd835267` ([49147513424](https://github.com/boosterchile/booster-ai/actions/runs/49147513424), aprobado por el PO, 16:40, solicitud #1331): combustible v12, despliegue endurecido, staging nocturno, MFA (flag apagado) y huella. Comprobado: Cloud Build verde y `/health`. Sin comprobar aquí: revisiones y logs. Su Terraform lo aplicó el PO el 2026-12-14 (prod y staging; MFA tras actualizar el Auth de prod a Identity Platform).
 
 **Última actualización**: 2026-12-09 · America/Santiago (el margen de contexto del análisis de combustible, #1306 y #1307, en prod con `84ae6b96`; la última posición de la flota se busca por vehículo, con `529979e6`; antes, el mismo día: desviaciones marcadas, cambio de cuenta, seis defectos del recorrido y la lectura de trayectos, con `a26c1c75`; PLFL57 en Scania mk2: CAN completo el 08-12, casi sin CAN desde el 09-12).
