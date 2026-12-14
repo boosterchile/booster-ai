@@ -24,7 +24,6 @@
 
 ## Pendiente (PO)
 
-- Apply del PR que borra el `random_password` viejo, en staging y prod: su plan muestra solo ese destroy (runbook §6).
 - §9: verificar WIF con el primer release a prod tras el apply.
 - Quitar a mano `storage.admin` y `serviceUsageAdmin` del deployer en prod (runbook §8).
 - Decidir sobre la llave de cursor-agent (ADR-086 §1), su rol de Scheduler y su actAs sobre el cron.
@@ -52,7 +51,7 @@
   actualizó a Identity Platform y aplicó solo ese recurso (`-target`); el config quedó `IDENTITY_PLATFORM`, MFA `ENABLED`.
 - Rollout de §5: 5 servicios OK. El gateway ya tenía la contraseña nueva; se reinició. Los únicos errores de contraseña
   fueron de la revisión vieja del processor mientras se movía el tráfico. cursor-agent: 0, 0 y 0 en §7.
-- Este PR borra el `random_password` viejo (paso final de §6).
+- #1334 borró el `random_password` viejo: el PO aplicó en ambos (1 destroy cada uno); el state ya no lo tiene.
 
 ## Sin verificar
 
