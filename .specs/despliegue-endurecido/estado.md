@@ -24,8 +24,7 @@
 
 ## Pendiente (PO)
 
-- §9: verificar WIF con el primer release a prod tras el apply.
-- Quitar a mano `storage.admin` y `serviceUsageAdmin` del deployer en prod (runbook §8).
+- Aprobar el release de confirmación (2026-12-14) que comprueba el pipeline sin los grants de §8.
 - Decidir sobre la llave de cursor-agent (ADR-086 §1), su rol de Scheduler y su actAs sobre el cron.
 
 ## Ciclo del plan (2026-12-14)
@@ -58,3 +57,13 @@
 - La expresión CEL `has(assertion.environment)` del mapping y el `@` en el valor del principalSet de drift:
   no hay validador CEL offline aquí; se prueban con el apply de staging y §9 del runbook.
 - Que `run.developer` alcance para todo el pipeline contra GCP real.
+
+## Release y §8 (2026-12-14)
+
+- §9.1: drift en `main` (49357066114) autenticó y salió sin diff. §9.2: drift desde otra rama (49357443394) falló en
+  «Auth a GCP» con `unauthorized_client`, lo esperado.
+- §9.3 y §9.4: Release on request 49358413829 (solicitud #1336, `a94dfb3e`) verde en staging, E2E y prod. Cloud Build
+  `080e343f` en 38 min; `promote: booster-ai-api sirve 100% booster-ai-api-00542-q6l (tag canary-signup-a94dfb3e8a62)`, sin
+  `password authentication failed`; `/health` 200.
+- §8: el PO quitó `storage.admin` y `serviceUsageAdmin` del deployer de prod. El deployer de staging tiene exactamente los
+  9 roles de `local.github_deployer_roles`; no había grants manuales.
