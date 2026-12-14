@@ -1,10 +1,10 @@
 # MFA obligatorio (TOTP) para admins de plataforma: estado
 
-Actualizado: 2026-12-13 · rama `feat/mfa-admin-plataforma`
+Actualizado: 2026-12-14
 
 **Objetivo:** el panel de Booster exige un segundo factor TOTP a sus admins, detrás de un flag apagado por defecto.
-**Nivel:** prod con el flag apagado (#1329); Terraform aplicado en staging el 2026-12-14.
-**Siguiente paso:** paso 0 del runbook en prod y `terraform apply` del bloque `mfa` en prod, con el flag en `false`.
+**Nivel:** prod con el flag apagado (#1329); TOTP habilitado en staging y prod el 2026-12-14.
+**Siguiente paso:** enrolar a los admins en prod (runbook, «Cómo se enrola un admin»).
 **Te toca (PO):** enrolar a cada admin en `/app/perfil` y recién ahí encender `mfa_admin_plataforma_obligatorio`.
 
 ## Hecho
@@ -19,13 +19,18 @@ Actualizado: 2026-12-13 · rama `feat/mfa-admin-plataforma`
 - `pnpm run ci` completo: rc=0.
 - runbook: `docs/runbooks/mfa-admin-plataforma.md` (orden de activación y recuperación).
 
+## Aplicado (2026-12-14)
+
+- Paso 0 en prod: ninguna cuenta con factor SMS.
+- Prod exigió actualizar el Auth a Identity Platform (el apply dio 400 «MFA can only be enabled in GCIP»). El PO lo
+  actualizó en la consola y aplicó solo `google_identity_platform_config.default`: `subtype` `IDENTITY_PLATFORM`,
+  MFA `ENABLED`, TOTP con `adjacentIntervals` 5. Staging ya estaba actualizado.
+
 ## Sin verificar
 
-- `terraform apply` en prod. Staging aplicado por el PO el 2026-12-14 (TOTP habilitado, flag en `false`).
 - Enrolamiento y login TOTP contra Identity Platform real (los tests mockean el SDK de Firebase).
 - Que el ID token posterior al enrolamiento traiga `sign_in_second_factor` sin volver a entrar.
 - Que «Olvidé mi contraseña» le cree contraseña al admin del bootstrap (cuenta sin contraseña).
-- Si hoy hay cuentas con factor SMS o PHONE_SMS activo en Identity Platform.
 
 ## Fuera de alcance
 

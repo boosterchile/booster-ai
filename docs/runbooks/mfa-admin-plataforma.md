@@ -48,20 +48,32 @@ Encender el flag antes de que cada admin tenga su app autenticadora los deja sin
 
    Si aparece alguna, avisarle y quitarle los factores (ver «Recuperación»); después se enrola
    con TOTP. Si no aparece ninguna, seguir.
-1. **Terraform apply con el flag apagado.** Habilita TOTP en `google_identity_platform_config`
+1. **Auth en Identity Platform.** El bloque `mfa` falla con 400 «MFA can only be enabled in GCIP» si el
+   proyecto sigue en Firebase Auth. Comprobar `subtype` (debe ser `IDENTITY_PLATFORM`; `P` es el proyecto):
+
+   ```bash
+   curl -s -H "Authorization: Bearer $(gcloud auth application-default print-access-token)" \
+     -H "x-goog-user-project: $P" \
+     "https://identitytoolkit.googleapis.com/admin/v2/projects/$P/config" | jq '.subtype, .mfa'
+   ```
+
+   Si dice `FIREBASE_AUTH`: consola de Google Cloud, proyecto correcto, Identity Platform → «Habilitar
+   Identity Platform». No tiene vuelta atrás; los usuarios y la configuración se mantienen. Staging y
+   prod quedaron actualizados el 2026-12-14.
+2. **Terraform apply con el flag apagado.** Habilita TOTP en `google_identity_platform_config`
    (bloque `mfa`) y agrega `MFA_ADMIN_PLATAFORMA_OBLIGATORIO=false` al env de `booster-ai-api`.
    Seguir [`terraform-apply.md`](terraform-apply.md) (plan a archivo → preflight → apply del plan).
    En el plan deben aparecer solo el cambio del bloque `mfa` en
    `google_identity_platform_config.default` y la variable nueva en `module.service_api`.
    Si aparece algo más, acotar con `-target=google_identity_platform_config.default
    -target=module.service_api`.
-2. **Deploy** del api y la web de esta rama (el pipeline normal de release).
-3. **Cada admin se enrola** (ver «Cómo se enrola un admin»). Confirmar con cada uno que
+3. **Deploy** del api y la web de esta rama (el pipeline normal de release).
+4. **Cada admin se enrola** (ver «Cómo se enrola un admin»). Confirmar con cada uno que
    puede entrar con correo + clave + código **antes** de seguir.
-4. **Encender el flag:** `terraform apply` con `-var=mfa_admin_plataforma_obligatorio=true`
+5. **Encender el flag:** `terraform apply` con `-var=mfa_admin_plataforma_obligatorio=true`
    (o la línea `mfa_admin_plataforma_obligatorio = true` en el tfvars de producción). Cloud Run
    crea una revisión nueva del api con el flag en `true`.
-5. **Verificar:**
+6. **Verificar:**
    - Un admin enrolado entra con correo + clave + código y abre el panel: 200.
    - El mismo admin, con una sesión vieja sin código (o un custom token), recibe 403
      `mfa_requerido` y la PWA lo lleva al perfil.
@@ -124,7 +136,7 @@ nuevo con su app nueva.
 Apagar el flag: `terraform apply` con `-var=mfa_admin_plataforma_obligatorio=false` y esperar
 la revisión nueva del api. El panel vuelve a funcionar sin segundo factor; los admins con app
 autenticadora siguen pidiendo el código al entrar. Resolver la causa, reenrolar y volver al
-paso 4 del orden de activación.
+paso 5 del orden de activación.
 
 ## Límites conocidos
 

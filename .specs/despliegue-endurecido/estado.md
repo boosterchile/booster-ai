@@ -24,8 +24,8 @@
 
 ## Pendiente (PO)
 
-- Criterios 4 a 10: plan, apply y verificación en staging y luego prod (runbook §2–§9).
-- Criterio 7 completo solo con el PR final que borra el `random_password` viejo, después del apply en ambos (runbook §6).
+- Apply del PR que borra el `random_password` viejo, en staging y prod: su plan muestra solo ese destroy (runbook §6).
+- §9: verificar WIF con el primer release a prod tras el apply.
 - Quitar a mano `storage.admin` y `serviceUsageAdmin` del deployer en prod (runbook §8).
 - Decidir sobre la llave de cursor-agent (ADR-086 §1), su rol de Scheduler y su actAs sobre el cron.
 
@@ -44,6 +44,15 @@
 - El gateway se alcanza solo por el endpoint DNS del cluster: §5 usa `--dns-endpoint`.
 - §6: `google_sql_user.app.password` queda como texto vacío, no null; la consulta acepta ambos. Sin errores de contraseña
   en Cloud Run ni en el gateway tras el rollout.
+
+## Prod aplicado (2026-12-14)
+
+- Apply del PO: 5 creados, 12 cambiados, 8 destruidos (incluye los 3 de cursor-agent). `database-url` en versión 6; la 5 destruida.
+- El bloque `mfa` falló con 400 «MFA can only be enabled in GCIP»: el Auth de prod seguía como Firebase Auth. El PO lo
+  actualizó a Identity Platform y aplicó solo ese recurso (`-target`); el config quedó `IDENTITY_PLATFORM`, MFA `ENABLED`.
+- Rollout de §5: 5 servicios OK. El gateway ya tenía la contraseña nueva; se reinició. Los únicos errores de contraseña
+  fueron de la revisión vieja del processor mientras se movía el tráfico. cursor-agent: 0, 0 y 0 en §7.
+- Este PR borra el `random_password` viejo (paso final de §6).
 
 ## Sin verificar
 

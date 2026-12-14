@@ -208,22 +208,6 @@ resource "google_sql_database" "booster_ai" {
   project  = google_project.booster_ai.project_id
 }
 
-# Contraseña vieja, ya sin uso: nada la referencia. Se queda en la config hasta
-# que staging y prod hayan aplicado el despliegue endurecido. Si sale antes, su
-# destroy (o un bloque `removed`, que arma el mismo nodo) queda detrás de la
-# actualización de `google_sql_user.app`, mientras la versión depuesta de
-# `database_url` (create_before_destroy) espera a los servicios: Terraform
-# cierra un ciclo y el plan falla («Error: Cycle», drift check del 2026-12-14).
-# Tras ese apply ningún recurso depende de ella en el state, y un PR aparte la
-# quita sin ciclo (runbook despliegue-endurecido, §6). No tocar sus argumentos:
-# un cambio la reemplaza y vuelve el ciclo. Su valor ya no es la contraseña de
-# la base: el apply la cambia por la efímera de abajo.
-resource "random_password" "pg_app_password" {
-  length           = 32
-  special          = true
-  override_special = "!-_.~"
-}
-
 # Contraseña de `booster_app`, efímera: no queda en el state ni en el plan
 # (antes `resource "random_password"`, cuyo `result` el state guardaba en texto
 # plano junto con `google_sql_user.app.password` y el `secret_data` de
