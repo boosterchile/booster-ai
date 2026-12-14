@@ -26,6 +26,8 @@ En servicio desde el 2026-11-24 ([ADR-083](../adr/083-staging-gemelo-y-extraccio
 - **Gateway de telemetría** (2026-11-30): solo TCP (sin cert-manager); probado con el simulador. Sin probar: un dispositivo real, un IMEI asociado a un vehículo y TLS.
 - **Correo** por Resend como `contacto@staging.boosterchile.com`, probado el 2026-11-30.
 - **Apply completo el 2026-12-01** (PO): bucket de evidencia, schedulers `analisis-combustible` y `cierre-plazos-asignacion` (reciben 200), vistas `urban_flow_metrics_*` recreadas. Un apply cruzado con un deploy hace fallar `canary-verify`: relanzar el deploy.
+- **Despliegue endurecido y MFA aplicados** (2026-12-14, PO): contraseña de la base rotada, rollout a mano por tráfico fijado
+  (runbook `despliegue-endurecido.md` §5 corregido), gateway por `--dns-endpoint`. MFA TOTP habilitado, flag apagado.
 - **App Check**: staging con Fraud Defense; prod con reCAPTCHA clásico hasta migrar (`.specs/app-check-fraud-defense/`). Firebase y Maps de staging fuera de Terraform, como en prod.
 
 ## Agente y riesgos

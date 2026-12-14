@@ -36,6 +36,15 @@
 - Un bloque `removed` arma el mismo ciclo. Reproducido con `terraform_data` (TF 1.17.3): con el recurso viejo en la config,
   sin uso, el apply pasa; tras ese apply, borrarlo solo destruye y tampoco cicla.
 
+## Staging aplicado (2026-12-14)
+
+- Apply del PO: 5 creados, 12 cambiados, 5 destruidos, sin ciclo. `database-url` en versión 2; la 1 destruida.
+- El rollout de §5 dejó la revisión nueva sin tráfico (servicio fijado a una revisión con nombre) y Cloud Run la retiró.
+  La api siguió con la contraseña vieja hasta enrutar a mano a la última revisión creada. §5 ahora enruta y después verifica.
+- El gateway se alcanza solo por el endpoint DNS del cluster: §5 usa `--dns-endpoint`.
+- §6: `google_sql_user.app.password` queda como texto vacío, no null; la consulta acepta ambos. Sin errores de contraseña
+  en Cloud Run ni en el gateway tras el rollout.
+
 ## Sin verificar
 
 - La expresión CEL `has(assertion.environment)` del mapping y el `@` en el valor del principalSet de drift:

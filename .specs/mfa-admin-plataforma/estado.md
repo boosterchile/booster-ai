@@ -3,8 +3,8 @@
 Actualizado: 2026-12-13 · rama `feat/mfa-admin-plataforma`
 
 **Objetivo:** el panel de Booster exige un segundo factor TOTP a sus admins, detrás de un flag apagado por defecto.
-**Nivel:** código (rama local, sin PR todavía).
-**Siguiente paso:** PR, merge, `terraform apply` del bloque `mfa` y deploy con el flag en `false`.
+**Nivel:** prod con el flag apagado (#1329); Terraform aplicado en staging el 2026-12-14.
+**Siguiente paso:** paso 0 del runbook en prod y `terraform apply` del bloque `mfa` en prod, con el flag en `false`.
 **Te toca (PO):** enrolar a cada admin en `/app/perfil` y recién ahí encender `mfa_admin_plataforma_obligatorio`.
 
 ## Hecho
@@ -21,7 +21,7 @@ Actualizado: 2026-12-13 · rama `feat/mfa-admin-plataforma`
 
 ## Sin verificar
 
-- `terraform plan` / `apply` en staging y prod (sin credenciales en esta sesión).
+- `terraform apply` en prod. Staging aplicado por el PO el 2026-12-14 (TOTP habilitado, flag en `false`).
 - Enrolamiento y login TOTP contra Identity Platform real (los tests mockean el SDK de Firebase).
 - Que el ID token posterior al enrolamiento traiga `sign_in_second_factor` sin volver a entrar.
 - Que «Olvidé mi contraseña» le cree contraseña al admin del bootstrap (cuenta sin contraseña).

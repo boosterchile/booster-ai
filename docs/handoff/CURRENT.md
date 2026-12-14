@@ -5,13 +5,13 @@ Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`opera
 
 **Prod**: `bd835267` (2026-12-13 16:40, solicitud #1331): combustible v12 y #1327 a #1330 (despliegue, costos, MFA, huella).
 **`main`**: prod más #1324, #1316 (alerta de uptime) y el arreglo del ciclo del plan de Terraform, sin desplegar.
-**Terraform sin aplicar** en staging y prod: despliegue endurecido, MFA (flag apagado) y la alerta de #1316.
+**Terraform**: staging aplicado el 2026-12-14 (despliegue endurecido y MFA, flag apagado). Prod sin aplicar, con la alerta de #1316.
 
 | Frente | Nivel | Te toca | Detalle |
 |---|---|---|---|
 | Combustible | prod (v12) | resolver 3 desviaciones (D3) | [estado](../../.specs/combustible/estado.md) |
 | Cambio de cuenta (#1296) | main, desplegado sin ver | nada | [estado](../../.specs/cambio-de-cuenta-mismo-navegador/estado.md) |
-| Despliegue endurecido (#1327) | prod, Terraform sin aplicar | `terraform apply` en staging y prod | [estado](../../.specs/despliegue-endurecido/estado.md) |
+| Despliegue endurecido (#1327) | prod, Terraform en staging | `terraform apply` en prod | [estado](../../.specs/despliegue-endurecido/estado.md) |
 | Defectos del recorrido 12-08 | prod (#1299) | nada | [estado](../../.specs/defectos-recorrido-2026-12-08/estado.md) |
 | Restablecer la clave | main, desplegado sin ver | nada | [estado](../../.specs/restablecer-clave-panel/estado.md) |
 | Frente 9: conductor | main, desplegado sin ver | nada | [estado](../../.specs/frente9-conductor/estado.md) |
@@ -35,7 +35,7 @@ Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`opera
 ## Esperan al PO
 
 1. `terraform apply` del Scheduler `cierre-plazos-asignacion` (#1160; una alta, sin IAM). Elegir transportista.
-2. `terraform apply` del despliegue endurecido y de MFA, staging y luego prod; antes, el paso 0 del runbook de MFA.
+2. `terraform apply` del despliegue endurecido y de MFA en prod (staging hecho); antes, el paso 0 del runbook de MFA.
 3. Resolver desde el panel las tres desviaciones del borde de la ventana (D3). Combustible.
 4. Encender las formas de asignación en `ASIGNACION_FORMAS_ACTIVAS`. Elegir transportista.
 5. Fijar el plazo de respuesta de Solicitar acceso («Atrasadas» depende de él). Frentes 4 y 10.
