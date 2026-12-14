@@ -214,6 +214,20 @@ resource "google_sql_database" "booster_ai" {
 # `database_url`). Se genera en cada plan/apply, pero solo se escribe cuando
 # cambia var.pg_app_password_version: los atributos *_wo se envían a la API
 # únicamente en ese caso. Spec .specs/despliegue-endurecido.
+# El `random_password` viejo sale del state sin plan de destrucción. Con un
+# destroy, su nodo iba después de actualizar `google_sql_user.app` y de borrar
+# la versión depuesta de `database_url` (create_before_destroy), que a su vez
+# espera a los servicios que montan el secreto nuevo: Terraform cerraba un
+# ciclo y el plan fallaba («Error: Cycle», drift check del 2026-12-14).
+# Olvidarlo no toca nada en GCP: es un valor local del provider random.
+removed {
+  from = random_password.pg_app_password
+
+  lifecycle {
+    destroy = false
+  }
+}
+
 ephemeral "random_password" "pg_app_password" {
   # 32 chars, ~190 bits entropía con este alfabeto (62 alphanum + 4 safe).
   # `override_special` restringe los specials a chars URL-safe (RFC 3986

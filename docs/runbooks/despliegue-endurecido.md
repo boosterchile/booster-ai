@@ -80,7 +80,7 @@ terraform -chdir=infrastructure show -no-color prod.plan | grep -E '^  # '
 - [ ] `google_service_account_iam_member.wif_to_drift` — `+/-`, member `…/attribute.workflow/boosterchile/booster-ai/.github/workflows/terraform-drift.yml@refs/heads/main`.
 - [ ] `google_project_iam_member.github_deployer_bindings["roles/run.admin"]` — destroy; `["roles/run.developer"]` — create; `["roles/storage.objectAdmin"]` — destroy.
 - [ ] `google_storage_bucket_iam_member.cloudbuild_source_deployer_reader` — create (`roles/storage.objectViewer` sobre `<proyecto>_cloudbuild`).
-- [ ] `random_password.pg_app_password` — destroy (sale del state; no toca la base).
+- [ ] `random_password.pg_app_password` — «will no longer be managed by Terraform» (bloque `removed`: sale del state sin destroy; no toca la base). Si el plan muestra destroy o «Error: Cycle», para.
 - [ ] `google_sql_user.app` — **update in-place**: `password` pasa a null, `password_wo` (write-only) y `password_wo_version = 1`.
 - [ ] `google_secret_manager_secret_version.database_url` — `+/-` (versión nueva del secret `database-url`, después se destruye la vieja).
 - [ ] `module.service_*.terraform_data.wait_for_secret_versions` — update in-place (cambia el id de la versión). No afecta los servicios.
