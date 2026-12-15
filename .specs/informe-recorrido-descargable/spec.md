@@ -77,7 +77,7 @@ Aceptadas las seis con la opción recomendada: D1 (a), D2 (a), D3 (a), D4 (a), D
 ## Entregas (un PR cada una)
 
 1. **Modelo y PDF.** Función pura de tramos con sus tests, armado del PDF, la ruta `GET /vehiculos/:id/informe-recorrido` con su span y su métrica. Hecha en el PR #1338.
-2. **Botón en «Recorrido».** El botón, sus estados y sus mensajes de error.
+2. **Botón en «Recorrido».** El botón, sus estados y sus mensajes de error. Hecha en el PR #1340.
 
 ## Criterios de aceptación
 
@@ -133,6 +133,14 @@ Respondido sin cambio:
 - Mapa real o direcciones (D4 (b), no elegida).
 - Nombres de lugar para las detenciones.
 - Hacer más visible el botón «Recorrido» en la ficha del camión.
+
+### Revisión independiente de la entrega 2 (2026-12-15)
+
+Un subagente que no escribió el código revisó el botón. Corregido: el archivo salía sin patente si se pulsaba mientras cargaba un rango nuevo; el mapa volvía a encuadrarse al pulsar; con «Desde» igual a «Hasta» el botón quedaba activo y el api lo rechazaba; el error de una descarga seguía en pantalla al cambiar el rango; el día del nombre del archivo ahora es el de «Desde» en hora de Chile, como en el api. Se agregaron tests del borde del máximo.
+
+Respondido sin cambio: el aviso del máximo no está enlazado al botón con `aria-describedby`.
+
+Prueba local en el navegador (api y web de la rama, Postgres desechable con el fixture como telemetría del camión del seed): el api respondió 200 y el navegador recibió `informe-recorrido-E2EF01-2026-09-09.pdf`. Con la llave de Google Maps de ejemplo el mapa falla al redibujarse; no se pudo comprobar el mapa con una llave real.
 
 ## Verificación en staging
 

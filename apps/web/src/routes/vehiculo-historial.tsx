@@ -1,11 +1,13 @@
+import { Button } from '@booster-ai/ui-components';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
-import { ArrowLeft, Fuel, Gauge, MapPin, Route as RouteIcon, Timer } from 'lucide-react';
-import { type ReactNode, useMemo, useState } from 'react';
+import { ArrowLeft, Download, Fuel, Gauge, MapPin, Route as RouteIcon, Timer } from 'lucide-react';
+import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
 import { TrazaMapPreview } from '../components/map/TrazaMapPreview.js';
-import { api } from '../lib/api-client.js';
+import { ApiError, api } from '../lib/api-client.js';
 import type { LatLng } from '../lib/polyline.js';
+import { entregarAlNavegador } from '../lib/subir-documento.js';
 
 /**
  * /app/vehiculos/:id/historial — recorrido real del vehículo en una ventana.
@@ -52,6 +54,21 @@ function toLocalInput(d: Date): string {
 function localInputToIso(local: string): string | null {
   const ms = new Date(local).getTime();
   return Number.isNaN(ms) ? null : new Date(ms).toISOString();
+}
+
+/**
+ * Rango máximo del informe descargable (`.specs/informe-recorrido-descargable`,
+ * D2). Espejo MANUAL de `MAX_RANGO_INFORME_RECORRIDO_MS` en
+ * apps/api/src/routes/vehiculos.ts: 7 días, más la hora del día en que Chile
+ * atrasa el reloj.
+ */
+const MAX_DIAS_INFORME = 7;
+const MAX_RANGO_INFORME_MS = (MAX_DIAS_INFORME * 24 + 1) * 60 * 60 * 1000;
+const AVISO_RANGO_INFORME = `El informe cubre hasta ${MAX_DIAS_INFORME} días. Acorta el rango para descargarlo.`;
+
+/** El día (`YYYY-MM-DD`) de un instante en hora de Chile, como lo nombra el api. */
+function diaEnChile(iso: string): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date(iso));
 }
 
 function formatDuracion(min: number): string {
@@ -112,6 +129,54 @@ function VehiculoHistorialPage() {
 
   const resumen = trazaQ.data?.resumen;
 
+  // La patente no cambia con el rango: se guarda la última que trajo `/traza`,
+  // porque la consulta queda sin datos mientras carga un rango nuevo.
+  const patenteRef = useRef<string | null>(null);
+  if (trazaQ.data?.plate) {
+    patenteRef.current = trazaQ.data.plate;
+  }
+
+  // El api exige `hasta` posterior a `desde`; el máximo es el de D2.
+  const duracionMs =
+    desdeIso !== null && hastaIso !== null
+      ? new Date(hastaIso).getTime() - new Date(desdeIso).getTime()
+      : null;
+  const rangoMuyAmplio = duracionMs !== null && duracionMs > MAX_RANGO_INFORME_MS;
+  const rangoDeInforme = duracionMs !== null && duracionMs > 0 && !rangoMuyAmplio;
+  const rangoActual = `${desdeIso}|${hastaIso}`;
+  const [descargando, setDescargando] = useState(false);
+  /** El error de la última descarga, con el rango en que ocurrió. */
+  const [fallo, setFallo] = useState<{ rango: string; mensaje: string } | null>(null);
+  const errorInforme = fallo?.rango === rangoActual ? fallo.mensaje : null;
+  /** El informe en PDF del rango elegido (`.specs/informe-recorrido-descargable`). */
+  // El mapa no se redibuja con los estados del botón: al redibujarse vuelve a encuadrar.
+  const mapa = useMemo(() => <TrazaMapPreview points={points} />, [points]);
+
+  async function descargarInforme() {
+    if (desdeIso === null || hastaIso === null) {
+      return;
+    }
+    setFallo(null);
+    setDescargando(true);
+    try {
+      const pdf = await api.getBlob(
+        `/vehiculos/${id}/informe-recorrido?desde=${encodeURIComponent(desdeIso)}&hasta=${encodeURIComponent(hastaIso)}`,
+      );
+      const patente = patenteRef.current ?? 'camion';
+      entregarAlNavegador(pdf, `informe-recorrido-${patente}-${diaEnChile(desdeIso)}.pdf`);
+    } catch (error) {
+      setFallo({
+        rango: rangoActual,
+        mensaje:
+          error instanceof ApiError && error.code === 'rango_muy_amplio'
+            ? AVISO_RANGO_INFORME
+            : 'No se pudo descargar el informe. Inténtalo de nuevo.',
+      });
+    } finally {
+      setDescargando(false);
+    }
+  }
+
   return (
     <div className="mx-auto max-w-4xl p-4">
       <div className="mb-4 flex items-center gap-3">
@@ -150,7 +215,26 @@ function VehiculoHistorialPage() {
             className="mt-0.5 rounded-md border border-neutral-300 px-2 py-1 text-neutral-800 text-sm"
           />
         </label>
+        <Button
+          variant="secondary"
+          disabled={!rangoDeInforme || descargando || (trazaQ.isLoading && !patenteRef.current)}
+          onClick={descargarInforme}
+          data-testid="descargar-informe-recorrido"
+        >
+          <Download className="h-4 w-4" aria-hidden />{' '}
+          {descargando ? 'Preparando el informe…' : 'Descargar informe'}
+        </Button>
       </div>
+      {rangoMuyAmplio ? (
+        <p className="-mt-2 mb-4 text-neutral-600 text-sm" data-testid="aviso-rango-informe">
+          {AVISO_RANGO_INFORME}
+        </p>
+      ) : null}
+      {errorInforme ? (
+        <p className="-mt-2 mb-4 text-danger-700 text-sm" role="alert">
+          {errorInforme}
+        </p>
+      ) : null}
 
       {trazaQ.isError ? (
         <div
@@ -161,7 +245,7 @@ function VehiculoHistorialPage() {
         </div>
       ) : (
         <>
-          <TrazaMapPreview points={points} />
+          {mapa}
 
           {/* Resumen */}
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4" data-testid="traza-resumen">
