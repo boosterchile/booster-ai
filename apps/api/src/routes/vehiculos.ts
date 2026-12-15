@@ -1,4 +1,8 @@
-import { informeDesviacionPdf, informePeriodoPdf } from '@booster-ai/fuel-report';
+import {
+  informeDesviacionPdf,
+  informePeriodoPdf,
+  informeRecorridoPdf,
+} from '@booster-ai/fuel-report';
 import type { Logger } from '@booster-ai/logger';
 import {
   AVL_ID_CAN,
@@ -68,7 +72,11 @@ import {
   desviacionListadaDe,
   listarDesviacionesDeVehiculo,
 } from '../services/desviaciones-combustible.js';
-import { obtenerTrazaVehiculo } from '../services/obtener-traza-vehiculo.js';
+import {
+  cargarTrazaPoints,
+  construirResumen,
+  obtenerTrazaVehiculo,
+} from '../services/obtener-traza-vehiculo.js';
 import { pedirABooster } from '../services/solicitudes-booster.js';
 import { queryUltimaPosicionGpsValida } from '../services/ultima-posicion-gps.js';
 import { ultimasPosicionesDeVehiculos } from '../services/ultimas-posiciones-vehiculos.js';
@@ -469,6 +477,19 @@ const trazaQuerySchema = z.object({
   hasta: z.string().datetime({ offset: true }),
   maxPuntos: z.coerce.number().int().min(2).max(2000).optional().default(800),
 });
+
+/** Rango máximo de un informe de recorrido (`.specs/informe-recorrido-descargable`, D2). */
+const MAX_DIAS_INFORME_RECORRIDO = 7;
+/** La hora de más cubre los 7 días calendario en que Chile atrasa el reloj. */
+const MAX_RANGO_INFORME_RECORRIDO_MS = (MAX_DIAS_INFORME_RECORRIDO * 24 + 1) * 60 * 60 * 1000;
+
+/** Query de `GET /:id/informe-recorrido`: la ventana ISO que la pantalla tiene elegida. */
+const informeRecorridoQuerySchema = z.object({
+  desde: z.string().datetime({ offset: true }),
+  hasta: z.string().datetime({ offset: true }),
+});
+
+const informesRecorridoCounter = getBusinessCounter('informes_recorrido_descargados_total');
 
 export function createVehiculosRoutes(opts: {
   db: Db;
@@ -2157,6 +2178,93 @@ export function createVehiculosRoutes(opts: {
             litros_consumidos: traza.resumen.litrosConsumidos,
             km_can: traza.resumen.kmCan,
           },
+        });
+      },
+    );
+  });
+
+  // ---------------------------------------------------------------------
+  // GET /:id/informe-recorrido — el recorrido de una ventana en PDF
+  // (`.specs/informe-recorrido-descargable`). Mismo acceso y misma lectura
+  // de telemetría que `GET /:id/traza`; la ventana llega a 7 días.
+  // ---------------------------------------------------------------------
+  app.get('/:id/informe-recorrido', zValidator('query', informeRecorridoQuerySchema), async (c) => {
+    const auth = requireAuth(c);
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const { desde, hasta } = c.req.valid('query');
+    const desdeDate = new Date(desde);
+    const hastaDate = new Date(hasta);
+    if (hastaDate.getTime() <= desdeDate.getTime()) {
+      informesRecorridoCounter.add(1, { resultado: 'rango_invalido' });
+      return c.json({ error: 'rango_invalido', code: 'rango_invalido' }, 400);
+    }
+    if (hastaDate.getTime() - desdeDate.getTime() > MAX_RANGO_INFORME_RECORRIDO_MS) {
+      informesRecorridoCounter.add(1, { resultado: 'rango_muy_amplio' });
+      return c.json(
+        {
+          error: 'rango_muy_amplio',
+          code: 'rango_muy_amplio',
+          max_dias: MAX_DIAS_INFORME_RECORRIDO,
+        },
+        400,
+      );
+    }
+    const id = vehiculoIdSchema.safeParse(c.req.param('id'));
+    const empresa = auth.activeMembership.empresa;
+    const [vehiculo] = id.success
+      ? await opts.db
+          .select({ id: vehicles.id, patente: vehicles.plate })
+          .from(vehicles)
+          .where(and(eq(vehicles.id, id.data), eq(vehicles.empresaId, empresa.id)))
+          .limit(1)
+      : [];
+    if (!vehiculo) {
+      informesRecorridoCounter.add(1, { resultado: 'no_encontrado' });
+      return c.json({ error: 'vehicle_not_found' }, 404);
+    }
+
+    return await withBusinessSpan(
+      { name: 'vehiculos.informe_recorrido', attributes: { 'booster.vehicle_id': vehiculo.id } },
+      async (span) => {
+        const puntos = await cargarTrazaPoints({
+          db: opts.db,
+          vehicleId: vehiculo.id,
+          desde: desdeDate,
+          hasta: hastaDate,
+        });
+        const resumen = construirResumen(puntos);
+        const emitidoEn = new Date();
+        const pdf = await informeRecorridoPdf({
+          patente: vehiculo.patente,
+          empresa: empresa.legalName,
+          desde: desdeDate,
+          hasta: hastaDate,
+          emitidoEn,
+          puntos,
+          distanciaKm: resumen.distanciaKm,
+          movimientoMin: resumen.duracionMin,
+        });
+        informesRecorridoCounter.add(1, {
+          resultado: puntos.length > 0 ? 'descargado' : 'sin_reportes',
+        });
+        setResultAttributes(span, {
+          'booster.informe_recorrido.puntos': puntos.length,
+          'booster.informe_recorrido.bytes': pdf.byteLength,
+        });
+        opts.logger.info(
+          { vehicleId: vehiculo.id, desde, hasta, puntos: puntos.length, bytes: pdf.byteLength },
+          'informe de recorrido generado',
+        );
+        const dia = desdeDate.toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+        return c.body(new Uint8Array(pdf), 200, {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': disposicionAdjunto(
+            `informe-recorrido-${vehiculo.patente}-${dia}.pdf`,
+          ),
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'private, no-store',
         });
       },
     );

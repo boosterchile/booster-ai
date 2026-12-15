@@ -1,0 +1,147 @@
+# Spec — Informe de recorrido descargable
+
+**Slug:** `informe-recorrido-descargable`
+**Pedido:** PO, 2026-12-15. Un cliente necesitó saber dónde estuvo un camión en una fecha pasada y a qué hora, y no pudo sacarlo de la plataforma. El informe se hizo a mano el 2026-12-14 (resumen, tramos del día, trazado y ubicación cada 15 minutos, con enlaces al mapa). El PO pidió esta spec para que la pantalla «Recorrido» lo entregue. Frente fuera de slot por pedido del PO.
+**Estado:** aceptada por el PO el 2026-12-15 («Sí, como vienen»): D1 a D6 con la opción recomendada.
+**No cambia:** lo que la pantalla «Recorrido» muestra hoy (mapa y resumen), «Ver trayectos», el análisis de combustible y sus informes, la huella y los certificados.
+**Se apoya en:** `.specs/vehiculo-traza-historial` (la ruta `GET /vehiculos/:id/traza` y su lectura de la telemetría) e `.specs/informe-combustible-descargable` (cómo el api genera y entrega un PDF).
+
+## Problema
+
+1. **La pantalla con fechas no dice horarios.** «Recorrido» (`/app/vehiculos/:id/historial`) acepta «Desde» y «Hasta», y muestra un mapa con cuatro cifras: distancia, tiempo en movimiento, combustible y kilómetros. No dice a qué hora salió el camión, dónde se detuvo ni cuánto tiempo.
+2. **No hay nada que descargar.** Lo que se ve en «Recorrido» no se puede guardar, imprimir ni enviar.
+3. **«Ver trayectos» no llega a fechas pasadas.** Está fija en los últimos 30 días y no tiene selector de fechas.
+4. **Hoy el informe se hace a mano.** El del 2026-12-14 salió de una consulta directa a la base y de un script fuera del repo.
+
+## Qué se construye
+
+Un documento PDF, en tamaño carta, que el api genera para un camión y un rango de fechas. Se descarga desde la pantalla «Recorrido», con el rango que la pantalla tiene elegido.
+
+| Sección | Contenido |
+|---|---|
+| Encabezado | Camión, empresa, período pedido y fecha de emisión |
+| Cifras | Kilómetros recorridos, tiempo en movimiento, tiempo detenido, número de detenciones, velocidad máxima, primer movimiento, último movimiento y último reporte del equipo. El primer y el último movimiento son el inicio del primer tramo en movimiento y el fin del último |
+| Trazado | Croquis a escala del recorrido, con cada detención numerada (D4) |
+| Tramos | Una fila por tramo, en orden: «Detenido» o «En movimiento», hora de inicio y de fin, duración, kilómetros del tramo y lugar. Cada detención lleva sus coordenadas con enlace al mapa |
+| Ubicación por intervalo | Una fila cada 15 minutos: hora, estado, velocidad máxima, coordenadas con enlace al mapa. Los intervalos seguidos en que el camión no se movió, o en que no hubo datos, van en una sola fila. Solo si el período pedido es de 2 días o menos (D2) |
+| Sin datos | Los lapsos de más de 30 minutos sin reporte tras los cuales el camión apareció en otro lugar, y el tiempo sin reportes al inicio o al final del período, con su hora de inicio y de fin |
+| Notas de lectura | Cómo se define una detención (D3), de dónde sale la distancia, la zona horaria y qué significa «sin datos» |
+
+Un período sin ningún punto no da error: el informe sale con el encabezado y la frase «El equipo del camión no reportó en este período».
+
+### Reglas del documento
+
+- **Horas.** De Chile continental, y el documento lo dice.
+- **Distancia.** Los kilómetros recorridos y el tiempo en movimiento son los que muestra la pantalla «Recorrido» para ese rango: salen de la misma función (`construirResumen`). Los kilómetros de cada tramo en movimiento se suman aparte; su total puede ser menor, porque la cifra de la pantalla incluye las variaciones de posición con el camión detenido. El informe lo explica en sus notas.
+- **Lugares.** Coordenadas con enlace al mapa (D4). El informe no inventa nombres de lugar. Los nombres por sucursal quedaron fuera: ver «Cambios al implementar».
+- **Lenguaje.** «El equipo del camión»; nunca «Teltonika», «IO» ni «CAN» fuera de las notas de lectura.
+- **Mismos datos que la pantalla.** El informe lee la telemetría del camión en el rango pedido, con la misma consulta que la pantalla. No guarda nada.
+
+## Cómo se calcula
+
+1. **Lectura.** `cargarTrazaPoints` (`apps/api/src/services/obtener-traza-vehiculo.ts`) ya entrega los puntos del rango en orden, sin los que no tienen posición válida. El informe usa los puntos completos, no la traza reducida de la pantalla.
+2. **Tramos.** Una función pura recibe los puntos y devuelve los tramos. Una detención es una permanencia dentro de un radio durante un mínimo de tiempo (D3). Dos detenciones separadas por una maniobra corta en el mismo lugar se unen en una. Lo que queda entre detenciones es un tramo en movimiento.
+3. **Sin datos.** Un salto de más de 30 minutos entre dos puntos seguidos, con el camión a más de 150 m de donde estaba, es un lapso sin datos. No se cuenta como detención ni como movimiento. Un salto largo con el camión en el mismo lugar sigue siendo detención: detenido, el equipo reporta una vez por hora.
+4. **PDF.** Con `pdf-lib`. El código vive en `packages/fuel-report`, junto a los informes de combustible, y reutiliza su lienzo, su tabla y su croquis; no se copian.
+
+`packages/fuel-deviation` (`stops.ts`) define la detención con los mismos 150 m y 5 minutos, pero atada a los puntos de combustible y a la velocidad. El informe de recorrido tiene su propia función, con la regla de D3.
+
+## Contratos nuevos (decide el PO)
+
+- `GET /vehiculos/:id/informe-recorrido?desde=<ISO>&hasta=<ISO>` → PDF. Mismo acceso que `GET /vehiculos/:id/traza` (D5). `desde` y `hasta` con Zod; `hasta` posterior a `desde`; rango máximo de 7 días (D2). Fuera de rango responde 400 con un código que la pantalla traduce a una frase.
+- Pantalla «Recorrido»: botón «Descargar informe» junto a las fechas. Mientras se prepara dice «Preparando el informe…». Si el rango supera el máximo, el botón queda desactivado y una frase al lado dice por qué.
+- Span `vehiculos.informe_recorrido`, métrica `informes_recorrido_descargados_total` y Zod en la entrada.
+- Sin migración y sin tablas nuevas.
+
+## Decisiones del PO (2026-12-15)
+
+Aceptadas las seis con la opción recomendada: D1 (a), D2 (a), D3 (a), D4 (a), D5 (a) y D6. Se conserva el detalle de cada alternativa.
+
+- **D1. Formato.**
+  - (a) Solo PDF. **Recomendada:** es lo que el cliente pidió y lo que ya entrega el informe de combustible.
+  - (b) PDF y planilla (CSV) con la ubicación por intervalo. Sirve a quien quiera cruzar los datos; es una ruta más.
+- **D2. Período máximo por informe.**
+  - (a) Hasta 7 días, y la tabla cada 15 minutos solo con 2 días o menos. **Recomendada:** un día de un camión son cerca de 2.800 puntos y 96 filas de intervalo; con 7 días el informe sigue siendo legible y la lectura queda acotada.
+  - (b) Hasta 31 días, como la pantalla. El informe de un mes tendría cientos de tramos y la lectura de telemetría sería unas 12 veces mayor por solicitud.
+- **D3. Qué es una detención.**
+  - (a) 5 minutos o más dentro de un radio de 150 m; dos detenciones a menos de 500 m se unen. **Recomendada:** es la regla del informe hecho a mano, que el cliente ya vio.
+  - (b) Otro mínimo de tiempo (por ejemplo 10 minutos), para no listar esperas cortas.
+- **D4. El «dónde».**
+  - (a) Croquis a escala y coordenadas con enlace al mapa. **Recomendada:** sin costo ni dependencia nueva. Es la misma opción aceptada en D4 de `informe-combustible-descargable`.
+  - (b) Mapa real y dirección aproximada (Maps Static API y Geocoding API). Se lee mejor. Pide habilitar las dos API, una clave de servidor y Terraform, y tiene costo por informe.
+- **D5. Quién puede descargarlo.**
+  - (a) Quien puede abrir la pantalla «Recorrido» del camión. **Recomendada.**
+  - (b) Solo el dueño y el admin de la empresa.
+- **D6. Alcance en el tiempo.** El informe cubre las mismas fechas que la pantalla «Recorrido» permite consultar para ese camión. **Recomendada:** que el informe no difiera de la pantalla. Cualquier cambio a qué fechas puede consultar una empresa se trata en una spec aparte, para la pantalla y el informe a la vez.
+
+## Entregas (un PR cada una)
+
+1. **Modelo y PDF.** Función pura de tramos con sus tests, armado del PDF, la ruta `GET /vehiculos/:id/informe-recorrido` con su span y su métrica. Hecha en el PR #1338.
+2. **Botón en «Recorrido».** El botón, sus estados y sus mensajes de error. Hecha en el PR #1340.
+
+## Criterios de aceptación
+
+El fixture es el día 2026-09-09 (hora de Chile) del camión del informe hecho a mano: `packages/fuel-report/test/recorrido-un-dia.json`, 2.819 puntos exportados de prod en solo lectura, sin patente ni empresa y con la longitud corrida 2 grados (las distancias no cambian; los lugares no son los reales). Las cifras de referencia se calcularon fuera del repo, con el script del informe hecho a mano.
+
+Los tests del paquete se corren con `pnpm --filter @booster-ai/fuel-report exec vitest run test/<archivo>` y el de la ruta con `pnpm --filter @booster-ai/api exec vitest run test/unit/vehiculos-informe-recorrido.test.ts`.
+
+1. **Dado** el fixture, **cuando** se calculan los tramos, **entonces** salen 11 tramos (6 detenciones y 5 en movimiento), la segunda detención va de 07:15 a 08:18 y el último reporte es a las 17:07. Test: `tramos-recorrido.test.ts`.
+2. **Dado** el fixture, **cuando** se calculan los tramos, **entonces** los tramos en movimiento suman 216,3 km (± 0,5). **Y cuando** se pide el informe por la ruta, **entonces** los kilómetros recorridos son los que devuelve `GET /vehiculos/:id/traza` para el mismo rango: 218,4 km. Tests: `tramos-recorrido.test.ts` y el de la ruta.
+3. **Dado** una serie con un salto de 2 horas entre dos puntos a 40 km, **cuando** se calculan los tramos, **entonces** ese lapso aparece en «Sin datos» y no como detención ni como movimiento. **Y dado** el fixture, la noche con un reporte por hora es una detención. Test: `tramos-recorrido.test.ts`.
+4. **Dado** un rango sin puntos, **cuando** se pide el informe, **entonces** responde 200 con un PDF, y ese PDF dice «El equipo del camión no reportó en este período». Tests: el de la ruta (200 y serie vacía) e `informe-recorrido.test.ts` (el texto).
+5. **Dado** un rango mayor a 7 días, **cuando** se pide el informe, **entonces** responde 400 y no lee ninguna tabla. Test de la ruta.
+6. **Dado** un usuario sin acceso al camión, **cuando** pide el informe, **entonces** recibe la misma respuesta que en `GET /vehiculos/:id/traza`, sin leer la telemetría. Test de la ruta.
+7. **Dado** el PDF del fixture, **cuando** se extrae su texto, **entonces** no contiene «Teltonika», «IO », «CAN», «sensor» ni «robo», y cada detención trae un enlace al mapa con sus coordenadas. Test: `informe-recorrido.test.ts`.
+8. **Dado** la pantalla «Recorrido» con un rango válido, **cuando** se pulsa «Descargar informe», **entonces** se pide la ruta con ese rango y el navegador recibe el archivo; con un rango sobre el máximo el botón está desactivado y la frase lo explica. Test: `pnpm --filter @booster-ai/web exec vitest run src/routes/vehiculo-historial.test.tsx`. Entrega 2.
+
+## Archivos que se tocan
+
+- `packages/fuel-report/src/`: `tramos-recorrido.ts`, `modelo-informe-recorrido.ts` y `pdf-informe-recorrido.ts` (nuevos); `index.ts`; `pdf-informe-desviacion.ts` exporta su tabla y su croquis, y la tabla acepta un enlace por celda.
+- `packages/fuel-report/test/`: el fixture (`recorrido-un-dia.json` y `recorrido-un-dia.ts`) y los dos tests. `packages/fuel-report/package.json` exporta el fixture para el test de la ruta.
+- `apps/api/src/routes/vehiculos.ts` y `apps/api/test/unit/vehiculos-informe-recorrido.test.ts` (nuevo): la ruta.
+- `apps/web/src/routes/vehiculo-historial.tsx` y su test: el botón (entrega 2).
+- `.specs/informe-recorrido-descargable/estado.md` y la fila de `docs/handoff/CURRENT.md`.
+
+## Cambios al implementar (2026-12-15)
+
+Cuatro puntos de la spec aceptada no servían tal como estaban escritos. Se corrigieron aquí y se le avisó al PO.
+
+1. **«Sin datos».** La spec decía que todo salto de más de 30 minutos era un lapso sin datos. En el fixture el equipo reporta una vez por hora con el camión detenido: con esa regla, la noche entera habría salido «sin datos». Ahora un salto solo es lapso sin datos si el camión apareció en otro lugar.
+2. **Distancia.** La spec pedía 216,3 km y, a la vez, la cifra de la pantalla. Son dos cifras: la pantalla da 218,4 km para ese día y los tramos en movimiento suman 216,3 km. El informe muestra la de la pantalla como total y la explica en las notas.
+3. **Nombres por sucursal.** D4 (a) decía que una detención cerca de una sucursal guardada llevaría su nombre. Las sucursales de la base (`sucursales_empresa`) son de generadores de carga; un transportista no tiene. No se implementó: el informe trae solo coordenadas con enlace.
+4. **Tabla por intervalo.** Los intervalos seguidos sin movimiento en el mismo lugar, o sin datos, van en una sola fila. Con una fila por intervalo, la noche del fixture ocupaba 23 filas iguales.
+5. **Día de 25 horas.** Los máximos de 7 días (ruta) y de 2 días (tabla por intervalo) admiten una hora más, para que el rango de días calendario que trae el cambio de hora de abril no quede fuera.
+
+### Revisión independiente (2026-12-15)
+
+Un subagente que no escribió el código revisó la entrega 1. Corregido: la tabla por intervalo decidía «Detenido» con el camión en marcha si los puntos no traían velocidad; sus horas salían de los bordes de un rango que no calza con los cuartos de hora, y su último intervalo decía «Sin datos» con el último reporte a pocos minutos; el día de 25 horas; una tabla de tramos vacía con un solo reporte; y el test de la ruta, que ahora comprueba que el vehículo se busca por su id y por la empresa de la sesión.
+
+Respondido sin cambio:
+
+- La lectura de telemetría de 7 días no está medida contra Postgres. Es la misma consulta de `GET /vehiculos/:id/traza`, que ya admite 31 días. Con 120.960 puntos, el cálculo y el PDF tomaron unos 2 segundos en una máquina cargada.
+- Un bloque de menos de 5 minutos con el camión quieto sale como «En movimiento · 0,0 km».
+- La noche del cambio de hora las horas locales se repiten en la tabla.
+- Un camión detenido con reporte horario puede mostrar hasta una hora de «Sin datos» al inicio o al final del período. Es lo que pide la sección «Sin datos».
+- Con un id que no es UUID la ruta responde 404 sin consultar; `GET /vehiculos/:id/traza` pasa ese id a la consulta.
+
+
+## Fuera de alcance
+
+- Agregar fechas a «Ver trayectos».
+- Cambiar qué fechas puede consultar una empresa en «Recorrido».
+- Informes de toda la flota, programados o enviados por correo.
+- Mapa real o direcciones (D4 (b), no elegida).
+- Nombres de lugar para las detenciones.
+- Hacer más visible el botón «Recorrido» en la ficha del camión.
+
+### Revisión independiente de la entrega 2 (2026-12-15)
+
+Un subagente que no escribió el código revisó el botón. Corregido: el archivo salía sin patente si se pulsaba mientras cargaba un rango nuevo; el mapa volvía a encuadrarse al pulsar; con «Desde» igual a «Hasta» el botón quedaba activo y el api lo rechazaba; el error de una descarga seguía en pantalla al cambiar el rango; el día del nombre del archivo ahora es el de «Desde» en hora de Chile, como en el api. Se agregaron tests del borde del máximo.
+
+Respondido sin cambio: el aviso del máximo no está enlazado al botón con `aria-describedby`.
+
+Prueba local en el navegador (api y web de la rama, Postgres desechable con el fixture como telemetría del camión del seed): el api respondió 200 y el navegador recibió `informe-recorrido-E2EF01-2026-09-09.pdf`. Con la llave de Google Maps de ejemplo el mapa falla al redibujarse; no se pudo comprobar el mapa con una llave real.
+
+## Verificación en staging
+
+Con un camión de staging que tenga telemetría en el rango: abrir «Recorrido», elegir un día, descargar el informe y comparar la distancia del PDF con la de la pantalla. Si staging no tiene telemetría (por confirmar), se siembra un día de puntos del fixture antes de la prueba.
