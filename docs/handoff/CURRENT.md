@@ -30,6 +30,7 @@ Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`opera
 | Huella: fuente única (#1330) | prod | nada | [estado](../../.specs/huella-fuente-unica/estado.md) |
 | Alta desde el panel | main, condición 1 sin cumplir | nada | [estado](../../.specs/alta-desde-panel-admin/estado.md) |
 | Ruta, parada y servicio | spec aceptada, sin código | nada | [estado](../../.specs/ruta-parada-servicio/estado.md) |
+| Informe de recorrido (#1338) | código, entrega 1 de 2 | nada | [estado](../../.specs/informe-recorrido-descargable/estado.md) |
 | Programa TRL 10 | 11 de 30 criterios | E2 a E8 | [estado](../../.specs/trl10/estado.md) |
 
 ## Esperan al PO
