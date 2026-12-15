@@ -8,7 +8,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./fixture-analisis-solo-nivel": "./test/analisis-solo-nivel.json",
-    "./fixture-desviacion-con-contador": "./test/desviacion-con-contador.json"
+    "./fixture-desviacion-con-contador": "./test/desviacion-con-contador.json",
+    "./fixture-recorrido-un-dia": "./test/recorrido-un-dia.json"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

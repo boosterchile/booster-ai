@@ -157,8 +157,7 @@ function dibujarGrafico(l: Lienzo, g: GraficoDia): void {
   l.y -= alto + 16;
 }
 
-function dibujarCroquis(l: Lienzo, c: Croquis): void {
-  const alto = 150;
+export function dibujarCroquis(l: Lienzo, c: Croquis, alto = 150): void {
   l.asegurar(alto + 14);
   const margenInterior = 14;
   const anchoUtil = UTIL - 2 * margenInterior;
@@ -238,11 +237,20 @@ function dibujarCabecera(l: Lienzo, columnas: readonly { titulo: string; ancho: 
   lineaHorizontal(l);
 }
 
-/** Una tabla de celdas de texto que se parten en líneas; repite la cabecera al cambiar de página. */
-function dibujarTabla(
+/**
+ * Una tabla de celdas de texto que se parten en líneas; repite la cabecera al
+ * cambiar de página. `enlaces[i]` vuelve la celda `i` de la fila un enlace.
+ */
+export function dibujarTabla(
   l: Lienzo,
   columnas: readonly { titulo: string; ancho: number }[],
-  filas: { celdas: string[]; negrita?: number; color?: Color; resaltada?: boolean }[],
+  filas: {
+    celdas: string[];
+    negrita?: number;
+    color?: Color;
+    resaltada?: boolean;
+    enlaces?: (string | null)[];
+  }[],
 ): void {
   dibujarCabecera(l, columnas);
   const tamano = 8;
@@ -281,6 +289,10 @@ function dibujarTabla(
           i === fila.negrita && fila.color ? fila.color : undefined,
         );
       });
+      const url = fila.enlaces?.[i];
+      if (url) {
+        l.enlace(xDe(columnas, i), l.y - alto + 2, (columnas[i]?.ancho ?? 0) - 6, alto - 4, url);
+      }
     });
     l.y -= alto;
     lineaHorizontal(l, 0.4);

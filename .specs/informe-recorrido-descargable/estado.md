@@ -2,23 +2,20 @@
 
 Actualizado: 2026-12-15.
 
-- **Nivel:** spec propuesta, sin código.
-- **Spec:** [`spec.md`](spec.md).
+- **Nivel:** código (entrega 1, PR #1338). Sin fusionar, sin desplegar.
+- **Spec:** [`spec.md`](spec.md), aceptada por el PO el 2026-12-15 con D1 a D6 recomendadas.
 - **Origen:** el 2026-12-14 un cliente no pudo sacar de la plataforma dónde estuvo un camión en una fecha pasada. El informe se hizo a mano.
 
 ## Hecho
 
-- Spec escrita: contenido del PDF, ruta nueva, botón en «Recorrido», ocho criterios de aceptación y dos entregas.
+- Entrega 1: función de tramos, modelo y PDF en `packages/fuel-report`; ruta `GET /vehiculos/:id/informe-recorrido` (hasta 7 días) con span y métrica.
+- La spec se corrigió en cuatro puntos al implementar: ver «Cambios al implementar».
+
+## Falta
+
+- Entrega 2: botón «Descargar informe» en la pantalla «Recorrido». Hasta entonces la ruta existe pero ninguna pantalla la usa.
+- Prueba en staging (por confirmar si staging tiene telemetría).
 
 ## Te toca (PO)
 
-- Aceptar la spec y decidir D1 a D6. Recomendadas: solo PDF; hasta 7 días por informe; detención de 5 minutos en 150 m; croquis con enlace al mapa; mismo acceso que «Recorrido»; mismas fechas que la pantalla.
-
-## Siguiente paso
-
-- Con la spec aceptada: entrega 1 (modelo de tramos, PDF y ruta).
-
-## Por confirmar en la entrega 1
-
-- Si `packages/fuel-deviation` ya tiene una definición de detención reutilizable.
-- Si staging tiene telemetría para la prueba.
+- Nada para la entrega 1. Los cuatro cambios a la spec están en su sección «Cambios al implementar».
