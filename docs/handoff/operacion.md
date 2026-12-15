@@ -4,6 +4,8 @@ Traspasado tal cual desde `docs/handoff/CURRENT.md` el 2026-12-11. Se actualiza 
 
 ## Releases recientes
 
+**2026-12-15**: prod en `3afbc57e` ([49378110728](https://github.com/boosterchile/booster-ai/actions/runs/49378110728), aprobado por el PO, 16:04, solicitud #1337): sin cambios de app; confirma el pipeline sin los dos grants manuales del deployer. Verde.
+
 **2026-12-14**: prod en `a94dfb3e` ([49358413829](https://github.com/boosterchile/booster-ai/actions/runs/49358413829), aprobado por el PO, 16:19, solicitud #1336): sin cambios de app; primer release con WIF por `main`, deployer por Environment y `run.developer`. Verde. Después el PO quitó los dos grants manuales del deployer (runbook §8).
 
 **2026-12-13**: prod en `bd835267` ([49147513424](https://github.com/boosterchile/booster-ai/actions/runs/49147513424), aprobado por el PO, 16:40, solicitud #1331): combustible v12, despliegue endurecido, staging nocturno, MFA (flag apagado) y huella. Comprobado: Cloud Build verde y `/health`. Sin comprobar aquí: revisiones y logs. Su Terraform lo aplicó el PO el 2026-12-14 (prod y staging; MFA tras actualizar el Auth de prod a Identity Platform).

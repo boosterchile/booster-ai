@@ -24,7 +24,6 @@
 
 ## Pendiente (PO)
 
-- Aprobar el release de confirmación (2026-12-14) que comprueba el pipeline sin los grants de §8.
 - Decidir sobre la llave de cursor-agent (ADR-086 §1), su rol de Scheduler y su actAs sobre el cron.
 
 ## Ciclo del plan (2026-12-14)
@@ -67,3 +66,6 @@
   `password authentication failed`; `/health` 200.
 - §8: el PO quitó `storage.admin` y `serviceUsageAdmin` del deployer de prod. El deployer de staging tiene exactamente los
   9 roles de `local.github_deployer_roles`; no había grants manuales.
+- Release de confirmación sin esos grants: Release on request 49378110728 (solicitud #1337, `3afbc57e`), aprobado por el PO
+  el 2026-12-15. Staging, E2E y prod verdes; Cloud Build `803cdb5f` en 39 min subió la fuente y desplegó; `/health` 200.
+  Runbook completo salvo §10 (opcional).
