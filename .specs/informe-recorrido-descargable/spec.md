@@ -84,7 +84,7 @@ El fixture de los criterios 1 y 2 es el día 2026-09-09 (hora de Chile) del cami
 1. **Dado** el fixture, **cuando** se calculan los tramos, **entonces** salen 11 tramos (6 detenciones y 5 en movimiento), la segunda detención va de 07:15 a 08:18 y el último reporte es a las 17:07. Test: `pnpm --filter <paquete> exec vitest run src/tramos-recorrido.test.ts`.
 2. **Dado** el fixture, **cuando** se arma el modelo del informe, **entonces** la distancia es 216,3 km (± 0,5) y coincide con la que devuelve `construirResumen` para los mismos puntos. Mismo archivo de test.
 3. **Dado** una serie con un salto de 2 horas entre dos puntos a 40 km, **cuando** se calculan los tramos, **entonces** ese lapso aparece en «Sin datos» y no como detención ni como movimiento. Mismo archivo de test.
-4. **Dado** un rango sin puntos, **cuando** se pide el informe, **entonces** responde 200 con un PDF que dice «El equipo del camión no reportó en este período». Test de la ruta en `apps/api/src/routes/vehiculos.test.ts`.
+4. **Dado** un rango sin puntos, **cuando** se pide el informe, **entonces** responde 200 con un PDF que dice «El equipo del camión no reportó en este período». Test de la ruta en `apps/api/test/unit/vehiculos-informe-recorrido.test.ts` (nuevo, junto a `vehiculos-informe-combustible.test.ts`).
 5. **Dado** un rango mayor al máximo de D2, **cuando** se pide el informe, **entonces** responde 400 y no lee la telemetría. Mismo test de ruta.
 6. **Dado** un usuario sin acceso al camión, **cuando** pide el informe, **entonces** recibe la misma respuesta que en `GET /vehiculos/:id/traza`. Mismo test de ruta.
 7. **Dado** el PDF del fixture, **cuando** se extrae su texto, **entonces** no contiene «Teltonika», «IO » ni «CAN» fuera de las notas, y cada detención trae un enlace al mapa con sus coordenadas. Test sobre el texto del PDF.
@@ -92,7 +92,7 @@ El fixture de los criterios 1 y 2 es el día 2026-09-09 (hora de Chile) del cami
 
 ## Archivos que se tocan
 
-- `apps/api/src/routes/vehiculos.ts` y su test: la ruta nueva.
+- `apps/api/src/routes/vehiculos.ts` y `apps/api/test/unit/vehiculos-informe-recorrido.test.ts` (nuevo): la ruta.
 - `apps/api/src/services/obtener-traza-vehiculo.ts`: solo si hace falta exportar algo que hoy es interno.
 - Un módulo puro para los tramos y otro para el PDF. En qué paquete viven se decide en la entrega 1, con la condición de no duplicar la base de PDF de `packages/fuel-report`.
 - `apps/web/src/routes/vehiculo-historial.tsx` y su test: el botón.
