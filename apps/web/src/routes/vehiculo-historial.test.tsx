@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api } from '../lib/api-client.js';
+import { ApiError, api } from '../lib/api-client.js';
 
 type ProtectedContext = { kind: 'onboarded' | 'unmanaged' | 'pre-onboarding' };
 let providedContext: ProtectedContext = { kind: 'onboarded' };
@@ -25,6 +25,12 @@ vi.mock('../components/map/TrazaMapPreview.js', () => ({
     capturedPoints = props.points;
     return <div data-testid="traza-map" data-count={props.points.length} />;
   },
+}));
+
+// El archivo no se entrega de verdad: se anota con qué nombre se habría guardado.
+const entregarAlNavegador = vi.fn();
+vi.mock('../lib/subir-documento.js', () => ({
+  entregarAlNavegador: (blob: Blob, nombre: string) => entregarAlNavegador(blob, nombre),
 }));
 
 const { VehiculoHistorialRoute } = await import('./vehiculo-historial.js');
@@ -163,5 +169,194 @@ describe('VehiculoHistorialRoute', () => {
       </Wrapper>,
     );
     await waitFor(() => expect(screen.getByTestId('traza-error')).toBeInTheDocument());
+  });
+
+  describe('descargar informe', () => {
+    function inputs(container: HTMLElement): [HTMLInputElement, HTMLInputElement] {
+      const [desde, hasta] = container.querySelectorAll<HTMLInputElement>(
+        'input[type="datetime-local"]',
+      );
+      if (!desde || !hasta) {
+        throw new Error('faltan los campos de fecha');
+      }
+      return [desde, hasta];
+    }
+
+    /** El botón se activa cuando la pantalla ya conoce la patente. */
+    async function botonListo(): Promise<HTMLElement> {
+      const boton = screen.getByTestId('descargar-informe-recorrido');
+      await waitFor(() => expect(boton).not.toBeDisabled());
+      return boton;
+    }
+
+    function montar() {
+      vi.spyOn(api, 'get').mockResolvedValue(trazaConCan);
+      const Wrapper = makeWrapper();
+      return render(
+        <Wrapper>
+          <VehiculoHistorialRoute />
+        </Wrapper>,
+      );
+    }
+
+    it('pide el informe con el rango elegido y entrega el archivo con patente y día', async () => {
+      const pdf = new Blob(['%PDF-'], { type: 'application/pdf' });
+      const getBlob = vi.spyOn(api, 'getBlob').mockResolvedValue(pdf);
+      const { container } = montar();
+      const [desde, hasta] = inputs(container);
+      fireEvent.change(desde, { target: { value: '2026-09-09T00:00' } });
+      fireEvent.change(hasta, { target: { value: '2026-09-10T00:00' } });
+      await waitFor(() =>
+        expect(screen.getByTestId('traza-resumen').textContent).toContain('12.3 km'),
+      );
+
+      fireEvent.click(screen.getByTestId('descargar-informe-recorrido'));
+      await waitFor(() => expect(entregarAlNavegador).toHaveBeenCalledTimes(1));
+
+      const desdeIso = encodeURIComponent(new Date('2026-09-09T00:00').toISOString());
+      const hastaIso = encodeURIComponent(new Date('2026-09-10T00:00').toISOString());
+      expect(getBlob).toHaveBeenCalledWith(
+        `/vehiculos/veh-123/informe-recorrido?desde=${desdeIso}&hasta=${hastaIso}`,
+      );
+      // El día del nombre es el de «Desde» en hora de Chile, como en el api.
+      const dia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(
+        new Date('2026-09-09T00:00'),
+      );
+      expect(entregarAlNavegador).toHaveBeenCalledWith(pdf, `informe-recorrido-PLFL57-${dia}.pdf`);
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('el rango por defecto, de 7 días, se puede descargar', async () => {
+      montar();
+      await waitFor(() =>
+        expect(screen.getByTestId('descargar-informe-recorrido')).not.toBeDisabled(),
+      );
+      expect(screen.queryByTestId('aviso-rango-informe')).toBeNull();
+    });
+
+    it('con más de 7 días el botón queda desactivado y una frase dice por qué', async () => {
+      const getBlob = vi.spyOn(api, 'getBlob');
+      const { container } = montar();
+      const [desde, hasta] = inputs(container);
+      fireEvent.change(hasta, { target: { value: '2026-09-10T00:00' } });
+      fireEvent.change(desde, { target: { value: '2026-09-01T00:00' } });
+
+      const boton = screen.getByTestId('descargar-informe-recorrido');
+      await waitFor(() => expect(boton).toBeDisabled());
+      expect(screen.getByTestId('aviso-rango-informe').textContent).toBe(
+        'El informe cubre hasta 7 días. Acorta el rango para descargarlo.',
+      );
+      fireEvent.click(boton);
+      expect(getBlob).not.toHaveBeenCalled();
+    });
+
+    it('el máximo admite el día de 25 horas y ni un minuto más', async () => {
+      const { container } = montar();
+      const [desde, hasta] = inputs(container);
+      const boton = screen.getByTestId('descargar-informe-recorrido');
+      // Hora local → instante con el mismo `new Date` del componente.
+      const local = (ms: number) => {
+        const d = new Date(ms);
+        const p2 = (n: number) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
+      };
+      const inicio = new Date('2026-07-01T00:00').getTime();
+      fireEvent.change(hasta, { target: { value: local(inicio + 169 * 3_600_000) } });
+      fireEvent.change(desde, { target: { value: local(inicio) } });
+      await waitFor(() => expect(boton).not.toBeDisabled());
+      fireEvent.change(hasta, { target: { value: local(inicio + 169 * 3_600_000 + 60_000) } });
+      await waitFor(() => expect(boton).toBeDisabled());
+      expect(screen.getByTestId('aviso-rango-informe')).toBeInTheDocument();
+    });
+
+    it('con «Desde» igual a «Hasta» el botón queda desactivado, sin la frase del máximo', async () => {
+      const { container } = montar();
+      const [desde, hasta] = inputs(container);
+      fireEvent.change(hasta, { target: { value: '2026-09-09T00:00' } });
+      fireEvent.change(desde, { target: { value: '2026-09-09T00:00' } });
+      await waitFor(() => expect(screen.getByTestId('descargar-informe-recorrido')).toBeDisabled());
+      expect(screen.queryByTestId('aviso-rango-informe')).toBeNull();
+    });
+
+    it('la patente del archivo no se pierde mientras carga un rango nuevo', async () => {
+      const pdf = new Blob(['%PDF-']);
+      vi.spyOn(api, 'getBlob').mockResolvedValue(pdf);
+      // La primera consulta responde; la del rango nuevo queda cargando.
+      vi.spyOn(api, 'get')
+        .mockResolvedValueOnce(trazaConCan)
+        .mockReturnValue(new Promise(() => undefined));
+      const Wrapper = makeWrapper();
+      const { container } = render(
+        <Wrapper>
+          <VehiculoHistorialRoute />
+        </Wrapper>,
+      );
+      await waitFor(() =>
+        expect(screen.getByTestId('traza-resumen').textContent).toContain('12.3 km'),
+      );
+      const [desde, hasta] = inputs(container);
+      fireEvent.change(hasta, { target: { value: '2026-09-10T12:00' } });
+      fireEvent.change(desde, { target: { value: '2026-09-09T12:00' } });
+      fireEvent.click(screen.getByTestId('descargar-informe-recorrido'));
+      await waitFor(() => expect(entregarAlNavegador).toHaveBeenCalledTimes(1));
+      expect(entregarAlNavegador.mock.calls[0]?.[1]).toMatch(/^informe-recorrido-PLFL57-/);
+    });
+
+    it('el error de una descarga se va al cambiar el rango', async () => {
+      vi.spyOn(api, 'getBlob').mockRejectedValueOnce(new ApiError(500, undefined, null));
+      const { container } = montar();
+      fireEvent.click(await botonListo());
+      await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
+      const [desde] = inputs(container);
+      fireEvent.change(desde, { target: { value: '2026-12-14T00:00' } });
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    });
+
+    it('mientras se prepara, el botón lo dice y no se puede volver a pulsar', async () => {
+      let resolver: (blob: Blob) => void = () => undefined;
+      const getBlob = vi.spyOn(api, 'getBlob').mockReturnValue(
+        new Promise<Blob>((resolve) => {
+          resolver = resolve;
+        }),
+      );
+      montar();
+      const boton = await botonListo();
+      fireEvent.click(boton);
+      await waitFor(() => expect(boton.textContent).toContain('Preparando el informe…'));
+      expect(boton).toBeDisabled();
+      fireEvent.click(boton);
+      expect(getBlob).toHaveBeenCalledTimes(1);
+
+      resolver(new Blob(['%PDF-']));
+      await waitFor(() => expect(boton.textContent).toContain('Descargar informe'));
+      expect(boton).not.toBeDisabled();
+    });
+
+    it('si la descarga falla, lo dice y deja reintentar', async () => {
+      vi.spyOn(api, 'getBlob').mockRejectedValueOnce(new ApiError(500, undefined, null));
+      montar();
+      const boton = await botonListo();
+      fireEvent.click(boton);
+      await waitFor(() =>
+        expect(screen.getByRole('alert').textContent).toBe(
+          'No se pudo descargar el informe. Inténtalo de nuevo.',
+        ),
+      );
+      expect(boton).not.toBeDisabled();
+      expect(entregarAlNavegador).not.toHaveBeenCalled();
+    });
+
+    it('si el api rechaza el rango por amplio, muestra la frase del máximo', async () => {
+      vi.spyOn(api, 'getBlob').mockRejectedValueOnce(
+        new ApiError(400, 'rango_muy_amplio', { max_dias: 7 }),
+      );
+      montar();
+      fireEvent.click(await botonListo());
+      await waitFor(() =>
+        expect(screen.getByRole('alert').textContent).toBe(
+          'El informe cubre hasta 7 días. Acorta el rango para descargarlo.',
+        ),
+      );
+    });
   });
 });
