@@ -1,17 +1,17 @@
 # Estado actual — Booster AI
 
-Actualizado: 2026-12-14. Índice: una fila por frente; el estado de cada uno vive en su `estado.md`.
+Actualizado: 2026-12-15. Índice: una fila por frente; el estado de cada uno vive en su `estado.md`.
 Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`operacion.md`](operacion.md).
 
-**Prod**: `a94dfb3e` (2026-12-14 16:19, solicitud #1336): sin cambios de app desde `bd835267`; primer release con el pipeline endurecido.
-**`main`**: prod más la solicitud que confirma el pipeline sin los grants manuales del deployer.
+**Prod**: `3afbc57e` (2026-12-15 16:04, solicitud #1337): sin cambios de app desde `bd835267`; pipeline endurecido sin grants manuales.
+**`main`**: prod más este registro del release.
 **Terraform**: staging y prod aplicados el 2026-12-14 (despliegue endurecido y MFA, flag apagado). Contraseña vieja borrada en ambos (#1334).
 
 | Frente | Nivel | Te toca | Detalle |
 |---|---|---|---|
 | Combustible | prod (v12) | resolver 3 desviaciones (D3) | [estado](../../.specs/combustible/estado.md) |
 | Cambio de cuenta (#1296) | main, desplegado sin ver | nada | [estado](../../.specs/cambio-de-cuenta-mismo-navegador/estado.md) |
-| Despliegue endurecido (#1327) | prod, §8 y §9 hechos | aprobar el release de confirmación | [estado](../../.specs/despliegue-endurecido/estado.md) |
+| Despliegue endurecido (#1327) | prod, runbook completo | — | [estado](../../.specs/despliegue-endurecido/estado.md) |
 | Defectos del recorrido 12-08 | prod (#1299) | nada | [estado](../../.specs/defectos-recorrido-2026-12-08/estado.md) |
 | Restablecer la clave | main, desplegado sin ver | nada | [estado](../../.specs/restablecer-clave-panel/estado.md) |
 | Frente 9: conductor | main, desplegado sin ver | nada | [estado](../../.specs/frente9-conductor/estado.md) |
@@ -36,12 +36,11 @@ Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`opera
 ## Esperan al PO
 
 1. `terraform apply` del Scheduler `cierre-plazos-asignacion` (#1160; una alta, sin IAM). Elegir transportista.
-2. Aprobar el release de confirmación del pipeline sin los grants manuales del deployer (runbook §8).
-3. Resolver desde el panel las tres desviaciones del borde de la ventana (D3). Combustible.
-4. Encender las formas de asignación en `ASIGNACION_FORMAS_ACTIVAS`. Elegir transportista.
-5. Fijar el plazo de respuesta de Solicitar acceso («Atrasadas» depende de él). Frentes 4 y 10.
-6. Corregir la capacidad declarada del camión que queda 20 % sobre sus datos. Combustible.
-7. E2 a E8 del score de producto. Programa TRL 10.
+2. Resolver desde el panel las tres desviaciones del borde de la ventana (D3). Combustible.
+3. Encender las formas de asignación en `ASIGNACION_FORMAS_ACTIVAS`. Elegir transportista.
+4. Fijar el plazo de respuesta de Solicitar acceso («Atrasadas» depende de él). Frentes 4 y 10.
+5. Corregir la capacidad declarada del camión que queda 20 % sobre sus datos. Combustible.
+6. E2 a E8 del score de producto. Programa TRL 10.
 
 ## Sin verificar en prod
 
