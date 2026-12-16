@@ -3,18 +3,21 @@
 Actualizado: 2026-12-16
 
 **Objetivo:** que «Deploy staging» salga cada noche a las 06:30 UTC; GitHub lanza su cron con horas de atraso.
-**Nivel:** código, en PR. Sin aplicar en staging.
-**Siguiente paso:** tras el merge, `terraform plan` y `apply` con el state de staging, cargar el token y probar el job.
-**Te toca:** visto del PR (archivos protegidos: IAM y service account nuevos, comentarios de `release-staging.yml`); después el
-`apply` de staging, crear el token de GitHub y cargarlo (`docs/runbooks/staging.md` §3).
+**Nivel:** staging verificado con un disparo manual del job (PR #1347, `82ee930a`). Falta ver la primera corrida automática.
+**Siguiente paso:** comprobar que la corrida de las 06:30 UTC sale por Scheduler (evento `workflow_dispatch` a esa hora).
+**Te toca:** rotar el token de GitHub antes de que venza (`docs/runbooks/staging.md` §3); si vence, el Workflow falla con 401.
+
+## Evidencia en staging (2026-12-16)
+
+- `terraform apply` de staging por el PO: 9 altas, sin cambios ni destrucciones, al primer intento. Token cargado por el PO.
+- `gcloud scheduler jobs run lanzar-deploy-staging`: ejecución `b19ae6da` del Workflow en `SUCCEEDED`, resultado 204.
+- «Deploy staging», corrida 49892840788 (`workflow_dispatch`): desplegó `413dc0f8` en verde.
+- E2E de staging, corrida 49895369172 (`workflow_run`): en verde. El dispatch hecho con el token sí encadena el E2E.
 
 ## Sin verificar
 
-- `terraform plan` contra staging y contra prod: solo `fmt` y `validate` sin backend. El agente no lee el state.
-- El Workflow en ejecución: el conector de Secret Manager, el escape de la expresión que limpia el token, la respuesta de
-  GitHub (204 según su changelog del 2026-02-19) y que el `workflow_dispatch` hecho con el token dispare el E2E.
-- Si el primer `apply` falla al crear el Workflow con la API recién habilitada (se resolvería con un segundo `apply`).
-- Que la organización `boosterchile` admita tokens fine-grained sin aprobación previa.
+- La primera corrida automática de Scheduler (06:30 UTC del 2026-12-17).
+- `terraform plan` contra prod: los recursos son solo de staging (`count` y `for_each`), pero no se corrió el plan de prod.
 
 ## Decisiones
 
