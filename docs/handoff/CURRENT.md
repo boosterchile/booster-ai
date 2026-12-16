@@ -17,6 +17,7 @@ Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`opera
 | Frente 9: conductor | main, desplegado sin ver | nada | [estado](../../.specs/frente9-conductor/estado.md) |
 | Frente 10: panel pendientes | main, desplegado sin ver | nada | [estado](../../.specs/frente10-panel-pendientes/estado.md) |
 | Costos de diciembre (#1328) | main | ver la primera noche de staging | [estado](../../.specs/costos-diciembre/estado.md) |
+| Deploy nocturno por Scheduler | código (PR abierto) | `apply` de staging y cargar el token | [estado](../../.specs/staging-deploy-scheduler/estado.md) |
 | Frente 4: alta al primer viaje | prod hasta el enlace | nada | [estado](../../.specs/frente4-alta-primer-viaje/estado.md) |
 | Frente 7: Flota diaria | main, desplegado sin ver | nada | [estado](../../.specs/frente7-flota-diaria/estado.md) |
 | Frente 6: publicar y repetir | main, desplegado sin ver | nada | [estado](../../.specs/frente6-publicar-repetir/estado.md) |
