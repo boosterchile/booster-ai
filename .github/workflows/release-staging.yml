@@ -8,8 +8,13 @@ name: Deploy staging
 #
 # Cuándo despliega (ADR-099, decisión del PO del 2026-12-13; antes, cada push a
 # main):
-#   - schedule: una vez por noche.
-#   - workflow_dispatch: a mano; con `forzar`, siempre.
+#   - schedule: una vez por noche. Es el respaldo: GitHub lanza los cron de
+#     este repo con horas de atraso, y algunos días no los lanza. Si entre la
+#     corrida de Cloud Scheduler y esta se fusionó código, esta vuelve a
+#     desplegar.
+#   - workflow_dispatch: a mano; con `forzar`, siempre. Así lo lanza también
+#     Cloud Scheduler cada noche, a la hora del cron y sin `forzar`
+#     (infrastructure/staging-deploy-scheduler.tf, .specs/staging-deploy-scheduler).
 #   - push a main que toca `.github/release-requests/**`: siempre.
 #     release-on-request.yml exige el E2E de staging (e2e-staging.yml, que corre
 #     tras este workflow) sobre el mismo commit de la solicitud.
@@ -43,7 +48,8 @@ name: Deploy staging
 on:
   schedule:
     # 06:30 UTC: 03:30 en Chile con horario de verano (UTC-3), 02:30 en
-    # invierno (UTC-4). GitHub puede atrasar un cron unos minutos.
+    # invierno (UTC-4). GitHub lo lanza con horas de atraso; a su hora lo lanza
+    # Cloud Scheduler con la misma expresión (lanzar_deploy_staging_test.py).
     - cron: '30 6 * * *'
   workflow_dispatch:
     inputs:

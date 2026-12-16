@@ -61,6 +61,11 @@ Sigue [`secret-init-runbook.md`](secret-init-runbook.md) apuntando a `--project=
   6. Lanza «Deploy staging»: los servicios leen la versión `latest` del secreto solo al crear una revisión.
   7. Prueba con un alta de equipo (`/app/equipo`) hacia `delivered@resend.dev`, la dirección de pruebas de Resend. El api debe registrar «correo enviado» con el id de Resend. El alta de conductor no sirve para esto: además envía un WhatsApp al teléfono ingresado.
 - **Firebase**: SA propio.
+- **Token de GitHub del disparador nocturno** (`github-actions-dispatch-token`, `.specs/staging-deploy-scheduler/`). El primer `apply` habilita la API de Workflows y puede fallar al crear el Workflow justo después; un segundo `apply` lo resuelve (no comprobado). El `apply` crea el secreto con un placeholder; mientras no tenga el token real, el Workflow falla con 401 y staging despliega con el cron de GitHub, tarde.
+  1. En GitHub, con la cuenta del PO: Settings → Developer settings → Fine-grained tokens → Generate new token. Resource owner `boosterchile`, solo el repositorio `booster-ai`, permiso de repositorio «Actions: Read and write» y ningún otro, con vencimiento.
+  2. Carga el valor como versión nueva del secreto, desde la consola de Secret Manager del proyecto de staging. No lo pegues en un chat ni en un archivo del repo.
+  3. Prueba: `gcloud scheduler jobs run lanzar-deploy-staging --location=southamerica-east1 --project=booster-ai-stg-494222`. La ejecución del Workflow `lanzar-deploy-staging` debe quedar en `SUCCEEDED` con resultado 204, y en Actions aparece una corrida de «Deploy staging» con evento `workflow_dispatch`.
+  4. Antes de que venza: repite los pasos 1 y 2 y revoca el token anterior en GitHub. El Workflow lee la versión `latest` en cada ejecución.
 
 Los secretos se cargan solo por Terraform o por la consola (CLAUDE.md).
 
@@ -157,13 +162,16 @@ Comprobado el 2026-11-30: pod `1/1 Running`, log «listening for Teltonika plain
 
 | Disparo | Qué hace |
 |---|---|
-| Noche, 06:30 UTC (03:30 en Chile en verano, 02:30 en invierno) | Despliega la punta de `main` salvo que ya esté en staging o que desde el último deploy exitoso solo haya cambiado documentación |
+| Noche, 06:30 UTC (03:30 en Chile en verano, 02:30 en invierno). Lo lanza Cloud Scheduler del proyecto de staging como `workflow_dispatch`; el cron de GitHub queda de respaldo y sale con horas de atraso: si para entonces se fusionó código, vuelve a desplegar | Despliega la punta de `main` salvo que ya esté en staging o que desde el último deploy exitoso solo haya cambiado documentación |
 | Push a `main` que toca `.github/release-requests/**` | Despliega si agrega o modifica una solicitud: `release-on-request.yml` espera el E2E de staging sobre ese commit. Si solo borra o renombra, no |
 | A mano | Sin `forzar`, la misma regla que la noche; con `forzar`, despliega siempre |
 
 Documentación es `docs/**`, `.specs/**`, `**/*.md`, `playbooks/**`, `references/**` y `audit-outputs/**`; una solicitud de release no lo es.
 El job `decidir` deja en el resumen del run si desplegó y por qué. Si no despliega, el run termina en verde y el E2E corre igual
 sobre staging tal como está.
+
+Si una noche no hay corrida a las 06:30 UTC, mira la ejecución del Workflow `lanzar-deploy-staging` (consola de staging,
+Workflows, región `southamerica-east1`): un 401 es el token vencido o sin cargar (§3).
 
 A mano, sobre `main`:
 
