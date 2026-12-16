@@ -19,17 +19,25 @@ describe('esMfaRequerido', () => {
 });
 
 describe('llevarAEnrolamientoMfa', () => {
-  it('lleva a /app/perfil?mfa=requerido', () => {
+  it('lleva a /app/platform-admin/perfil?mfa=requerido', () => {
     const asignar = vi.fn();
     llevarAEnrolamientoMfa({ asignar, rutaActual: '/app/admin/personal' });
-    expect(RUTA_ENROLAMIENTO_MFA).toBe('/app/perfil?mfa=requerido');
-    expect(asignar).toHaveBeenCalledWith('/app/perfil?mfa=requerido');
+    expect(RUTA_ENROLAMIENTO_MFA).toBe('/app/platform-admin/perfil?mfa=requerido');
+    expect(asignar).toHaveBeenCalledWith('/app/platform-admin/perfil?mfa=requerido');
   });
 
   it('ya en /app/perfil no vuelve a navegar', () => {
     const asignar = vi.fn();
     llevarAEnrolamientoMfa({ asignar, rutaActual: '/app/perfil' });
     llevarAEnrolamientoMfa({ asignar, rutaActual: '/app/perfil/' });
+    expect(asignar).not.toHaveBeenCalled();
+  });
+
+  // Ya en la pantalla de destino, navegar de nuevo la recargaría en bucle.
+  it('ya en /app/platform-admin/perfil no vuelve a navegar', () => {
+    const asignar = vi.fn();
+    llevarAEnrolamientoMfa({ asignar, rutaActual: '/app/platform-admin/perfil' });
+    llevarAEnrolamientoMfa({ asignar, rutaActual: '/app/platform-admin/perfil/' });
     expect(asignar).not.toHaveBeenCalled();
   });
 });

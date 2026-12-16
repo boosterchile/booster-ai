@@ -41,6 +41,7 @@ describe('router', () => {
         'app/chat/$id',
         'app/zonas',
         'app/platform-admin/personal',
+        'app/platform-admin/perfil',
         'app/confirmar-acceso-booster',
         'crear-cuenta',
         'solicitar-acceso',
