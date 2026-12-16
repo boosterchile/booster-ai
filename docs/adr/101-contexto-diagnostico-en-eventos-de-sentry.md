@@ -1,8 +1,8 @@
 # ADR-101 — La allowlist de Sentry admite un contexto `diagnostico` de claves cerradas
 
-**Estado**: Vigente. Decisión del PO en el chat del 2026-12-16. Sin implementar (ver «Estado de la implementación»).
+**Estado**: Vigente. Decisión del PO en el chat del 2026-12-16. Implementado en el PR #1346.
 **Fecha**: 2026-12-16
-**Decider**: Felipe Vicencio (Product Owner). En el chat del 2026-12-16, ante la pregunta «¿Dejo el diagnóstico en el mensaje del error, o preparo el ADR que abre la allowlist a un contexto?», respondió: «Prepara el ADR».
+**Decider**: Felipe Vicencio (Product Owner). En el chat del 2026-12-16, ante la pregunta «¿Dejo el diagnóstico en el mensaje del error, o preparo el ADR que abre la allowlist a un contexto?», respondió: «Prepara el ADR»; y a «¿Implemento el ADR-101 en este mismo PR?»: «Impleméntalo aquí».
 **Supersede parcialmente a**: [ADR-074](./074-sink-errores-client-side-sentry-scrubbing.md), solo en la lista «Se envía (allowlist exhaustiva)»: se agrega una entrada, `contexts.diagnostico`, con las reglas de este ADR. Sigue vigente todo lo demás de ADR-074: el principio de proyección por allowlist, la lista «Se descarta SIEMPRE», el scrub por patrón del message, los patrones de datos protegidos, la regla de no interpolar datos personales ni de negocio en mensajes de `Error`, y que cambiar la allowlist exige un ADR.
 **Related**: [ADR-076](./076-gobernanza-operador-unico.md), `apps/web/src/lib/error-reporting.ts` (`scrubEvent`, `reportError`), `apps/web/src/lib/consultas-transportista.ts` (`RespuestaInvalidaError`), PR #1346
 
@@ -12,7 +12,7 @@
 
 El 2026-12-15 Sentry reportó en producción `Error: respuesta de ofertas inválida` (issue JAVASCRIPT-REACT-1J, release `3afbc57`). Lo lanza `parsear()` en `apps/web/src/lib/consultas-transportista.ts` cuando la respuesta de `GET /offers/mine?status=pendiente` no valida contra su esquema. El evento no decía por qué: no se sabía si el cliente recibió HTML como texto, `null` o un objeto con otra forma.
 
-El PR #1346 hace que el error conserve ese diagnóstico: el tipo del payload y la ruta y el mensaje del primer issue de zod. Para que llegue a Sentry solo había un canal. `scrubEvent` reconstruye el evento con la allowlist de ADR-074, que de `contexts` deja salir `browser` y `os`, y descarta `extra` y `tags`. Lo único propio del error que sale es `exception.type` y `exception.value`. Por eso el PR #1346 pone el diagnóstico dentro del message.
+El PR #1346 hace que el error conserve ese diagnóstico: el tipo del payload y la ruta y el mensaje del primer issue de zod. Sin este ADR, para que llegue a Sentry solo había un canal. `scrubEvent` reconstruye el evento con la allowlist de ADR-074, que de `contexts` deja salir `browser` y `os`, y descarta `extra` y `tags`. Lo único propio del error que sale es `exception.type` y `exception.value`. La primera versión del PR #1346 ponía por eso el diagnóstico dentro del message.
 
 Ese canal tiene tres costos:
 
@@ -36,7 +36,7 @@ Ese canal tiene tres costos:
 
 **4. El diagnóstico describe la forma del fallo, nunca lo recibido.** Tipos, rutas del esquema y mensajes del validador. No van el cuerpo de la respuesta, fragmentos de él ni valores de sus campos. El scrub del punto 3 es la segunda barrera, no el permiso para relajar esta regla.
 
-**5. El contexto sale del propio error, no de quien lo reporta.** `reportError` lo adjunta cuando el error trae un diagnóstico con esa forma (hoy, `RespuestaInvalidaError.diagnostico`). `reportError` no acepta un contexto arbitrario como argumento.
+**5. El contexto sale del propio error, no de quien lo reporta.** `reportError` lo adjunta cuando el error trae un diagnóstico con esa forma (hoy, `RespuestaInvalidaError.diagnostico`). `reportError` no acepta un contexto arbitrario como argumento. `scrubEvent` no distingue el origen: proyecta el `contexts.diagnostico` que traiga el evento, siempre con las reglas de los puntos 2 y 3. Ningún otro código de `apps/web` escribe ese contexto, y hacerlo desde otro lugar contradice este ADR.
 
 **6. Con el contexto disponible, el message vuelve a ser un texto fijo.** `RespuestaInvalidaError` conserva «respuesta de ofertas inválida» (y los textos equivalentes de las otras lecturas) como message, y el diagnóstico viaja solo en `contexts.diagnostico`.
 
@@ -50,14 +50,18 @@ La suite de `scrubEvent` (`apps/web/src/lib/error-reporting.test.ts`) sigue sien
 
 ## Estado de la implementación
 
-No implementado al 2026-12-16. Hoy `scrubEvent` descarta todo `contexts` salvo `browser` y `os`, y `reportError` no adjunta contexto. Mientras tanto rige lo que hace el PR #1346: el diagnóstico viaja en el message, que ADR-074 permite.
+Implementado en el PR #1346, el mismo que trae este ADR:
 
-La implementación toca `error-reporting.ts` y su suite (puntos 1 a 3 y 5), y `consultas-transportista.ts` y su test (punto 6).
+- `scrubEvent` proyecta `contexts.diagnostico` con las tres claves (puntos 1 a 3).
+- `reportError` adjunta el contexto cuando el error trae un `diagnostico` con `tipoPayload`, `ruta` y `detalle` de tipo string, y lo envía con las claves de este ADR (punto 5).
+- `RespuestaInvalidaError` usa el texto fijo como message (punto 6).
+
+Los tests 1 y 2 del contrato están en `apps/web/src/lib/error-reporting.test.ts`; el 3 se reparte entre `apps/web/src/lib/consultas-transportista.test.ts` (con un `RespuestaInvalidaError`) y `error-reporting.test.ts` (con un `Error` común).
 
 ## Consecuencias
 
 **Positivas.** El diagnóstico de una respuesta inválida se lee en Sentry como campos separados. El message vuelve a ser estable, así que el título del issue no depende de la ruta que falló. El campo que vigila la regla de no interpolar datos queda otra vez sin interpolaciones.
 
-**Negativas y riesgos aceptados.** La allowlist crece por primera vez desde ADR-074: sale del browser un campo cuyo contenido escribe nuestro código. Lo acotan la lista cerrada de claves, el tipo string, el scrub y el truncado. El mensaje del validador lo escribe zod: con los esquemas actuales de `consultas-transportista.ts` nombra el tipo recibido y lo que el esquema esperaba, no el valor; un esquema futuro con `z.record`, `.strict()` o un `refine` con mensaje propio podría meter claves o valores recibidos en `ruta` o `detalle`, y ahí la barrera es el scrub por patrón.
+**Negativas y riesgos aceptados.** El tipo de la excepción pasa de `Error` a `RespuestaInvalidaError`, así que el título del issue cambia una vez respecto de JAVASCRIPT-REACT-1J y es probable que Sentry abra un issue nuevo (inferido, sin probar contra Sentry). La allowlist crece por primera vez desde ADR-074: sale del browser un campo cuyo contenido escribe nuestro código. Lo acotan la lista cerrada de claves, el tipo string, el scrub y el truncado. El mensaje del validador lo escribe zod: con los esquemas actuales de `consultas-transportista.ts` nombra el tipo recibido y lo que el esquema esperaba, no el valor; un esquema futuro con `z.record`, `.strict()` o un `refine` con mensaje propio podría meter claves o valores recibidos en `ruta` o `detalle`, y ahí la barrera es el scrub por patrón.
 
 **Fuera de alcance.** Otros contextos, `extra`, `tags` distintos de `scrubbed`, breadcrumbs y datos de usuario siguen descartados. Este ADR no cambia el backend ni la causa del error que motivó el diagnóstico.

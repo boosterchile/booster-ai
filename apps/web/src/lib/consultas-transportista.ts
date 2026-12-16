@@ -135,17 +135,15 @@ export interface DiagnosticoRespuesta {
 }
 
 /**
- * El diagnóstico va también en el `message`: el scrub de ADR-074 solo deja
- * salir a Sentry el tipo y el mensaje de la excepción, no contextos propios.
+ * El `message` es fijo. `reportError` lee `diagnostico` y lo envía a Sentry
+ * como `contexts.diagnostico` (ADR-101).
  */
 export class RespuestaInvalidaError extends Error {
   override readonly name = 'RespuestaInvalidaError';
   readonly diagnostico: DiagnosticoRespuesta;
 
   constructor(mensaje: string, diagnostico: DiagnosticoRespuesta) {
-    super(
-      `${mensaje}: payload ${diagnostico.tipoPayload}; ${diagnostico.ruta}: ${diagnostico.detalle}`,
-    );
+    super(mensaje);
     this.diagnostico = diagnostico;
   }
 }

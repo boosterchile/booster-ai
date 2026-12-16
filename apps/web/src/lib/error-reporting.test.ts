@@ -55,6 +55,15 @@ function eventoCargado(): ErrorEvent {
       browser: { name: 'Chrome', version: '126', user_agent: 'UA COMPLETO' },
       os: { name: 'macOS', version: '15', build: 'no-permitido' },
       app: { app_memory: 123 },
+      // ADR-101: solo sobreviven las tres claves string.
+      diagnostico: {
+        tipo_payload: 'object',
+        ruta: 'offers.1.expires_at',
+        detalle: 'Invalid input: expected string, received undefined',
+        cuerpo: `<html>${PII.email}</html>`,
+        largo: 123,
+        anidado: { rut: PII.rut },
+      },
     },
     tags: { foo: 'no-permitido' },
     extra: { payload: { monto: PII.montoClp, tel: PII.telefono } },
@@ -94,7 +103,7 @@ beforeEach(() => {
 // ---------------------------------------------------------------------------
 // scrubEvent — el contrato verificable de ADR-074
 // ---------------------------------------------------------------------------
-describe('scrubEvent (contrato ADR-074)', () => {
+describe('scrubEvent (contrato ADR-074, ampliado por ADR-101)', () => {
   it('golden allowlist: de un evento cargado sobreviven SOLO los campos permitidos', () => {
     const out = scrubEvent(eventoCargado());
 
@@ -115,8 +124,13 @@ describe('scrubEvent (contrato ADR-074)', () => {
     );
     // Ruta: pathname puro, sin query ni hash ni origin.
     expect(out.request).toEqual({ url: '/app/flota' });
-    // Contexts: browser/os con name+version, nada más.
-    expect(Object.keys(out.contexts ?? {}).sort()).toEqual(['browser', 'os']);
+    // Contexts: browser/os con name+version y el diagnóstico de ADR-101, nada más.
+    expect(Object.keys(out.contexts ?? {}).sort()).toEqual(['browser', 'diagnostico', 'os']);
+    expect(out.contexts?.diagnostico).toEqual({
+      tipo_payload: 'object',
+      ruta: 'offers.1.expires_at',
+      detalle: 'Invalid input: expected string, received undefined',
+    });
     expect(out.contexts?.browser).toEqual({ name: 'Chrome', version: '126' });
     expect(out.contexts?.os).toEqual({ name: 'macOS', version: '15' });
     // Frames: exactamente filename/function/lineno/colno — sin vars ni context.
@@ -142,6 +156,73 @@ describe('scrubEvent (contrato ADR-074)', () => {
     expect(json.includes('Authorization')).toBe(false);
     expect(json.includes('super-secreto')).toBe(false);
     expect(json.includes('fake-test-credencial-fixture')).toBe(false);
+  });
+
+  it('diagnóstico (ADR-101): PII en sus tres valores no sobrevive y marca scrubbed', () => {
+    const evento: ErrorEvent = {
+      type: undefined,
+      exception: { values: [{ type: 'Error', value: 'respuesta de ofertas inválida' }] },
+      contexts: {
+        diagnostico: {
+          tipo_payload: `string ${PII.email} ${PII.credencial}`,
+          ruta: `conductores.${PII.rut}.${PII.patente}.${PII.imei}`,
+          detalle: `recibido ${PII.coordenadas} ${PII.montoClp} ${PII.montoUf} ${PII.telefono}`,
+        },
+      },
+    };
+
+    const out = scrubEvent(evento);
+    const json = JSON.stringify(out);
+
+    for (const [tipo, valor] of Object.entries(PII)) {
+      expect(json.includes(valor), `PII "${tipo}" (${valor}) sobrevivió en el diagnóstico`).toBe(
+        false,
+      );
+    }
+    expect(out.tags).toEqual({ scrubbed: 'true' });
+    expect(Object.keys(out.contexts?.diagnostico ?? {}).sort()).toEqual([
+      'detalle',
+      'ruta',
+      'tipo_payload',
+    ]);
+  });
+
+  it('diagnóstico (ADR-101): cada valor se trunca a 300 y un valor no string se descarta', () => {
+    const out = scrubEvent({
+      type: undefined,
+      contexts: { diagnostico: { tipo_payload: 7, ruta: 'r'.repeat(400), detalle: 'corto' } },
+    });
+
+    expect(out.contexts?.diagnostico).toEqual({ ruta: 'r'.repeat(300), detalle: 'corto' });
+    expect(out.tags).toBeUndefined();
+  });
+
+  it('diagnóstico (ADR-101): redacta antes de truncar, sin dejar un dato cortado en el borde', () => {
+    // El RUT empieza en el carácter 294: truncar primero lo dejaría a medias y sin redactar.
+    const out = scrubEvent({
+      type: undefined,
+      contexts: { diagnostico: { detalle: `${'d'.repeat(293)} ${PII.rut}` } },
+    });
+
+    const detalle = String(out.contexts?.diagnostico?.detalle);
+    expect(detalle).toHaveLength(300);
+    expect(detalle).not.toContain('12.345');
+    expect(detalle.endsWith('[REDAC')).toBe(true);
+    expect(out.tags).toEqual({ scrubbed: 'true' });
+  });
+
+  it.each([
+    ['un string', 'offers.0.expires_at'],
+    ['un arreglo', ['object', 'ruta', 'detalle']],
+    ['un objeto sin claves permitidas', { cuerpo: '<html>', largo: 3 }],
+    ['null', null],
+  ])('diagnóstico (ADR-101): si es %s no sale', (_caso, diagnostico) => {
+    const out = scrubEvent({
+      type: undefined,
+      contexts: { diagnostico } as NonNullable<ErrorEvent['contexts']>,
+    });
+
+    expect(out.contexts).toBeUndefined();
   });
 
   it('message: doble barrera — scrub por patrón + truncado a 300 + tag scrubbed', () => {
@@ -308,5 +389,36 @@ describe('aceptación: crash tipo LatLngBounds bajo el router', () => {
         expect(['filename', 'function', 'lineno', 'colno']).toContain(k);
       }
     }
+  });
+
+  it('ADR-101: un Error común llega sin contexto de diagnóstico', async () => {
+    reportError(new Error('fallo común'));
+    await Sentry.flush(2000);
+
+    const eventos = extraerEventos();
+    expect(eventos).toHaveLength(1);
+    expect(eventos[0]?.contexts?.diagnostico).toBeUndefined();
+  });
+
+  it('ADR-101: algo que no es un Error no adjunta contexto aunque traiga diagnóstico', async () => {
+    reportError({ diagnostico: { tipoPayload: 'string', ruta: '(raíz)', detalle: 'no es Error' } });
+    await Sentry.flush(2000);
+
+    const eventos = extraerEventos();
+    expect(eventos).toHaveLength(1);
+    expect(eventos[0]?.contexts?.diagnostico).toBeUndefined();
+  });
+
+  it('ADR-101: un diagnóstico con forma incompleta en el error no se adjunta', async () => {
+    reportError(
+      Object.assign(new Error('fallo con diagnóstico a medias'), {
+        diagnostico: { tipoPayload: 'string', ruta: 7 },
+      }),
+    );
+    await Sentry.flush(2000);
+
+    const eventos = extraerEventos();
+    expect(eventos).toHaveLength(1);
+    expect(eventos[0]?.contexts?.diagnostico).toBeUndefined();
   });
 });
