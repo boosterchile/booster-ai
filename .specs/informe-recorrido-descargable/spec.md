@@ -2,7 +2,7 @@
 
 **Slug:** `informe-recorrido-descargable`
 **Pedido:** PO, 2026-12-15. Un cliente necesitó saber dónde estuvo un camión en una fecha pasada y a qué hora, y no pudo sacarlo de la plataforma. El informe se hizo a mano el 2026-12-14 (resumen, tramos del día, trazado y ubicación cada 15 minutos, con enlaces al mapa). El PO pidió esta spec para que la pantalla «Recorrido» lo entregue. Frente fuera de slot por pedido del PO.
-**Estado:** aceptada por el PO el 2026-12-15 («Sí, como vienen»): D1 a D6 con la opción recomendada.
+**Estado:** aceptada por el PO el 2026-12-15 («Sí, como vienen»): D1 a D6 con la opción recomendada. Entrega 3 agregada el 2026-12-16; D7 aceptada, D8 a D10 esperan al PO.
 **No cambia:** lo que la pantalla «Recorrido» muestra hoy (mapa y resumen), «Ver trayectos», el análisis de combustible y sus informes, la huella y los certificados.
 **Se apoya en:** `.specs/vehiculo-traza-historial` (la ruta `GET /vehiculos/:id/traza` y su lectura de la telemetría) e `.specs/informe-combustible-descargable` (cómo el api genera y entrega un PDF).
 
@@ -78,6 +78,7 @@ Aceptadas las seis con la opción recomendada: D1 (a), D2 (a), D3 (a), D4 (a), D
 
 1. **Modelo y PDF.** Función pura de tramos con sus tests, armado del PDF, la ruta `GET /vehiculos/:id/informe-recorrido` con su span y su métrica. Hecha en el PR #1338.
 2. **Botón en «Recorrido».** El botón, sus estados y sus mensajes de error. Hecha en el PR #1340.
+3. **Descarga desde el panel de Booster.** Ver «Entrega 3». Sin código todavía.
 
 ## Criterios de aceptación
 
@@ -125,6 +126,73 @@ Respondido sin cambio:
 - Con un id que no es UUID la ruta responde 404 sin consultar; `GET /vehiculos/:id/traza` pasa ese id a la consulta.
 
 
+## Entrega 3 — Descarga desde el panel de Booster (2026-12-16)
+
+### Problema
+
+Las entregas 1 y 2 están en prod desde el 2026-12-16 (`0a57db13`), pero solo la empresa dueña del camión puede descargar el informe. El personal de Booster no tiene por dónde:
+
+- `GET /vehiculos/:id/informe-recorrido` busca el camión dentro de la empresa de la sesión. Con una sesión de personal de Booster, `GET /vehiculos/:id/traza` respondió 403 en prod.
+- Ninguna ruta de `apps/api/src/routes/admin-*.ts` entrega el recorrido de un camión.
+- «Entrar como un usuario» solo ofrece usuarios de empresas de prueba, que en prod no tienen camiones.
+
+Por eso el PO no pudo comprobar el informe en prod, y Booster tampoco podría entregarlo a un cliente que lo pida, que es el caso que originó esta spec. El panel ya tiene un precedente: descarga el informe de una desviación de combustible de cualquier empresa (`GET /admin/plataforma/combustible/desviaciones/:desviacionId/informe`).
+
+### Qué se construye
+
+- En el panel, en «Flota», la ficha de un camión gana un bloque «Recorrido» con «Desde», «Hasta» y el botón «Descargar informe». Entrega el mismo PDF que recibe la empresa, con el mismo tope de 7 días y las mismas frases del botón de la entrega 2.
+- No se agrega al panel la pantalla «Recorrido» con mapa (D7).
+
+### Contratos nuevos
+
+- `GET /admin/plataforma/flota/:id/informe-recorrido?desde=<ISO>&hasta=<ISO>` → PDF. Acceso con `requirePlatformAdmin`, como el resto de «Flota» (D8). Mismas validaciones y mismos códigos de error que la ruta de la empresa (`rango_invalido`, `rango_muy_amplio`); camión inexistente responde 404 `vehiculo_not_found`, como la ficha.
+- El PDF lleva la razón social de la empresa dueña del camión, no la de quien lo descarga.
+- Cada descarga deja en el log del api el correo de quien la pidió, el camión y el rango (D9), con el mensaje «panel de plataforma: informe de recorrido generado».
+- Span `flota_plataforma.informe_recorrido`. La métrica `informes_recorrido_descargados_total` gana la etiqueta `origen` (`empresa` o `plataforma`) en las dos rutas.
+- Sin migración y sin tablas nuevas.
+
+### Decisiones del PO
+
+- **D7. Alcance en el panel.** Aceptada el 2026-12-16 («Sí, prepárala»): (a).
+  - (a) Solo la descarga del informe desde la ficha del camión en «Flota».
+  - (b) Además, la pantalla «Recorrido» con mapa dentro del panel.
+- **D8. Quién de Booster puede descargarlo.**
+  - (a) Todo el personal de Booster que entra al panel, igual que «Flota», que ya muestra la última posición de cada camión. **Recomendada.**
+  - (b) Solo un rol del personal. Hoy «Flota» no distingue roles; habría que definir cuál.
+- **D9. Qué queda registrado de cada descarga.**
+  - (a) Una línea en el log del api con el correo, el camión y el rango, como la consulta de «Flota». **Recomendada:** sin tabla ni migración.
+  - (b) Además, una fila en una tabla de auditoría consultable desde el panel. Pide migración y una pantalla.
+- **D10. Rango con que abre el bloque.**
+  - (a) Los últimos 7 días, como la pantalla «Recorrido» de la empresa. **Recomendada:** un solo comportamiento en los dos lugares.
+  - (b) El día de ayer completo, en hora de Chile.
+
+### Criterios de aceptación
+
+9. **Dado** personal de Booster y un camión de cualquier empresa con puntos en el rango, **cuando** pide la ruta nueva, **entonces** responde 200 con un PDF cuyo nombre es `informe-recorrido-<patente>-<día>.pdf` y cuyo texto trae la razón social de la empresa dueña; el log lleva el correo de quien lo pidió. Test: `pnpm --filter @booster-ai/api exec vitest run src/routes/admin-flota-plataforma.test.ts`.
+10. **Dado** un usuario que no es personal de Booster, **cuando** pide la ruta nueva, **entonces** recibe la misma respuesta que en `GET /admin/plataforma/flota/:id`, sin leer ninguna tabla. Mismo test.
+11. **Dado** un rango mayor a 7 días o con «hasta» no posterior a «desde», **cuando** se pide la ruta nueva, **entonces** responde 400 con el mismo código que la ruta de la empresa y no lee ninguna tabla; con un camión inexistente responde 404 `vehiculo_not_found`. Mismo test.
+12. **Dado** un camión de una empresa y un punto de telemetría en Postgres, **cuando** la ruta nueva lee el camión y sus puntos, **entonces** los encuentra sin sesión de esa empresa. Test contra Postgres: `apps/api/test/integration/flota-plataforma.integration.test.ts` (con `--config vitest.integration.config.ts`).
+13. **Dado** la ficha de un camión en «Flota» con un rango válido, **cuando** se pulsa «Descargar informe», **entonces** se pide la ruta nueva con ese rango y el navegador recibe el archivo; con un rango sobre el máximo el botón está desactivado y la frase lo explica. Test: `pnpm --filter @booster-ai/web exec vitest run src/components/admin/FlotaPlataforma.test.tsx` (archivo nuevo).
+14. **Dado** la ruta de la empresa, **cuando** corren sus tests de las entregas 1 y 2, **entonces** siguen en verde sin cambiar sus expectativas, salvo la etiqueta `origen` de la métrica. Tests: `vehiculos-informe-recorrido.test.ts` y `vehiculo-historial.test.tsx`.
+
+### Archivos que se tocan
+
+- `apps/api/src/services/informe-recorrido-de-vehiculo.ts` (nuevo): la validación del rango, la lectura de puntos y el armado de la respuesta PDF, que hoy están dentro de la ruta de la empresa. Las dos rutas lo usan.
+- `apps/api/src/routes/vehiculos.ts`: la ruta de la empresa pasa a usar el servicio.
+- `apps/api/src/routes/admin-flota-plataforma.ts` y su test: la ruta nueva.
+- `apps/api/test/integration/flota-plataforma.integration.test.ts`: el caso contra Postgres.
+- `apps/web/src/lib/informe-recorrido.ts` (nuevo): el tope de 7 días, sus frases y la descarga, que hoy están en `vehiculo-historial.tsx`.
+- `apps/web/src/routes/vehiculo-historial.tsx`: pasa a usar ese módulo.
+- `apps/web/src/components/admin/FlotaPlataforma.tsx` y `FlotaPlataforma.test.tsx` (nuevo): el bloque «Recorrido» de la ficha.
+- `.specs/informe-recorrido-descargable/estado.md` y la fila de `docs/handoff/CURRENT.md`.
+
+`FlotaPlataforma.tsx` y `admin-flota-plataforma.ts` son de `.specs/flota-plataforma`, que no tiene un frente activo en `docs/handoff/CURRENT.md`.
+
+### Verificación en staging y en prod
+
+- Staging: con una sesión de personal de Booster, abrir «Flota», elegir un camión, descargar el informe de un día y leer en el log la línea con el correo. Si staging no tiene telemetría (por confirmar), se siembra un día de puntos del fixture antes de la prueba.
+- Prod: el PO descarga desde «Flota» el informe de JWTH77 del 2026-12-15 (6.371 puntos ese día según consulta de solo lectura). Se comprueba que el PDF trae la empresa dueña, que el log tiene la línea con su correo y que los puntos del span son los de la consulta. Con eso se cierran también los puntos de la solicitud de release del 2026-12-15 que quedaron sin comprobar.
+
 ## Fuera de alcance
 
 - Agregar fechas a «Ver trayectos».
@@ -133,6 +201,8 @@ Respondido sin cambio:
 - Mapa real o direcciones (D4 (b), no elegida).
 - Nombres de lugar para las detenciones.
 - Hacer más visible el botón «Recorrido» en la ficha del camión.
+- La pantalla «Recorrido» con mapa dentro del panel de Booster (D7 (b), no elegida).
+- Ampliar «Entrar como un usuario» a empresas que no son de prueba.
 
 ### Revisión independiente de la entrega 2 (2026-12-15)
 
