@@ -9,9 +9,10 @@ Desde el release del informe de recorrido (`0a57db13`, Release on request 497029
 
 - #1343 (`174d0442`): web. «Mi perfil» en la cabecera del panel de Booster.
 - #1345 (`7a7c4439`): web. «Mi perfil» abre `/app/platform-admin/perfil`, una pantalla del propio panel con los datos del admin, sus formas de ingreso y la verificación en dos pasos (opcional). El 403 `mfa_requerido` también lleva ahí. Spec: `.specs/mfa-admin-plataforma/spec.md` SC12, SC15, SC16.
+- #1347 (`82ee930a`), de otro frente: Terraform de staging (`infrastructure/staging-deploy-scheduler.tf`) y un workflow de Cloud Workflows para el deploy nocturno de staging. Este release no aplica Terraform ni cambia prod por ese archivo; su `apply` es manual y aparte.
 - Documentación: spec, `estado.md`, runbook `docs/runbooks/mfa-admin-plataforma.md`, `docs/handoff/CURRENT.md` y esta solicitud.
 
-**Solo web.** Sin migraciones, sin Terraform, sin variables nuevas y sin dependencias nuevas: `git diff --stat 0a57db13..origin/main -- infrastructure apps/api/drizzle apps/api/src/config.ts` no devuelve nada.
+**Solo web en lo que se despliega.** Sin migraciones, sin variables nuevas y sin dependencias nuevas. `git diff --stat 0a57db13..origin/main -- infrastructure apps/api/drizzle apps/api/src/config.ts` solo muestra los dos archivos de staging de #1347.
 
 La verificación en dos pasos es opcional por decisión del PO (2026-12-16): el flag `mfa_admin_plataforma_obligatorio` debe quedar apagado. Este release no lo toca.
 
