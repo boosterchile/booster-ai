@@ -2,8 +2,8 @@
 
 Actualizado: 2026-12-16.
 
-- **Nivel:** entregas 1 y 2 en prod (`0a57db13`, Release on request 49702947760), sin el criterio comprobado con un dato real. Entrega 3: spec escrita, sin código.
-- **Spec:** [`spec.md`](spec.md), aceptada por el PO el 2026-12-15 con D1 a D6 recomendadas. Entrega 3 agregada el 2026-12-16: D7 aceptada; D8 a D10 esperan al PO.
+- **Nivel:** entregas 1 y 2 en prod (`0a57db13`, Release on request 49702947760), sin el criterio comprobado con un dato real. Entregas 3 y 4: spec escrita, sin código.
+- **Spec:** [`spec.md`](spec.md), aceptada por el PO el 2026-12-15 con D1 a D6 recomendadas. Entregas 3 y 4 agregadas el 2026-12-16; D7 a D10 decididas por el PO ese día.
 - **Origen:** el 2026-12-14 un cliente no pudo sacar de la plataforma dónde estuvo un camión en una fecha pasada. El informe se hizo a mano.
 
 ## Hecho
@@ -15,8 +15,10 @@ Actualizado: 2026-12-16.
 ## Falta
 
 - Comprobar en prod la descarga, los kilómetros, el mapa, el tope de 7 días y la línea de log. Nadie de Booster puede: el informe solo lo descarga la empresa dueña del camión.
-- Entrega 3: descarga desde «Flota» en el panel de Booster. Con ella en prod el PO cierra la comprobación.
+- Frente previo, que no existe todavía: roles del personal de Booster (ADR nuevo y spec propia). D8 lo exige.
+- Entrega 3: descarga desde «Flota» solo para el rol que lo permite, tabla de descargas y lista en la ficha.
+- Entrega 4: página «Descargas de recorrido» con todas las descargas.
 
 ## Te toca (PO)
 
-- Aceptar D8, D9 y D10 de la entrega 3 (recomendadas: (a) en las tres).
+- Dar el permiso para escribir el ADR de roles del personal y decir si ese frente parte ahora.
