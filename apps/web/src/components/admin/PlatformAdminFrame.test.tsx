@@ -167,18 +167,18 @@ describe('PlatformAdminFrame — Ir a mi empresa (SC9)', () => {
 // .specs/mfa-admin-plataforma SC15: el admin llega a su perfil (verificación en
 // dos pasos) desde la cabecera del panel, sin pasar por la web de una empresa.
 describe('PlatformAdminFrame — Mi perfil (SC15)', () => {
-  it('el admin de plataforma ve «Mi perfil» hacia /app/perfil, tenga o no empresa', () => {
+  it('el admin de plataforma ve «Mi perfil» hacia la pantalla del panel, tenga o no empresa', () => {
     for (const membresia of [MEMBRESIA, null]) {
       meData = adminDeBooster(membresia);
       const { unmount } = renderFrame();
       const link = screen.getByTestId('platform-admin-mi-perfil');
       expect(link).toHaveTextContent('Mi perfil');
-      expect(link).toHaveAttribute('href', '/app/perfil');
+      expect(link).toHaveAttribute('href', '/app/platform-admin/perfil');
       unmount();
     }
   });
 
-  it('sin registro en Booster (pre-onboarding) no aparece: el perfil lo mandaría al onboarding', () => {
+  it('sin registro en Booster (pre-onboarding) no aparece: el marco no le monta el panel', () => {
     meData = {
       needs_onboarding: true,
       firebase: {
@@ -193,15 +193,15 @@ describe('PlatformAdminFrame — Mi perfil (SC15)', () => {
     expect(screen.queryByTestId('platform-admin-mi-perfil')).not.toBeInTheDocument();
   });
 
-  // ProtectedRoute manda a /app/conductor a quien tiene contexto de conductor,
-  // también con la membresía suspendida: el perfil no se alcanza desde ahí.
-  it('con una membresía de conductor (activa o suspendida) no aparece', () => {
-    for (const status of ['activa', 'suspendida'] as const) {
-      meData = adminDeBooster({ ...MEMBRESIA, role: 'conductor', status });
-      const { unmount } = renderFrame();
-      expect(screen.queryByTestId('platform-admin-mi-perfil')).not.toBeInTheDocument();
-      unmount();
-    }
+  // La pantalla es del panel (meRequirement skip): la membresía de conductor no
+  // la desvía a la web del conductor.
+  it('con una membresía de conductor también aparece', () => {
+    meData = adminDeBooster({ ...MEMBRESIA, role: 'conductor' });
+    renderFrame();
+    expect(screen.getByTestId('platform-admin-mi-perfil')).toHaveAttribute(
+      'href',
+      '/app/platform-admin/perfil',
+    );
   });
 
   it('quien no es de Booster no lo ve', () => {

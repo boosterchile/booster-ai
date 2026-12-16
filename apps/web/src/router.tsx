@@ -460,6 +460,17 @@ const platformAdminPersonalRoute = createRoute({
   ),
 });
 
+// .specs/mfa-admin-plataforma SC16 — «Mi perfil» del admin dentro del panel.
+// Misma gate platform-admin (meRequirement skip, el marco niega al resto).
+const platformAdminPerfilRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/app/platform-admin/perfil',
+  component: lazyRouteComponent(
+    () => import('./routes/platform-admin-perfil.js'),
+    'PlatformAdminPerfilRoute',
+  ),
+});
+
 // .specs/confirmar-acceso-booster SC18 — la persona confirma con su sesión el
 // código que le entregó el admin de Booster. Bajo /app: exige sesión.
 const confirmarAccesoBoosterRoute = createRoute({
@@ -834,6 +845,7 @@ const routeTree = rootRoute.addChildren([
   platformAdminSignupRequestsRoute,
   platformAdminEmpresasRoute,
   platformAdminPersonalRoute,
+  platformAdminPerfilRoute,
   confirmarAccesoBoosterRoute,
   platformAdminTeltonikaRoute,
   platformAdminFlotaRoute,

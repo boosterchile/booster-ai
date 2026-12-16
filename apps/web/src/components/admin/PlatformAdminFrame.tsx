@@ -45,22 +45,18 @@ function IrAMiEmpresa() {
 
 /**
  * «Mi perfil» en la cabecera del panel (`.specs/mfa-admin-plataforma` SC15):
- * ahí está la verificación en dos pasos del admin. Sin registro en Booster no
- * se ofrece, porque `/app/perfil` exige onboarding y lo mandaría a crearlo. Con
- * una membresía de conductor tampoco: `ProtectedRoute` lleva esa cuenta a la web
- * del conductor, que no tiene el perfil.
+ * lleva a la pantalla del propio panel con los datos del admin y la
+ * verificación en dos pasos (SC16). Sin registro en Booster o sin ser admin no
+ * se ofrece: el marco no le monta el panel.
  */
 function IrAMiPerfil() {
   const { data: me } = useMe({ enabled: true });
   if (!me || me.needs_onboarding || !me.user.is_platform_admin) {
     return null;
   }
-  if (me.active_membership?.empresa && me.active_membership.role === 'conductor') {
-    return null;
-  }
   return (
     <Link
-      to="/app/perfil"
+      to="/app/platform-admin/perfil"
       className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-neutral-700 text-sm transition hover:bg-neutral-100"
       data-testid="platform-admin-mi-perfil"
     >
