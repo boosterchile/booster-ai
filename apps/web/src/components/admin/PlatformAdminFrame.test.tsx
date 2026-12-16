@@ -164,6 +164,59 @@ describe('PlatformAdminFrame — Ir a mi empresa (SC9)', () => {
   });
 });
 
+// .specs/mfa-admin-plataforma SC15: el admin llega a su perfil (verificación en
+// dos pasos) desde la cabecera del panel, sin pasar por la web de una empresa.
+describe('PlatformAdminFrame — Mi perfil (SC15)', () => {
+  it('el admin de plataforma ve «Mi perfil» hacia /app/perfil, tenga o no empresa', () => {
+    for (const membresia of [MEMBRESIA, null]) {
+      meData = adminDeBooster(membresia);
+      const { unmount } = renderFrame();
+      const link = screen.getByTestId('platform-admin-mi-perfil');
+      expect(link).toHaveTextContent('Mi perfil');
+      expect(link).toHaveAttribute('href', '/app/perfil');
+      unmount();
+    }
+  });
+
+  it('sin registro en Booster (pre-onboarding) no aparece: el perfil lo mandaría al onboarding', () => {
+    meData = {
+      needs_onboarding: true,
+      firebase: {
+        uid: 'fb',
+        email: 'x@boosterchile.com',
+        name: undefined,
+        picture: undefined,
+        email_verified: true,
+      },
+    };
+    renderFrame();
+    expect(screen.queryByTestId('platform-admin-mi-perfil')).not.toBeInTheDocument();
+  });
+
+  // ProtectedRoute manda a /app/conductor a quien tiene contexto de conductor,
+  // también con la membresía suspendida: el perfil no se alcanza desde ahí.
+  it('con una membresía de conductor (activa o suspendida) no aparece', () => {
+    for (const status of ['activa', 'suspendida'] as const) {
+      meData = adminDeBooster({ ...MEMBRESIA, role: 'conductor', status });
+      const { unmount } = renderFrame();
+      expect(screen.queryByTestId('platform-admin-mi-perfil')).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it('quien no es de Booster no lo ve', () => {
+    const me = adminDeBooster(MEMBRESIA);
+    meData = { ...me, user: { ...me.user, is_platform_admin: false } };
+    renderFrame();
+    expect(screen.queryByTestId('platform-admin-mi-perfil')).not.toBeInTheDocument();
+  });
+
+  it('mientras /me no responde no aparece', () => {
+    renderFrame();
+    expect(screen.queryByTestId('platform-admin-mi-perfil')).not.toBeInTheDocument();
+  });
+});
+
 // .specs/defectos-recorrido-2026-12-08 SC1
 describe('PlatformAdminFrame — solo personal de Booster', () => {
   it('quien no es de Booster ve el aviso y no el contenido del panel', () => {

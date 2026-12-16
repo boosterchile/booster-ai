@@ -1,11 +1,12 @@
-# MFA obligatorio (TOTP) para admins de plataforma: estado
+# MFA (TOTP) para admins de plataforma: estado
 
-Actualizado: 2026-12-14
+Actualizado: 2026-12-16
 
-**Objetivo:** el panel de Booster exige un segundo factor TOTP a sus admins, detrás de un flag apagado por defecto.
+**Objetivo:** segundo factor TOTP para los admins del panel; opcional, y exigible con un flag apagado por defecto.
 **Nivel:** prod con el flag apagado (#1329); TOTP habilitado en staging y prod el 2026-12-14.
-**Siguiente paso:** enrolar a los admins en prod (runbook, «Cómo se enrola un admin»).
-**Te toca (PO):** enrolar a cada admin en `/app/perfil` y recién ahí encender `mfa_admin_plataforma_obligatorio`.
+**Decisión del PO (2026-12-16):** opcional. El flag `mfa_admin_plataforma_obligatorio` queda apagado.
+**Siguiente paso:** ninguno; cada admin se enrola si quiere en «Mi perfil» del panel.
+**Te toca (PO):** nada. Para exigirlo algún día: runbook, pasos 4 a 6.
 
 ## Hecho
 
@@ -17,6 +18,7 @@ Actualizado: 2026-12-14
 - web: la sección de dos pasos es solo para admins; cambiar o vincular contraseña pide el código si hay TOTP.
 - Revisión independiente hecha; hallazgos aplicados (ver decision log de la spec).
 - `pnpm run ci` completo: rc=0.
+- web: «Mi perfil» en la cabecera del panel (SC15, 2026-12-16; no a quien tiene membresía de conductor).
 - runbook: `docs/runbooks/mfa-admin-plataforma.md` (orden de activación y recuperación).
 
 ## Aplicado (2026-12-14)
