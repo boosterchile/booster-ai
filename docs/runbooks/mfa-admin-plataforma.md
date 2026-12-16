@@ -12,7 +12,7 @@ Con el flag `MFA_ADMIN_PLATAFORMA_OBLIGATORIO=true` en `apps/api`:
 
 - Toda ruta con `requirePlatformAdmin` (todo `/admin/*` e `/auth/impersonate`) exige que el
   ID token traiga `firebase.sign_in_second_factor`. Si no lo trae → **403 `mfa_requerido`**, y la
-  PWA lleva al admin a `/app/perfil?mfa=requerido` para configurar su app autenticadora.
+  PWA lleva al admin a `/app/platform-admin/perfil?mfa=requerido` para configurar su app autenticadora.
 - `POST /auth/login-rut` rechaza a un admin de plataforma (marca `isPlatformAdmin` o correo en
   `BOOSTER_PLATFORM_ADMIN_EMAILS`) con **403 `admin_plataforma_usa_correo`**. La PWA muestra
   «Entra con tu correo».
@@ -100,7 +100,8 @@ Encender el flag antes de que cada admin tenga su app autenticadora los deja sin
 2. Entrar con **correo y contraseña** en `/login?tipo=booster`. Una sesión abierta con RUT + clave
    (custom token) no puede enrolar: la PWA pide cerrar sesión y volver a entrar con el correo.
    Google como primer factor también sirve.
-3. En la cabecera del panel, ir a **Mi perfil → Verificación en dos pasos → «Configurar app autenticadora»**.
+3. En la cabecera del panel, **Mi perfil** abre la pantalla del panel; ahí, **Verificación en dos pasos →
+   «Configurar app autenticadora»**.
 4. Escanear el QR con la app (o copiar la clave a mano) y escribir el código de 6 dígitos →
    «Activar».
 5. Si la PWA dice que la sesión es antigua, cerrar sesión, volver a entrar y repetir.

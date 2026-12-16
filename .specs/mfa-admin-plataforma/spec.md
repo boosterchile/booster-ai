@@ -23,7 +23,7 @@ Un admin de plataforma entra hoy solo con algo que sabe: correo + clave, o RUT +
    - `/app/perfil`, sección «Verificación en dos pasos», solo para admins de plataforma (`me.user.is_platform_admin`): genera el secreto, muestra el QR y la clave para copiar, pide el código de 6 dígitos y completa el enrolamiento; lista y quita factores.
    - La re-autenticación del perfil (cambiar o vincular contraseña) también pide el código cuando la cuenta tiene app autenticadora.
    - Login con correo (`LoginUniversal`, y el login legado con correo o Google): ante `auth/multi-factor-auth-required` pide el código de la app y completa el ingreso.
-   - `api-client`: un 403 `mfa_requerido` lleva a `/app/perfil?mfa=requerido`, que explica qué hacer.
+   - `api-client`: un 403 `mfa_requerido` lleva a `/app/platform-admin/perfil?mfa=requerido` (desde el 2026-12-16; antes `/app/perfil`), que explica qué hacer.
    - Login RUT: `admin_plataforma_usa_correo` muestra «Tu cuenta es del personal Booster: entra con tu correo y tu clave.» con un enlace a `/login?tipo=booster` (formulario de correo del tipo Booster). Es un enlace y no un cambio de paso porque el efecto de `?tipo=` revierte el tipo elegido.
 
 ## 3. Criterios de aceptación
@@ -41,10 +41,11 @@ Un admin de plataforma entra hoy solo con algo que sabe: correo + clave, o RUT +
 | SC9 | La variable de Terraform existe con default `false` y llega como env var al servicio api; Identity Platform habilita TOTP con el esquema del proveedor. | `terraform fmt -check` + `terraform init -backend=false && terraform validate` en `infrastructure/` |
 | SC10 | Web: el usuario genera el secreto, ve el QR y la clave, ingresa el código y queda enrolado; los errores (código inválido, correo sin verificar, sesión antigua) se explican en español. | `apps/web/src/lib/two-factor.test.ts`, `apps/web/src/components/profile/TwoFactorSection.test.tsx` |
 | SC11 | Web: con `?mfa=requerido` la sección explica que el panel exige el segundo factor; si ya hay factor pero la sesión no lo usó, pide salir y volver a entrar. | `TwoFactorSection.test.tsx` |
-| SC12 | Web: un 403 `mfa_requerido` de cualquier llamada lleva a `/app/perfil?mfa=requerido`; otros 403 no. | `apps/web/src/lib/api-client.test.ts` |
+| SC12 | Web: un 403 `mfa_requerido` de cualquier llamada lleva a `/app/platform-admin/perfil?mfa=requerido` (hasta el 2026-12-16, `/app/perfil`); otros 403 no. | `apps/web/src/lib/api-client.test.ts`, `apps/web/src/lib/mfa-requerido.test.ts` |
 | SC13 | Web: el login con correo pide el código TOTP ante `auth/multi-factor-auth-required` y completa el ingreso; el código incorrecto se avisa. `admin_plataforma_usa_correo` lleva al formulario de correo. | `apps/web/src/components/login/LoginUniversal.test.tsx`, `apps/web/src/routes/login.test.tsx` |
 | SC14 | Web: la sección de dos pasos aparece solo para admins de plataforma; cambiar o vincular contraseña con app autenticadora pide el código y sigue. | `apps/web/src/routes/perfil.test.tsx`, `apps/web/src/components/profile/AuthProvidersSection.test.tsx` |
-| SC15 | Web: en la cabecera del panel de Booster, el admin de plataforma registrado ve «Mi perfil» hacia `/app/perfil`, tenga o no empresa; sin registro, sin ser admin, con membresía de conductor (la web lo llevaría a la del conductor) o mientras `/me` carga, no aparece. | `apps/web/src/components/admin/PlatformAdminFrame.test.tsx` «Mi perfil (SC15)» |
+| SC15 | Web: en la cabecera del panel de Booster, el admin de plataforma registrado ve «Mi perfil» hacia `/app/platform-admin/perfil`, tenga o no empresa y sea cual sea su rol en ella; sin registro, sin ser admin o mientras `/me` carga, no aparece. | `apps/web/src/components/admin/PlatformAdminFrame.test.tsx` «Mi perfil (SC15)» |
+| SC16 | Web: `/app/platform-admin/perfil` es una pantalla del panel (su marco, regreso al panel, sin exigir empresa) con «Mi perfil»: datos del admin, formas de ingreso y verificación en dos pasos; `?mfa=requerido` le pasa el aviso; sin `/me` dice que no pudo cargar; a quien no es admin no le monta las secciones. | `apps/web/src/routes/platform-admin-perfil.test.tsx` |
 
 ## 4. Contratos
 
@@ -56,7 +57,7 @@ Un admin de plataforma entra hoy solo con algo que sabe: correo + clave, o RUT +
 ## 5. Archivos
 
 - api: `src/config.ts`, `src/middleware/require-platform-admin.ts` (+ test), `src/routes/auth-universal.ts`, `src/server.ts`, `test/unit/auth-universal.test.ts`, `test/unit/config-flags.test.ts`.
-- web: `src/lib/two-factor.ts` (+ test), `src/components/profile/TwoFactorSection.tsx` (+ test), `src/components/profile/AuthProvidersSection.tsx` (+ test), `src/hooks/use-auth.ts`, `src/lib/mfa-requerido.ts` (+ test), `src/routes/perfil.tsx` (+ test), `src/lib/api-client.ts` (+ test), `src/components/login/CodigoSegundoFactor.tsx`, `src/components/login/LoginUniversal.tsx` (+ test), `src/routes/login.tsx` (+ test), `src/components/admin/PlatformAdminFrame.tsx` (+ test), `package.json` (`qrcode.react`).
+- web: `src/lib/two-factor.ts` (+ test), `src/components/profile/TwoFactorSection.tsx` (+ test), `src/components/profile/AuthProvidersSection.tsx` (+ test), `src/hooks/use-auth.ts`, `src/lib/mfa-requerido.ts` (+ test), `src/routes/perfil.tsx` (+ test), `src/lib/api-client.ts` (+ test), `src/components/login/CodigoSegundoFactor.tsx`, `src/components/login/LoginUniversal.tsx` (+ test), `src/routes/login.tsx` (+ test), `src/components/admin/PlatformAdminFrame.tsx` (+ test), `src/routes/platform-admin-perfil.tsx` (+ test), `src/router.tsx` (+ test), `package.json` (`qrcode.react`).
 - infra: `infrastructure/identity-platform.tf`, `infrastructure/variables.tf`, `infrastructure/compute.tf`.
 - docs: `docs/runbooks/mfa-admin-plataforma.md`, `docs/runbooks/README.md`.
 
@@ -71,8 +72,8 @@ Un admin de plataforma entra hoy solo con algo que sabe: correo + clave, o RUT +
 
 1. `terraform apply` de staging con el bloque `mfa` → la consola de Identity Platform muestra TOTP habilitado.
 2. Deploy con el flag en `false`: un admin entra con correo + clave y ve el panel como hoy.
-3. El admin va a `/app/perfil`, enrola TOTP con su app, sale y vuelve a entrar: el login pide el código.
-4. Flag en `true` en staging: con TOTP el panel responde 200; una sesión sin segundo factor (`login-rut` de una cuenta no admin, o admin sin enrolar) recibe 403 `mfa_requerido` en `/admin/*` y la web lo lleva a `/app/perfil?mfa=requerido`; `login-rut` de un admin con clave correcta responde 403 `admin_plataforma_usa_correo`.
+3. El admin abre «Mi perfil» en la cabecera del panel (`/app/platform-admin/perfil`), enrola TOTP con su app, sale y vuelve a entrar: el login pide el código.
+4. Flag en `true` en staging: con TOTP el panel responde 200; una sesión sin segundo factor (`login-rut` de una cuenta no admin, o admin sin enrolar) recibe 403 `mfa_requerido` en `/admin/*` y la web lo lleva a `/app/platform-admin/perfil?mfa=requerido`; `login-rut` de un admin con clave correcta responde 403 `admin_plataforma_usa_correo`.
 
 ## 8. Rollout
 
@@ -92,3 +93,4 @@ Orden obligatorio (runbook): 1) `terraform apply` del bloque `mfa` con el flag e
 - 2026-12-13 — Revisión independiente: la sección de dos pasos queda solo para admins de plataforma; la re-autenticación del perfil maneja el segundo factor; `admin_plataforma_usa_correo` usa una vista con enlace (ver §2); el runbook suma la contraseña del admin del bootstrap y los factores SMS previos.
 - 2026-12-16 — El PO no encontró el perfil desde el panel: la cabecera del panel no lo enlazaba (solo el menú de la web de una empresa). Elegió agregar «Mi perfil» a esa cabecera (SC15).
 - 2026-12-16 — El PO decidió que la verificación en dos pasos sea opcional: el flag queda apagado y cada admin se enrola si quiere. El código para exigirla queda (SC1 a SC9), sin fecha para encenderlo.
+- 2026-12-16 — El PO pidió que el perfil del admin sea una pantalla del panel y no un salto a la web de empresa. «Mi perfil» lleva a `/app/platform-admin/perfil` (SC16), y el 403 `mfa_requerido` también. `/app/perfil` conserva su sección para el admin que llegue por la web de su empresa.

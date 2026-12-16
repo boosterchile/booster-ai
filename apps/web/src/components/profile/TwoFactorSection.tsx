@@ -18,7 +18,8 @@ import {
 } from '../../lib/two-factor.js';
 
 /**
- * Sección «Verificación en dos pasos» de `/app/perfil`
+ * Sección «Verificación en dos pasos» de «Mi perfil» del panel
+ * (`/app/platform-admin/perfil`) y de `/app/perfil`
  * (`.specs/mfa-admin-plataforma`).
  *
  * Enrola una app autenticadora (TOTP): genera el secreto, muestra el QR y la

@@ -3,10 +3,10 @@
 Actualizado: 2026-12-16
 
 **Objetivo:** segundo factor TOTP para los admins del panel; opcional, y exigible con un flag apagado por defecto.
-**Nivel:** prod con el flag apagado (#1329); TOTP habilitado en staging y prod el 2026-12-14.
+**Nivel:** prod (#1329); TOTP habilitado el 2026-12-14. El PO encendió el flag el 12-16 y lo vuelve a apagar.
 **Decisión del PO (2026-12-16):** opcional. El flag `mfa_admin_plataforma_obligatorio` queda apagado.
-**Siguiente paso:** ninguno; cada admin se enrola si quiere en «Mi perfil» del panel.
-**Te toca (PO):** nada. Para exigirlo algún día: runbook, pasos 4 a 6.
+**Siguiente paso:** release de la pantalla «Mi perfil» del panel (SC16); después, cada admin se enrola si quiere.
+**Te toca (PO):** apagar el flag en prod. Para exigirlo algún día: runbook, pasos 4 a 6.
 
 ## Hecho
 
@@ -14,11 +14,11 @@ Actualizado: 2026-12-16
 - api: `login-rut` rechaza admins con 403 `admin_plataforma_usa_correo` tras verificar la clave.
 - infra: TOTP habilitado en Identity Platform; variable `mfa_admin_plataforma_obligatorio` (default false) → env del api.
 - web: enrolamiento TOTP con QR en `/app/perfil` (reemplaza SMS); código TOTP en el login con correo.
-- web: 403 `mfa_requerido` lleva a `/app/perfil?mfa=requerido`.
+- web: 403 `mfa_requerido` lleva a `/app/platform-admin/perfil?mfa=requerido` (antes `/app/perfil`).
 - web: la sección de dos pasos es solo para admins; cambiar o vincular contraseña pide el código si hay TOTP.
 - Revisión independiente hecha; hallazgos aplicados (ver decision log de la spec).
 - `pnpm run ci` completo: rc=0.
-- web: «Mi perfil» en la cabecera del panel (SC15, 2026-12-16; no a quien tiene membresía de conductor).
+- web: «Mi perfil» en la cabecera del panel abre una pantalla del panel con datos y dos pasos (SC15-16, 2026-12-16; en main, sin release).
 - runbook: `docs/runbooks/mfa-admin-plataforma.md` (orden de activación y recuperación).
 
 ## Aplicado (2026-12-14)
