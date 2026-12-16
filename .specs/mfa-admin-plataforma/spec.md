@@ -44,6 +44,7 @@ Un admin de plataforma entra hoy solo con algo que sabe: correo + clave, o RUT +
 | SC12 | Web: un 403 `mfa_requerido` de cualquier llamada lleva a `/app/perfil?mfa=requerido`; otros 403 no. | `apps/web/src/lib/api-client.test.ts` |
 | SC13 | Web: el login con correo pide el código TOTP ante `auth/multi-factor-auth-required` y completa el ingreso; el código incorrecto se avisa. `admin_plataforma_usa_correo` lleva al formulario de correo. | `apps/web/src/components/login/LoginUniversal.test.tsx`, `apps/web/src/routes/login.test.tsx` |
 | SC14 | Web: la sección de dos pasos aparece solo para admins de plataforma; cambiar o vincular contraseña con app autenticadora pide el código y sigue. | `apps/web/src/routes/perfil.test.tsx`, `apps/web/src/components/profile/AuthProvidersSection.test.tsx` |
+| SC15 | Web: en la cabecera del panel de Booster, el admin de plataforma registrado ve «Mi perfil» hacia `/app/perfil`, tenga o no empresa; sin registro, sin ser admin, con membresía de conductor (la web lo llevaría a la del conductor) o mientras `/me` carga, no aparece. | `apps/web/src/components/admin/PlatformAdminFrame.test.tsx` «Mi perfil (SC15)» |
 
 ## 4. Contratos
 
@@ -55,7 +56,7 @@ Un admin de plataforma entra hoy solo con algo que sabe: correo + clave, o RUT +
 ## 5. Archivos
 
 - api: `src/config.ts`, `src/middleware/require-platform-admin.ts` (+ test), `src/routes/auth-universal.ts`, `src/server.ts`, `test/unit/auth-universal.test.ts`, `test/unit/config-flags.test.ts`.
-- web: `src/lib/two-factor.ts` (+ test), `src/components/profile/TwoFactorSection.tsx` (+ test), `src/components/profile/AuthProvidersSection.tsx` (+ test), `src/hooks/use-auth.ts`, `src/lib/mfa-requerido.ts` (+ test), `src/routes/perfil.tsx` (+ test), `src/lib/api-client.ts` (+ test), `src/components/login/CodigoSegundoFactor.tsx`, `src/components/login/LoginUniversal.tsx` (+ test), `src/routes/login.tsx` (+ test), `package.json` (`qrcode.react`).
+- web: `src/lib/two-factor.ts` (+ test), `src/components/profile/TwoFactorSection.tsx` (+ test), `src/components/profile/AuthProvidersSection.tsx` (+ test), `src/hooks/use-auth.ts`, `src/lib/mfa-requerido.ts` (+ test), `src/routes/perfil.tsx` (+ test), `src/lib/api-client.ts` (+ test), `src/components/login/CodigoSegundoFactor.tsx`, `src/components/login/LoginUniversal.tsx` (+ test), `src/routes/login.tsx` (+ test), `src/components/admin/PlatformAdminFrame.tsx` (+ test), `package.json` (`qrcode.react`).
 - infra: `infrastructure/identity-platform.tf`, `infrastructure/variables.tf`, `infrastructure/compute.tf`.
 - docs: `docs/runbooks/mfa-admin-plataforma.md`, `docs/runbooks/README.md`.
 
@@ -75,7 +76,7 @@ Un admin de plataforma entra hoy solo con algo que sabe: correo + clave, o RUT +
 
 ## 8. Rollout
 
-Orden obligatorio (runbook): 1) `terraform apply` del bloque `mfa` con el flag en `false`; 2) deploy de este código; 3) cada admin se enrola; 4) recién ahí `mfa_admin_plataforma_obligatorio = true` + `terraform apply`. Rollback: flag en `false` + `terraform apply` (nueva revisión del api, sin redeploy de código).
+Orden obligatorio (runbook): 1) `terraform apply` del bloque `mfa` con el flag en `false`; 2) deploy de este código; 3) cada admin se enrola; 4) recién ahí `mfa_admin_plataforma_obligatorio = true` + `terraform apply`. El PO decidió el 2026-12-16 dejarlo opcional: los pasos 1 a 3 están hechos y el 4 no se ejecuta. Rollback: flag en `false` + `terraform apply` (nueva revisión del api, sin redeploy de código).
 
 ## 9. Riesgos
 
@@ -89,3 +90,5 @@ Orden obligatorio (runbook): 1) `terraform apply` del bloque `mfa` con el flag e
 - 2026-12-13 — Decisiones fijadas por quien integra, a partir del pedido del PO: TOTP y no SMS (costo y SMS pumping); exigencia detrás de un flag del api en `false` por defecto; `mfa_requerido` en `requirePlatformAdmin`; `login-rut` rechaza a los admins con el flag encendido; TOTP habilitado en Identity Platform con `adjacent_intervals = 5`; runbook con el orden de activación y la recuperación.
 - 2026-12-13 — El rechazo de `login-rut` va después de verificar la clave (anti-enumeración, como el resto del endpoint).
 - 2026-12-13 — Revisión independiente: la sección de dos pasos queda solo para admins de plataforma; la re-autenticación del perfil maneja el segundo factor; `admin_plataforma_usa_correo` usa una vista con enlace (ver §2); el runbook suma la contraseña del admin del bootstrap y los factores SMS previos.
+- 2026-12-16 — El PO no encontró el perfil desde el panel: la cabecera del panel no lo enlazaba (solo el menú de la web de una empresa). Elegió agregar «Mi perfil» a esa cabecera (SC15).
+- 2026-12-16 — El PO decidió que la verificación en dos pasos sea opcional: el flag queda apagado y cada admin se enrola si quiere. El código para exigirla queda (SC1 a SC9), sin fecha para encenderlo.

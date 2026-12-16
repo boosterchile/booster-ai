@@ -2,6 +2,10 @@
 
 Spec: [`.specs/mfa-admin-plataforma/spec.md`](../../.specs/mfa-admin-plataforma/spec.md).
 
+**Decisión del PO (2026-12-16): la verificación en dos pasos es opcional.** El flag queda apagado en
+staging y prod; cada admin la activa desde «Mi perfil» si quiere. Los pasos 5 y 6 de abajo quedan
+para el día en que el PO decida exigirla.
+
 ## Qué protege
 
 Con el flag `MFA_ADMIN_PLATAFORMA_OBLIGATORIO=true` en `apps/api`:
@@ -96,7 +100,7 @@ Encender el flag antes de que cada admin tenga su app autenticadora los deja sin
 2. Entrar con **correo y contraseña** en `/login?tipo=booster`. Una sesión abierta con RUT + clave
    (custom token) no puede enrolar: la PWA pide cerrar sesión y volver a entrar con el correo.
    Google como primer factor también sirve.
-3. Ir a **Perfil → Verificación en dos pasos → «Configurar app autenticadora»**.
+3. En la cabecera del panel, ir a **Mi perfil → Verificación en dos pasos → «Configurar app autenticadora»**.
 4. Escanear el QR con la app (o copiar la clave a mano) y escribir el código de 6 dígitos →
    «Activar».
 5. Si la PWA dice que la sesión es antigua, cerrar sesión, volver a entrar y repetir.

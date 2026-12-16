@@ -1,6 +1,6 @@
 import { Button } from '@booster-ai/ui-components';
 import { Link } from '@tanstack/react-router';
-import { ArrowLeft, Building2, LogOut, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Building2, LogOut, ShieldCheck, User as UserIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { signOutUser } from '../../hooks/use-auth.js';
 import { useMe } from '../../hooks/use-me.js';
@@ -44,6 +44,33 @@ function IrAMiEmpresa() {
 }
 
 /**
+ * «Mi perfil» en la cabecera del panel (`.specs/mfa-admin-plataforma` SC15):
+ * ahí está la verificación en dos pasos del admin. Sin registro en Booster no
+ * se ofrece, porque `/app/perfil` exige onboarding y lo mandaría a crearlo. Con
+ * una membresía de conductor tampoco: `ProtectedRoute` lleva esa cuenta a la web
+ * del conductor, que no tiene el perfil.
+ */
+function IrAMiPerfil() {
+  const { data: me } = useMe({ enabled: true });
+  if (!me || me.needs_onboarding || !me.user.is_platform_admin) {
+    return null;
+  }
+  if (me.active_membership?.empresa && me.active_membership.role === 'conductor') {
+    return null;
+  }
+  return (
+    <Link
+      to="/app/perfil"
+      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-neutral-700 text-sm transition hover:bg-neutral-100"
+      data-testid="platform-admin-mi-perfil"
+    >
+      <UserIcon className="h-4 w-4 shrink-0" aria-hidden />
+      Mi perfil
+    </Link>
+  );
+}
+
+/**
  * Marco del platform-admin. Cada pantalla, incluida la primera, ofrece un
  * regreso explícito: el índice vuelve al login y el resto vuelve al índice.
  */
@@ -79,6 +106,7 @@ export function PlatformAdminFrame({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <IrAMiEmpresa />
+            <IrAMiPerfil />
             <Link
               to={volver.to}
               className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-neutral-700 text-sm transition hover:bg-neutral-100"
