@@ -1,6 +1,6 @@
 # Spec — Roles del personal de Booster
 
-**Estado:** aceptada por el PO en el chat del 2026-12-16: D1 a D6 en la opción (a) («Sí, las seis (a)»). Queda abierta D7, que salió de la revisión independiente. Sin código.
+**Estado:** aceptada por el PO en el chat del 2026-12-16: D1 a D6 en la opción (a) («Sí, las seis (a)»). D7, que salió de la revisión independiente, la aceptó en (a) el mismo día, en el chat de la sesión del informe de recorrido («Acepto D7 como viene, que la descarga pida el permiso»). Sin código.
 **ADR:** [ADR-102](../../docs/adr/102-roles-del-personal-de-booster.md). `docs/adr/` es un archivo protegido: se escribió con el permiso del PO en el chat (D6).
 **Lo pide:** `.specs/informe-recorrido-descargable`, decisión D8 del 2026-12-16 (escrita en el PR #1350 de esa spec; todavía no está en main): solo un rol del personal descarga el informe de recorrido de un camión de un cliente. Su entrega 3 espera a que este frente esté en main.
 **Se apoya en:** `.specs/acceso-panel-plataforma` (regla única de acceso y «Quitar acceso»), `.specs/alta-personal-booster` y `.specs/confirmar-acceso-booster` (alta del personal), `.specs/mfa-admin-plataforma` (segundo factor en el mismo guard), ADR-028 (el «Admin Booster» es la cuenta con `es_admin_plataforma = true`) y ADR-093 (el personal entra con correo y clave).
@@ -23,7 +23,7 @@ Lo que este frente entrega a la entrega 3 del informe de recorrido: el permiso `
 
 ## Decisiones del PO
 
-El PO eligió la opción (a) en las seis el 2026-12-16. Las alternativas quedan escritas como registro de lo descartado. D7 se agregó después y espera al PO.
+El PO eligió la opción (a) en las seis el 2026-12-16. Las alternativas quedan escritas como registro de lo descartado. D7 se agregó después y el PO eligió (a) el mismo día.
 
 ### D1. Qué roles hay y qué puede cada uno
 
@@ -87,11 +87,11 @@ Rollback: la revisión anterior no lee la columna; no hace falta quitarla.
 - **(a) El PO autoriza en el chat el borrador de un ADR nuevo (102). Elegida.** Contenido: el personal de Booster tiene roles; quién es del personal lo sigue diciendo la marca de ADR-028; un rol es un conjunto fijo de permisos definido en el código; toda ruta pide permisos por el guard único; la lista de respaldo es siempre Administrador. Va en este mismo PR, declarado en su descripción.
 - **(b) Sin ADR, solo la spec.** `CLAUDE.md` pide ADR para cambiar una regla de auth. Descartada.
 
-### D7. Una acción reservada, dentro de «Entrar como un usuario» (abierta)
+### D7. Una acción reservada, dentro de «Entrar como un usuario»
 
 La encontró la revisión independiente del 2026-12-16. D1 dejó «Entrar como un usuario» abierto a todo el personal. En esa sesión se ve lo que ve el usuario, y el cliente dueño de un camión descarga el informe de recorrido de su camión (`GET /vehiculos/:id/informe-recorrido`, entrega 1 de esa spec). Falta decidir si D8 alcanza también a esa sesión.
 
-- **(a) En una sesión de «Entrar como un usuario», una acción reservada pide el permiso a quien entró. Recomendada.** La descarga del informe en esa sesión responde 403 `permiso_requerido` si la persona del personal no tiene `descargar_informe_recorrido`. Operaciones conserva «Entrar como un usuario» para todo lo demás. El cambio toca `apps/api/src/routes/vehiculos.ts`, que es de `.specs/informe-recorrido-descargable`: se hace en su entrega 3, con la función que este frente entrega.
+- **(a) En una sesión de «Entrar como un usuario», una acción reservada pide el permiso a quien entró. Elegida.** La descarga del informe en esa sesión responde 403 `permiso_requerido` si la persona del personal no tiene `descargar_informe_recorrido`. Operaciones conserva «Entrar como un usuario» para todo lo demás. El cambio toca `apps/api/src/routes/vehiculos.ts`, que es de `.specs/informe-recorrido-descargable`: se hace en su entrega 3, con la función que este frente entrega.
 - **(b) «Entrar como un usuario» pasa a ser solo del Administrador** (permiso `entrar_como_usuario`). Se resuelve dentro de este frente, y Operaciones pierde la herramienta de soporte.
 - **(c) Sin cambio.** D8 valdría solo para la descarga desde el panel.
 

@@ -6,7 +6,7 @@ Actualizado: 2026-12-16
 **Nivel:** spec aceptada y ADR-102 escritos, sin código. PR #1352.
 **Lo espera:** la entrega 3 de `.specs/informe-recorrido-descargable` (D8).
 **Siguiente paso:** entrega 1 (regla, guard, migración y `GET /me`), con TDD y rojo exhibido.
-**Te toca (PO):** decidir D7. Después, tu visto en el PR de la entrega 1 por la migración que escribe datos.
+**Te toca (PO):** permiso para sumar D7 al ADR-102. Después, tu visto en el PR de la entrega 1 (migración).
 
 ## Decisiones (PO, chat del 2026-12-16: «Sí, las seis (a)»)
 
@@ -18,15 +18,15 @@ Actualizado: 2026-12-16
 - D4: columna `usuarios.rol_personal_booster`; migración `expand` que escribe el rol de las cuentas marcadas.
 - D5: opción `permiso` en `requirePlatformAdmin` (403 `permiso_requerido`); `GET /me` expone el rol.
 - D6: ADR-102 en `docs/adr/` (archivo protegido), escrito con permiso del PO.
-- D7 (abierta): si una acción reservada pide el permiso también dentro de «Entrar como un usuario».
-  Recomendada: sí, se pide a quien entró; el cambio va en la entrega 3 del informe de recorrido.
+- D7 (a), aceptada en la sesión del informe de recorrido: dentro de «Entrar como un usuario», una acción
+  reservada pide el permiso a quien entró. El cambio va en la entrega 3 del informe de recorrido.
 
 ## Hecho
 
 - Spec con problema, contratos, 15 criterios con su test, entregas, archivos y verificación en staging.
 - ADR-102: roles, permisos en un módulo, guard único, lista de respaldo siempre Administrador.
 - Consulta de solo lectura en prod (2026-12-16): las cuentas marcadas están en estado `activo`.
-- Revisión independiente (2026-12-16): 15 hallazgos; 14 corregidos en la spec y el ADR, 1 es D7.
+- Revisión independiente (2026-12-16): 15 hallazgos; 14 corregidos en la spec y el ADR, 1 fue D7.
 
 ## Sin verificar
 
