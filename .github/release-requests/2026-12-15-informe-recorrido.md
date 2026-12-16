@@ -9,7 +9,7 @@ Desde el último release (`3afbc57e`, Release on request 49378110728, deploy ter
 
 - #1338 (`e7f77ebf`): api y fuel-report. Ruta nueva `GET /vehiculos/:id/informe-recorrido`, que entrega en PDF el recorrido de un camión en un rango de hasta 7 días: cifras, trazado, tramos detenido y en movimiento, ubicación cada 15 minutos (hasta 2 días) y lapsos sin datos. Mismo acceso que la pantalla «Recorrido». Spec: `.specs/informe-recorrido-descargable/spec.md`.
 - #1340 (`2e8fa6af`): web. La pantalla «Recorrido» de un camión tiene el botón «Descargar informe».
-- Documentación: #1341 y esta solicitud.
+- Documentación: #1341, #1339 (`ab0de009`, solo `.specs/combustible/estado.md`) y esta solicitud.
 
 **Sin migraciones, sin Terraform y sin variables nuevas.** `git diff --stat 3afbc57e..origin/main -- infrastructure apps/api/drizzle apps/api/src/config.ts` no devuelve nada. Sin dependencias nuevas.
 
