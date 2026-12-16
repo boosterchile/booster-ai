@@ -3,26 +3,30 @@
 Actualizado: 2026-12-16
 
 **Objetivo:** que el personal de Booster tenga roles, para reservar acciones del panel a un rol.
-**Nivel:** spec en borrador, sin código. PR en borrador.
+**Nivel:** spec aceptada y ADR-102 escritos, sin código. PR #1352.
 **Lo espera:** la entrega 3 de `.specs/informe-recorrido-descargable` (D8).
-**Siguiente paso:** con D1 a D6 decididas, borrador del ADR (si D6) y entrega 1: regla, guard, migración y `GET /me`.
-**Te toca (PO):** decidir D1 a D6 de la spec. Recomendadas: (a) en las seis.
+**Siguiente paso:** entrega 1 (regla, guard, migración y `GET /me`), con TDD y rojo exhibido.
+**Te toca (PO):** decidir D7. Después, tu visto en el PR de la entrega 1 por la migración que escribe datos.
 
-## Decisiones abiertas
+## Decisiones (PO, chat del 2026-12-16: «Sí, las seis (a)»)
 
-- D1: qué roles hay. Recomendada: Administrador y Operaciones; solo el Administrador gestiona al personal
-  y descarga el informe de recorrido.
-- D2: quién asigna roles. Recomendada: el Administrador, en «Personal de Booster».
-- D3: rol de las cuentas de hoy. Recomendada: Administrador a toda cuenta marcada y a la lista de respaldo.
-- D4: cómo se guarda. Recomendada: columna `usuarios.rol_personal_booster`; migración `expand` que escribe
-  el rol de las cuentas marcadas (pide el visto del PO en el PR del código).
-- D5: cómo se pide un permiso. Recomendada: opción `permiso` en `requirePlatformAdmin`; `GET /me` expone el rol.
-- D6: permiso para escribir el ADR 102 en `docs/adr/` (archivo protegido).
+- D1: roles Administrador y Operaciones. Solo el Administrador gestiona al personal y descarga el informe
+  de recorrido. «Entrar como un usuario» sigue abierto a todo el personal.
+- D2: asigna roles el Administrador, en «Personal de Booster». El panel no queda sin Administrador.
+- D3: toda cuenta marcada queda como Administrador; la lista de respaldo es siempre Administrador.
+  Un alta sin rol queda como Operaciones.
+- D4: columna `usuarios.rol_personal_booster`; migración `expand` que escribe el rol de las cuentas marcadas.
+- D5: opción `permiso` en `requirePlatformAdmin` (403 `permiso_requerido`); `GET /me` expone el rol.
+- D6: ADR-102 en `docs/adr/` (archivo protegido), escrito con permiso del PO.
+- D7 (abierta): si una acción reservada pide el permiso también dentro de «Entrar como un usuario».
+  Recomendada: sí, se pide a quien entró; el cambio va en la entrega 3 del informe de recorrido.
 
 ## Hecho
 
 - Spec con problema, contratos, 15 criterios con su test, entregas, archivos y verificación en staging.
-- Consulta de solo lectura en prod (2026-12-16): 1 cuenta marcada, en estado `activo`.
+- ADR-102: roles, permisos en un módulo, guard único, lista de respaldo siempre Administrador.
+- Consulta de solo lectura en prod (2026-12-16): las cuentas marcadas están en estado `activo`.
+- Revisión independiente (2026-12-16): 15 hallazgos; 14 corregidos en la spec y el ADR, 1 es D7.
 
 ## Sin verificar
 
