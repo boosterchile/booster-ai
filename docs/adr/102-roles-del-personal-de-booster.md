@@ -2,9 +2,9 @@
 
 **Estado**: Vigente. Decisión del PO en el chat del 2026-12-16. Sin implementar (ver «Estado de la implementación»).
 **Fecha**: 2026-12-16
-**Decider**: Felipe Vicencio (Product Owner). En el chat del 2026-12-16, ante la pregunta «¿Aceptas D1 a D6 con la opción recomendada, incluido que escriba el borrador del ADR 102 en docs/adr/ dentro del PR 1352, o prefieres aceptar D1 a D5 y dejar el ADR para después?», respondió: «Sí, las seis (a)».
+**Decider**: Felipe Vicencio (Product Owner). En el chat del 2026-12-16, ante la pregunta «¿Aceptas D1 a D6 con la opción recomendada, incluido que escriba el borrador del ADR 102 en docs/adr/ dentro del PR 1352, o prefieres aceptar D1 a D5 y dejar el ADR para después?», respondió: «Sí, las seis (a)». El punto 11 (D7 de la spec) lo aceptó el mismo día en el chat de la sesión del informe de recorrido («Acepto D7 como viene, que la descarga pida el permiso») y autorizó sumarlo a este ADR en el chat de este frente («Sí, edita el ADR»).
 **Supersede a**: ninguno. Precisa a [ADR-028](./028-rbac-auth-firebase-multi-tenant-with-consent-grants.md) en un punto: el «Admin Booster» sigue siendo la cuenta con `usuarios.es_admin_plataforma = true`, y desde este ADR esa cuenta tiene además un rol. Todo lo demás de ADR-028 sigue igual.
-**Related**: [ADR-028](./028-rbac-auth-firebase-multi-tenant-with-consent-grants.md) (quién es del personal), [ADR-093](./093-auth-correo-clave-booster-stakeholder.md) (cómo entra el personal), [ADR-076](./076-gobernanza-operador-unico.md), spec [`.specs/roles-personal-booster/spec.md`](../../.specs/roles-personal-booster/spec.md) (decisiones D1 a D6, contratos y criterios de aceptación), `.specs/informe-recorrido-descargable` (decisión D8, que pide este ADR), PR #1352
+**Related**: [ADR-028](./028-rbac-auth-firebase-multi-tenant-with-consent-grants.md) (quién es del personal), [ADR-093](./093-auth-correo-clave-booster-stakeholder.md) (cómo entra el personal), [ADR-076](./076-gobernanza-operador-unico.md), spec [`.specs/roles-personal-booster/spec.md`](../../.specs/roles-personal-booster/spec.md) (decisiones D1 a D7, contratos y criterios de aceptación), `.specs/informe-recorrido-descargable` (decisión D8, que pide este ADR), PR #1352
 
 ---
 
@@ -44,6 +44,8 @@ Cambiar quién puede hacer qué en el panel es una regla de auth, y por eso va e
 
 **10. La web recibe el rol en `GET /me` (`user.rol_personal_booster`) y lo usa solo para decidir qué mostrar.** Quien autoriza es el api.
 
+**11. Dentro de una sesión de «Entrar como un usuario», una acción reservada pide el permiso a la persona del personal que entró.** «Entrar como un usuario» sigue abierto a todo el personal; lo que no hereda esa sesión son las acciones reservadas a un rol. La primera es la descarga del informe de recorrido que hace el cliente dueño del camión: en esa sesión responde 403 `permiso_requerido` si quien entró no tiene `descargar_informe_recorrido`. Ese cambio lo hace la entrega 3 de `.specs/informe-recorrido-descargable`, con la función que entrega este frente.
+
 ## Alternativas descartadas
 
 - **Un permiso por persona o una lista de correos por permiso.** Las descartó el PO en D8: cada permiso nuevo sería una pantalla o un `terraform apply` por persona.
@@ -64,8 +66,6 @@ Los criterios de aceptación 1 a 15 de la spec, cada uno con su test. Los que so
 ## Estado de la implementación
 
 Sin implementar al 2026-12-16. Hoy el código no tiene roles del personal, la columna no existe y `requirePlatformAdmin` no acepta un permiso. La spec divide el trabajo en dos PR: (1) el módulo de permisos, la resolución del rol, la opción del guard, la migración y `GET /me`; (2) la gestión de roles en «Personal de Booster». Hasta que el primero esté en producción, la regla que rige en el código es la de `.specs/acceso-panel-plataforma`. El PR de cada entrega actualiza esta sección.
-
-Queda una decisión abierta en la spec (D7): si una acción reservada pide el permiso también dentro de una sesión de «Entrar como un usuario». Este ADR no la fija; lo que se decida se agrega aquí con el permiso del PO.
 
 ## Consecuencias
 
