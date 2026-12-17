@@ -122,10 +122,51 @@ const conductoresSchema = z.object({
   conductores: z.array(z.object({ id: z.string() }).passthrough()),
 });
 
+/**
+ * Por qué no validó una respuesta, sin su contenido: el tipo del payload
+ * y la ruta y el mensaje del primer issue de zod. La ruta son claves del
+ * esquema e índices; el mensaje de zod nombra el tipo recibido y lo que el
+ * esquema esperaba (tipo u opciones del enum), nunca el valor recibido.
+ */
+export interface DiagnosticoRespuesta {
+  tipoPayload: string;
+  ruta: string;
+  detalle: string;
+}
+
+/**
+ * El `message` es fijo. `reportError` lee `diagnostico` y lo envía a Sentry
+ * como `contexts.diagnostico` (ADR-101).
+ */
+export class RespuestaInvalidaError extends Error {
+  override readonly name = 'RespuestaInvalidaError';
+  readonly diagnostico: DiagnosticoRespuesta;
+
+  constructor(mensaje: string, diagnostico: DiagnosticoRespuesta) {
+    super(mensaje);
+    this.diagnostico = diagnostico;
+  }
+}
+
+function tipoDePayload(raw: unknown): string {
+  if (raw === null) {
+    return 'null';
+  }
+  if (Array.isArray(raw)) {
+    return 'array';
+  }
+  return typeof raw;
+}
+
 function parsear<T>(schema: z.ZodType<T>, raw: unknown, mensaje: string): T {
   const parsed = schema.safeParse(raw);
   if (!parsed.success) {
-    throw new Error(mensaje);
+    const issue = parsed.error.issues[0];
+    throw new RespuestaInvalidaError(mensaje, {
+      tipoPayload: tipoDePayload(raw),
+      ruta: issue && issue.path.length > 0 ? issue.path.join('.') : '(raíz)',
+      detalle: issue?.message ?? 'sin detalle',
+    });
   }
   return parsed.data;
 }

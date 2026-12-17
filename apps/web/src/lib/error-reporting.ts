@@ -5,7 +5,9 @@ import { setLoggerErrorSink } from './logger.js';
 
 /**
  * Sink de errores client-side — implementación de ADR-074
- * (docs/adr/074-sink-errores-client-side-sentry-scrubbing.md).
+ * (docs/adr/074-sink-errores-client-side-sentry-scrubbing.md), con la
+ * entrada `contexts.diagnostico` que agrega ADR-101
+ * (docs/adr/101-contexto-diagnostico-en-eventos-de-sentry.md).
  *
  * Dos piezas:
  *  - `scrubEvent`: proyección PURA por allowlist (default-deny). Es el
@@ -91,12 +93,61 @@ function pickNameVersion(
   return out;
 }
 
+/** Las únicas claves de `contexts.diagnostico` que salen (ADR-101). */
+const CLAVES_DIAGNOSTICO = ['tipo_payload', 'ruta', 'detalle'] as const;
+
+type DiagnosticoEnviado = Partial<Record<(typeof CLAVES_DIAGNOSTICO)[number], string>>;
+
+/**
+ * Proyecta `contexts.diagnostico` por lista cerrada: solo las tres claves
+ * y solo si el valor es string, con el mismo scrub y tope que el message.
+ */
+function pickDiagnostico(
+  ctx: unknown,
+  scrub: (s: string) => string,
+): DiagnosticoEnviado | undefined {
+  if (ctx === null || typeof ctx !== 'object') {
+    return undefined;
+  }
+  const out: DiagnosticoEnviado = {};
+  for (const clave of CLAVES_DIAGNOSTICO) {
+    const valor: unknown = Reflect.get(ctx, clave);
+    if (typeof valor === 'string') {
+      out[clave] = scrub(valor).slice(0, MAX_MESSAGE_LENGTH);
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
+ * El diagnóstico que trae un error (`RespuestaInvalidaError.diagnostico`),
+ * con las claves de ADR-101. Solo si es un `Error` cuyo `diagnostico` trae
+ * `tipoPayload`, `ruta` y `detalle` como strings; si falta uno, no hay contexto.
+ */
+function diagnosticoDe(error: unknown): DiagnosticoEnviado | undefined {
+  if (!(error instanceof Error) || !('diagnostico' in error)) {
+    return undefined;
+  }
+  const d: unknown = error.diagnostico;
+  if (d === null || typeof d !== 'object') {
+    return undefined;
+  }
+  const tipoPayload: unknown = Reflect.get(d, 'tipoPayload');
+  const ruta: unknown = Reflect.get(d, 'ruta');
+  const detalle: unknown = Reflect.get(d, 'detalle');
+  if (typeof tipoPayload !== 'string' || typeof ruta !== 'string' || typeof detalle !== 'string') {
+    return undefined;
+  }
+  return { tipo_payload: tipoPayload, ruta, detalle };
+}
+
 // ---------------------------------------------------------------------------
-// scrubEvent — proyección por allowlist (el contrato de ADR-074)
+// scrubEvent — proyección por allowlist (el contrato de ADR-074 y ADR-101)
 // ---------------------------------------------------------------------------
 
 /**
- * Reconstruye el evento con SOLO los campos de la allowlist de ADR-074.
+ * Reconstruye el evento con SOLO los campos de la allowlist de ADR-074,
+ * más `contexts.diagnostico` (ADR-101).
  * No filtra sobre el evento original: PROYECTA — un campo nuevo del SDK
  * nace descartado hasta que un supersede del ADR lo permita.
  *
@@ -134,6 +185,7 @@ export function scrubEvent(event: ErrorEvent): ErrorEvent {
 
   const browser = pickNameVersion(event.contexts?.browser as Record<string, unknown> | undefined);
   const os = pickNameVersion(event.contexts?.os as Record<string, unknown> | undefined);
+  const diagnostico = pickDiagnostico(event.contexts?.diagnostico, (s) => scrub(s) ?? '');
 
   const out: ErrorEvent = {
     type: undefined,
@@ -147,8 +199,14 @@ export function scrubEvent(event: ErrorEvent): ErrorEvent {
     ...(event.request?.url !== undefined
       ? { request: { url: pathnameOnly(event.request.url) } }
       : {}),
-    ...(browser || os
-      ? { contexts: { ...(browser ? { browser } : {}), ...(os ? { os } : {}) } }
+    ...(browser || os || diagnostico
+      ? {
+          contexts: {
+            ...(browser ? { browser } : {}),
+            ...(os ? { os } : {}),
+            ...(diagnostico ? { diagnostico } : {}),
+          },
+        }
       : {}),
   };
 
@@ -204,13 +262,21 @@ export function initErrorReporting(): void {
   }
 }
 
-/** Punto único de captura de los 4 wirings. Sin cliente activo: no-op. */
+/**
+ * Punto único de captura de los 4 wirings. Sin cliente activo: no-op.
+ * Si el error trae un diagnóstico (ADR-101), lo adjunta como contexto.
+ */
 export function reportError(error: unknown): void {
   if (!Sentry.getClient()) {
     return;
   }
   try {
-    Sentry.captureException(error);
+    const diagnostico = diagnosticoDe(error);
+    if (diagnostico) {
+      Sentry.captureException(error, { contexts: { diagnostico } });
+    } else {
+      Sentry.captureException(error);
+    }
   } catch (err) {
     // biome-ignore lint/suspicious/noConsole: ver initErrorReporting — el sink jamás rompe la app
     console.warn('[web] error-reporting: captura falló', err);
