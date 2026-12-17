@@ -100,8 +100,9 @@ Encender el flag antes de que cada admin tenga su app autenticadora los deja sin
 2. Entrar con **correo y contraseña** en `/login?tipo=booster`. Una sesión abierta con RUT + clave
    (custom token) no puede enrolar: la PWA pide cerrar sesión y volver a entrar con el correo.
    Google como primer factor también sirve.
-3. En la cabecera del panel, **Mi perfil** abre la pantalla del panel; ahí, **Verificación en dos pasos →
-   «Configurar app autenticadora»**.
+3. En la cabecera del panel, **Mi perfil** abre la pantalla del panel; ahí, encender el interruptor de
+   **Verificación en dos pasos**. Para desactivarla, apagar el mismo interruptor y confirmar; volver a
+   activarla pide escanear un QR nuevo, porque Firebase no permite pausar el factor.
 4. Escanear el QR con la app (o copiar la clave a mano) y escribir el código de 6 dígitos →
    «Activar».
 5. Si la PWA dice que la sesión es antigua, cerrar sesión, volver a entrar y repetir.
