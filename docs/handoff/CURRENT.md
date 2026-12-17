@@ -1,9 +1,9 @@
 # Estado actual — Booster AI
 
-Actualizado: 2026-12-16. Índice: una fila por frente; el estado de cada uno vive en su `estado.md`.
+Actualizado: 2026-12-17. Índice: una fila por frente; el estado de cada uno vive en su `estado.md`.
 Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`operacion.md`](operacion.md).
 
-**Prod**: `3afbc57e` (2026-12-15 16:04, solicitud #1337): sin cambios de app desde `bd835267`; pipeline endurecido sin grants manuales.
+**Prod**: `a52b3338` (2026-12-16 20:59, solicitud #1348): «Mi perfil» del panel; antes, informe de recorrido (`0a57db13`, #1342).
 **`main`**: prod más este registro del release.
 **Terraform**: staging y prod aplicados el 2026-12-14 (despliegue endurecido y MFA, flag apagado). Contraseña vieja borrada en ambos (#1334).
 
@@ -22,7 +22,7 @@ Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`opera
 | Frente 7: Flota diaria | main, desplegado sin ver | nada | [estado](../../.specs/frente7-flota-diaria/estado.md) |
 | Frente 6: publicar y repetir | main, desplegado sin ver | nada | [estado](../../.specs/frente6-publicar-repetir/estado.md) |
 | Elegir transportista | main, formas apagadas | `apply` de #1160; encender formas | [estado](../../.specs/asignacion-el-generador-elige/estado.md) |
-| MFA de admins (#1329) | prod, TOTP opcional; perfil del panel sin release | apagar el flag | [estado](../../.specs/mfa-admin-plataforma/estado.md) |
+| MFA de admins (#1329) | prod, TOTP opcional, flag en false | nada | [estado](../../.specs/mfa-admin-plataforma/estado.md) |
 | Frente 5: dos servicios | main, desplegado sin ver | nada | [estado](../../.specs/frente5-dos-servicios/estado.md) |
 | Frentes 1, 2, 3 y 8 | main, desplegados | nada | [estado](../../.specs/rediseno-frentes-1-2-3-8/estado.md) |
 | Vista en vivo: motor y zoom | main, desplegado sin ver | nada | [estado](../../.specs/indicador-motor-en-vivo/estado.md) |
