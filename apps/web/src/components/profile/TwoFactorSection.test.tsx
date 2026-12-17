@@ -38,6 +38,8 @@ const FAKE_AUTH = { __test__: 'override' } as unknown as Auth;
 const SECRETO = { secretKey: 'JBSWY3DPEHPK3PXP' } as unknown as TotpSecret;
 const URL_QR = 'otpauth://totp/Booster:ana@boosterchile.com?secret=JBSWY3DPEHPK3PXP&issuer=Booster';
 const TOTP: FactorEnrolado = { uid: 'f1', displayName: 'App autenticadora', factorId: 'totp' };
+const TOTP_2: FactorEnrolado = { uid: 'f2', displayName: 'Otra app', factorId: 'totp' };
+const SMS: FactorEnrolado = { uid: 's1', displayName: null, factorId: 'phone' };
 
 const cerrarSesion = vi.fn(async () => undefined);
 
@@ -91,9 +93,24 @@ describe('TwoFactorSection — interruptor (SC17)', () => {
     expect(listarFactoresMock).toHaveBeenCalledWith(FAKE_AUTH);
   });
 
-  it('mientras se configura, el interruptor queda deshabilitado', async () => {
+  it('mientras se configura, el interruptor queda deshabilitado y el foco va al código', async () => {
     await abrirEnrolamiento();
     expect(interruptor()).toBeDisabled();
+    expect(screen.getByLabelText('Código de 6 dígitos')).toHaveFocus();
+  });
+
+  it('mientras se genera el secreto, el interruptor queda deshabilitado y ocupado', () => {
+    iniciarEnrolamientoTotpMock.mockReturnValueOnce(new Promise(() => undefined));
+    renderSeccion();
+    fireEvent.click(interruptor());
+    expect(interruptor()).toBeDisabled();
+    expect(interruptor()).toHaveAttribute('aria-busy', 'true');
+  });
+
+  it('un factor SMS de antes también cuenta como activada', () => {
+    listarFactoresMock.mockReturnValue([SMS]);
+    renderSeccion();
+    expect(interruptor()).toHaveAttribute('aria-checked', 'true');
   });
 });
 
@@ -194,6 +211,17 @@ describe('TwoFactorSection — apagar (SC17)', () => {
     expect(interruptor()).toHaveAttribute('aria-checked', 'true');
   });
 
+  it('la confirmación toma el foco y el interruptor sigue usable', () => {
+    listarFactoresMock.mockReturnValue([TOTP]);
+    renderSeccion();
+    fireEvent.click(interruptor());
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mantener activada' })).toHaveFocus();
+    expect(interruptor()).toBeEnabled();
+    fireEvent.click(interruptor());
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
   it('«Mantener activada» cierra la confirmación sin quitar nada', () => {
     listarFactoresMock.mockReturnValue([TOTP]);
     renderSeccion();
@@ -201,6 +229,34 @@ describe('TwoFactorSection — apagar (SC17)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mantener activada' }));
     expect(screen.queryByText(/escanear un código QR nuevo/)).toBeNull();
     expect(quitarFactorMock).not.toHaveBeenCalled();
+    expect(interruptor()).toBeEnabled();
+  });
+
+  it('con dos factores (TOTP y SMS) los quita todos', async () => {
+    listarFactoresMock.mockReturnValue([TOTP, SMS]);
+    quitarFactorMock.mockResolvedValue({ ok: true });
+    renderSeccion();
+    fireEvent.click(interruptor());
+    listarFactoresMock.mockReturnValue([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Desactivar' }));
+    expect(
+      await screen.findByText(/Desactivaste la verificación en dos pasos/),
+    ).toBeInTheDocument();
+    expect(quitarFactorMock).toHaveBeenCalledTimes(2);
+    expect(quitarFactorMock).toHaveBeenCalledWith({ auth: FAKE_AUTH, factorUid: 's1' });
+  });
+
+  it('falla a medias → dice que quitó una parte y sigue encendido', async () => {
+    listarFactoresMock.mockReturnValue([TOTP, TOTP_2]);
+    quitarFactorMock
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({ ok: false, motivo: 'desconocido' });
+    renderSeccion();
+    fireEvent.click(interruptor());
+    listarFactoresMock.mockReturnValue([TOTP_2]);
+    fireEvent.click(screen.getByRole('button', { name: 'Desactivar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Quitamos parte/);
+    expect(interruptor()).toHaveAttribute('aria-checked', 'true');
   });
 
   it('«Desactivar» quita el factor, apaga el interruptor y lo confirma', async () => {
