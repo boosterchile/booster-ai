@@ -1,6 +1,6 @@
-import { Button } from '@booster-ai/ui-components';
+import { Button, PressableArea } from '@booster-ai/ui-components';
 import type { Auth, TotpSecret } from 'firebase/auth';
-import { Copy, KeyRound, Loader2, LogOut, ShieldCheck, ShieldOff } from 'lucide-react';
+import { Copy, Loader2, LogOut, ShieldCheck, ShieldOff } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { type FormEvent, useEffect, useState } from 'react';
 import { signOutUser } from '../../hooks/use-auth.js';
@@ -22,9 +22,12 @@ import {
  * (`/app/platform-admin/perfil`) y de `/app/perfil`
  * (`.specs/mfa-admin-plataforma`).
  *
- * Enrola una app autenticadora (TOTP): genera el secreto, muestra el QR y la
- * clave para copiar, pide el primer código y completa el enrolamiento. Desde
- * ahí, el ingreso con correo pide el código de la app.
+ * Un interruptor «Activada / Desactivada» (SC17). Al encenderlo enrola una
+ * app autenticadora (TOTP): genera el secreto, muestra el QR y la clave para
+ * copiar, pide el primer código y completa el enrolamiento. Desde ahí, el
+ * ingreso con correo pide el código de la app. Al apagarlo, tras confirmar,
+ * quita el factor: Firebase no permite pausarlo, así que volver a encenderlo
+ * genera una clave nueva y otro QR.
  *
  * El api exige el factor a los admins de plataforma solo con
  * `MFA_ADMIN_PLATAFORMA_OBLIGATORIO` encendido. Cuando una llamada responde
@@ -65,7 +68,8 @@ export function TwoFactorSection({
   const [enrolamiento, setEnrolamiento] = useState<Enrolamiento | null>(null);
   const [codigo, setCodigo] = useState('');
   const [ocupado, setOcupado] = useState(false);
-  const [quitando, setQuitando] = useState<string | null>(null);
+  const [quitando, setQuitando] = useState(false);
+  const [confirmandoApagar, setConfirmandoApagar] = useState(false);
   const [falla, setFalla] = useState<{ motivo: MotivoFalla; texto: string } | null>(null);
   const [exito, setExito] = useState<string | null>(null);
   const [claveCopiada, setClaveCopiada] = useState(false);
@@ -74,7 +78,8 @@ export function TwoFactorSection({
     setFactores(listarFactores(auth));
   }, [auth]);
 
-  const tieneTotp = factores.some((f) => f.factorId === 'totp');
+  const factoresTotp = factores.filter((f) => f.factorId === 'totp');
+  const tieneTotp = factoresTotp.length > 0;
 
   function mostrarFalla(motivo: MotivoFalla, texto = mensajeDeFalla(motivo)) {
     setExito(null);
@@ -150,20 +155,37 @@ export function TwoFactorSection({
     }
   }
 
-  async function handleQuitar(factorUid: string) {
+  function handleInterruptor() {
+    if (tieneTotp) {
+      setFalla(null);
+      setExito(null);
+      setConfirmandoApagar(true);
+      return;
+    }
+    void handleIniciar();
+  }
+
+  async function handleDesactivar() {
     setFalla(null);
     setExito(null);
-    setQuitando(factorUid);
+    setQuitando(true);
     try {
-      const r = await quitarFactor({ auth, factorUid });
-      if (r.ok) {
-        setFactores(listarFactores(auth));
-        setExito('Quitaste la app autenticadora.');
-      } else {
-        mostrarFalla(r.motivo);
+      for (const f of factoresTotp) {
+        const r = await quitarFactor({ auth, factorUid: f.uid });
+        if (!r.ok) {
+          setFactores(listarFactores(auth));
+          setConfirmandoApagar(false);
+          mostrarFalla(r.motivo);
+          return;
+        }
       }
+      setFactores(listarFactores(auth));
+      setConfirmandoApagar(false);
+      setExito(
+        'Desactivaste la verificación en dos pasos. Puedes borrar Booster de tu app autenticadora.',
+      );
     } finally {
-      setQuitando(null);
+      setQuitando(false);
     }
   }
 
@@ -230,55 +252,62 @@ export function TwoFactorSection({
             </>
           ) : (
             <p>
-              El panel de Booster exige verificación en dos pasos. Configura tu app autenticadora
+              El panel de Booster exige verificación en dos pasos. Actívala con tu app autenticadora
               para continuar; después cierra sesión y vuelve a entrar con tu correo.
             </p>
           )}
         </div>
       )}
 
-      {factores.length > 0 ? (
-        <ul className="mt-4 space-y-2">
-          {factores.map((f) => (
-            <li
-              key={f.uid}
-              className="flex items-center justify-between rounded border border-neutral-200 bg-neutral-50 px-3 py-2"
-            >
-              <span className="flex items-center gap-2 text-neutral-800 text-sm">
-                <KeyRound className="h-4 w-4" aria-hidden />
-                {f.displayName ?? (f.factorId === 'totp' ? 'App autenticadora' : f.factorId)}
-              </span>
-              <Button
-                variant="danger"
-                size="sm"
-                onClick={() => handleQuitar(f.uid)}
-                disabled={quitando === f.uid}
-              >
-                {quitando === f.uid ? (
-                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
-                ) : (
-                  <ShieldOff className="h-3 w-3" aria-hidden />
-                )}
-                Quitar
-              </Button>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="mt-4 text-neutral-500 text-sm italic">
-          Todavía no tienes una app autenticadora configurada.
-        </p>
-      )}
+      <div className="mt-4 flex items-center gap-3">
+        <PressableArea
+          role="switch"
+          aria-checked={tieneTotp}
+          aria-label="Verificación en dos pasos"
+          onClick={handleInterruptor}
+          disabled={ocupado || quitando || enrolamiento !== null || confirmandoApagar}
+          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+            tieneTotp ? 'bg-green-600' : 'bg-neutral-300'
+          }`}
+        >
+          <span
+            aria-hidden
+            className={`inline-block h-5 w-5 rounded-full bg-white shadow transition-transform ${
+              tieneTotp ? 'translate-x-5' : 'translate-x-0.5'
+            }`}
+          />
+        </PressableArea>
+        <span className="text-neutral-800 text-sm">{tieneTotp ? 'Activada' : 'Desactivada'}</span>
+        {(ocupado || quitando) && !enrolamiento && (
+          <Loader2 className="h-4 w-4 animate-spin text-neutral-500" aria-hidden />
+        )}
+      </div>
 
-      {!tieneTotp && !enrolamiento && (
-        <Button variant="primary" onClick={handleIniciar} disabled={ocupado} className="mt-4">
-          {ocupado ? (
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-          ) : (
-            <ShieldCheck className="h-4 w-4" aria-hidden />
-          )}
-          Configurar app autenticadora
-        </Button>
+      {confirmandoApagar && (
+        <div className="mt-4 rounded border border-amber-300 bg-amber-50 p-3 text-amber-900 text-sm">
+          <p>
+            Si la desactivas, se borra la clave de tu app autenticadora. Para volver a activarla
+            tendrás que escanear un código QR nuevo.
+          </p>
+          <div className="mt-2 flex gap-2">
+            <Button variant="danger" size="sm" onClick={handleDesactivar} disabled={quitando}>
+              {quitando ? (
+                <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
+              ) : (
+                <ShieldOff className="h-3 w-3" aria-hidden />
+              )}
+              Desactivar
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setConfirmandoApagar(false)}
+              disabled={quitando}
+            >
+              Mantener activada
+            </Button>
+          </div>
+        </div>
       )}
 
       {enrolamiento && (
