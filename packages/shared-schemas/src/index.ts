@@ -37,6 +37,7 @@ export * from './domain/user.js';
 export * from './domain/transportista.js';
 export * from './domain/driver.js';
 export * from './domain/vehicle.js';
+export * from './domain/vin.js';
 export * from './domain/cargo-request.js';
 
 // Events (Pub/Sub payloads)

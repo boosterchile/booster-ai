@@ -983,6 +983,11 @@ export const vehicles = pgTable(
     brand: varchar('marca', { length: 50 }),
     model: varchar('modelo', { length: 100 }),
     fuelType: fuelTypeEnum('tipo_combustible'),
+    /**
+     * VIN (migración 0105). NULL = no declarado. Se guarda normalizado: 17
+     * caracteres en mayúsculas, sin I, O ni Q. Único entre los no nulos.
+     */
+    vin: varchar('vin', { length: 17 }),
     /** Peso en vacío del vehículo, kg. Insumo carbon-calculator. */
     curbWeightKg: integer('peso_vacio_kg'),
     /** Consumo base L/100km a carga normal. Null = no declarado. */
@@ -1088,6 +1093,11 @@ export const vehicles = pgTable(
       'chk_vehiculos_capacidad_estanque_l',
       sql`${table.capacidadEstanqueL} IS NULL OR (${table.capacidadEstanqueL} > 0 AND ${table.capacidadEstanqueL} <= 2000)`,
     ),
+    vinCheck: check(
+      'chk_vehiculos_vin',
+      sql`${table.vin} IS NULL OR ${table.vin} ~ '^[A-HJ-NPR-Z0-9]{17}$'`,
+    ),
+    vinUq: uniqueIndex('uq_vehiculos_vin').on(table.vin).where(sql`vin IS NOT NULL`),
     fuenteCombustibleCanCheck: check(
       'chk_vehiculos_fuente_combustible_can',
       sql`${table.fuenteCombustibleCan} IS NULL OR ${table.fuenteCombustibleCan} IN ('84', '83', '89', 'sin_sensor')`,

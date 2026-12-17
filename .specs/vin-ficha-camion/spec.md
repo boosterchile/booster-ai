@@ -1,6 +1,6 @@
 # Spec — VIN en la ficha del camión
 
-**Estado**: propuesta; espera al PO en D1 a D5 (§6).
+**Estado**: aceptada por el PO el 2026-12-16, con D1 a D5 tal como se recomiendan en §6.
 **Pedido**: el PO, el 2026-12-16: consignar el VIN en los datos del camión, porque sirve para
 identificar el modelo y sus configuraciones, y ver si con él se puede llenar la ficha sola.
 
@@ -65,7 +65,7 @@ El estanque sigue saliendo de lo que declara el dueño o el administrador de la 
 - `GET /vehiculos` y `GET /vehiculos/:id` devuelven `vin` (texto o `null`). Campo nuevo; no cambia
   ninguno existente.
 - VIN repetido → 409 `vin_duplicado`. Hoy todo `23505` responde `plate_duplicate`; el handler pasa a
-  distinguir por el nombre de la restricción.
+  distinguir por el nombre de la restricción (`esVinDuplicado` en `apps/api/src/db/pg-error.ts`).
 - Lo escribe cualquier rol que hoy edita la ficha (D1).
 
 **Web** — `apps/web/src/routes/vehiculos.tsx`: campo «VIN (número de chasis)» después de «Modelo»,
@@ -74,7 +74,7 @@ duplicado dice: «Ese VIN ya está en otro vehículo.»
 
 Sin Terraform, sin variables nuevas, sin dependencias nuevas.
 
-### Entrega 2 — fabricante desde el VIN (después de D4)
+### Entrega 2 — fabricante desde el VIN
 
 - `fabricanteDesdeVin(vin)` en el mismo archivo: devuelve el fabricante según los caracteres 1 a 3, o
   `null` si el código no está en la tabla. La tabla cubre los fabricantes de la flota (§2). Cada
@@ -123,9 +123,9 @@ Entrega 2:
 La referencia de los criterios 2 y 7 son VIN leídos de documentos de los camiones, no valores
 generados por el código nuevo.
 
-## 6. Decisiones abiertas para el PO
+## 6. Decisiones (aceptadas por el PO el 2026-12-16)
 
-| | Decisión | Recomendación |
+| | Decisión | Resuelto |
 |---|---|---|
 | D1 | Quién escribe el VIN | Cualquier rol que hoy edita la ficha, igual que marca y modelo. La alternativa es solo dueño o administrador, como el estanque. |
 | D2 | VIN único en toda la plataforma | Sí. Un camión que cambia de empresa obliga a retirar o corregir el registro anterior, igual que hoy con la patente. |

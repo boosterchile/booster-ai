@@ -32,7 +32,7 @@ Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`opera
 | Alta desde el panel | main, condición 1 sin cumplir | nada | [estado](../../.specs/alta-desde-panel-admin/estado.md) |
 | Ruta, parada y servicio | spec aceptada, sin código | nada | [estado](../../.specs/ruta-parada-servicio/estado.md) |
 | Informe de recorrido (#1338, #1340) | entrega 1 en main; entrega 2 en código | nada | [estado](../../.specs/informe-recorrido-descargable/estado.md) |
-| VIN en la ficha del camión | spec propuesta, sin código | responder D1 a D5 | [estado](../../.specs/vin-ficha-camion/estado.md) |
+| VIN en la ficha del camión | entrega 1 en código | pasar el VIN de un Scania | [estado](../../.specs/vin-ficha-camion/estado.md) |
 | Programa TRL 10 | 11 de 30 criterios | E2 a E8 | [estado](../../.specs/trl10/estado.md) |
 
 ## Esperan al PO

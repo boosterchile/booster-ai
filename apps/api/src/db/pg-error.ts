@@ -31,6 +31,11 @@ export function esRutDuplicado(err: unknown): boolean {
   return pgErrorCode(err) === '23505' && pgConstraintName(err) === 'uq_usuarios_rut';
 }
 
+/** Choque contra `uq_vehiculos_vin` (migración 0105). Varios NULL no disparan esto. */
+export function esVinDuplicado(err: unknown): boolean {
+  return pgErrorCode(err) === '23505' && pgConstraintName(err) === 'uq_vehiculos_vin';
+}
+
 /**
  * Unique de `usuarios.email`. Postgres nombró el UNIQUE de la 0004
  * `usuarios_email_key`; Drizzle, si regenera la columna, usa
