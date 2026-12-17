@@ -1,6 +1,11 @@
+import {
+  type PermisoPersonalBooster,
+  type RolPersonalBooster,
+  rolTienePermiso,
+} from '@booster-ai/shared-schemas';
 import type { Context } from 'hono';
 import { z } from 'zod';
-import { tieneAccesoPlataforma } from '../auth/acceso-plataforma.js';
+import { rolPersonalDe } from '../auth/acceso-plataforma.js';
 import { config as appConfig } from '../config.js';
 import type { UserContext } from '../services/user-context.js';
 
@@ -24,7 +29,7 @@ import type { UserContext } from '../services/user-context.js';
  *   if (!auth.ok) {
  *     return auth.response;
  *   }
- *   // auth.userContext + auth.adminEmail disponibles
+ *   // auth.userContext + auth.adminEmail + auth.rol disponibles
  * });
  * ```
  *
@@ -35,6 +40,13 @@ import type { UserContext } from '../services/user-context.js';
  * - 403 `mfa_requerido` si `MFA_ADMIN_PLATAFORMA_OBLIGATORIO` está encendido y
  *   el ID token no trae `firebase.sign_in_second_factor`
  *   (`.specs/mfa-admin-plataforma`). Con el flag apagado no se mira.
+ * - 403 `permiso_requerido` si `permiso` se pasó y el rol de la cuenta no lo
+ *   tiene (ADR-102, `.specs/roles-personal-booster`). Se evalúa al final: quien
+ *   no entra al panel recibe lo mismo que sin la opción.
+ *
+ * Una ruta reserva una acción con `requirePlatformAdmin(c, { permiso: '…' })`.
+ * No lee el rol ni consulta la tabla de permisos por su cuenta: lo impide
+ * `test/unit/regla-unica-acceso-plataforma.test.ts`.
  */
 
 /**
@@ -58,6 +70,8 @@ interface RequirePlatformAdminSuccess {
   ok: true;
   userContext: UserContext;
   adminEmail: string;
+  /** Rol con que la cuenta entra al panel (ADR-102). */
+  rol: RolPersonalBooster;
 }
 
 interface RequirePlatformAdminFailure {
@@ -74,6 +88,12 @@ export interface RequirePlatformAdminOpts {
    * Si está ausente, el guard solo valida auth + acceso al panel.
    */
   featureFlag?: boolean;
+  /**
+   * Permiso del personal que la ruta exige (ADR-102). La cuenta que entra al
+   * panel y cuyo rol no lo tiene recibe 403 `permiso_requerido`. Si la opción
+   * no se pasa, basta entrar al panel.
+   */
+  permiso?: PermisoPersonalBooster;
 }
 
 export function requirePlatformAdmin(
@@ -90,7 +110,8 @@ export function requirePlatformAdmin(
   if (!userContext) {
     return { ok: false, response: c.json({ error: 'unauthorized' }, 401) };
   }
-  if (!tieneAccesoPlataforma(userContext.user, appConfig.BOOSTER_PLATFORM_ADMIN_EMAILS)) {
+  const rol = rolPersonalDe(userContext.user, appConfig.BOOSTER_PLATFORM_ADMIN_EMAILS);
+  if (rol === null) {
     return {
       ok: false,
       response: c.json({ error: 'forbidden_platform_admin' }, 403),
@@ -102,5 +123,14 @@ export function requirePlatformAdmin(
       response: c.json({ error: 'mfa_requerido', code: 'mfa_requerido' }, 403),
     };
   }
-  return { ok: true, userContext, adminEmail: (userContext.user.email ?? '').toLowerCase() };
+  if (opts.permiso !== undefined && !rolTienePermiso(rol, opts.permiso)) {
+    return {
+      ok: false,
+      response: c.json(
+        { error: 'permiso_requerido', code: 'permiso_requerido', permiso: opts.permiso },
+        403,
+      ),
+    };
+  }
+  return { ok: true, userContext, adminEmail: (userContext.user.email ?? '').toLowerCase(), rol };
 }

@@ -1,6 +1,7 @@
 import type { Logger } from '@booster-ai/logger';
 import {
   INVITACION_CORREO_CUENTA_TTL_MS,
+  ROL_PERSONAL_BOOSTER_SIN_ROL,
   type TipoInvitacionCorreoCuenta,
 } from '@booster-ai/shared-schemas';
 import { and, eq, isNull, sql } from 'drizzle-orm';
@@ -160,7 +161,7 @@ export type CrearCuentaInvitacionServiceResult =
 
 /**
  * Consume el token, crea usuario Firebase email/password y fila `usuarios`
- * activa con `es_admin_plataforma` si es personal Booster.
+ * activa con `es_admin_plataforma` y su rol (ADR-102) si es personal Booster.
  */
 export async function crearCuentaDesdeInvitacion(opts: {
   db: Db;
@@ -229,6 +230,7 @@ export async function crearCuentaDesdeInvitacion(opts: {
           id: invitacionesCorreoCuenta.id,
           tipo: invitacionesCorreoCuenta.tipo,
           email: invitacionesCorreoCuenta.email,
+          rol: invitacionesCorreoCuenta.rol,
         });
 
       const inv = consumed[0];
@@ -246,6 +248,9 @@ export async function crearCuentaDesdeInvitacion(opts: {
           rut: opts.rut,
           status: 'activo',
           isPlatformAdmin,
+          // ADR-102: la cuenta del personal nace con el rol de su invitación;
+          // sin rol, el de menos permisos. Las demás cuentas no tienen rol.
+          rolPersonalBooster: isPlatformAdmin ? (inv.rol ?? ROL_PERSONAL_BOOSTER_SIN_ROL) : null,
         })
         .returning({ id: users.id });
 

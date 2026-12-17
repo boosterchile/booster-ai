@@ -585,6 +585,8 @@ describe('integration: la persona confirma desde su sesión el acceso al panel',
 
       const u = await cuenta(persona.id);
       expect(u.isPlatformAdmin).toBe(true);
+      // ADR-102: un código sin rol otorga operaciones.
+      expect(u.rolPersonalBooster).toBe('operaciones');
       expect(u.claveNumericaHash).toBe(persona.claveNumericaHash);
       expect(await pendientes(persona.id)).toEqual([]);
       const consumidas = await handle.db
@@ -678,6 +680,8 @@ describe('integration: la persona confirma desde su sesión el acceso al panel',
     expect(r.body.vinculo).toBe('cuenta_activa');
     expect(r.body.codigo_activacion).toBeNull();
     expect((await cuenta(p.id)).isPlatformAdmin).toBe(true);
+    // ADR-102: el alta escribe el rol al marcar; sin rol pedido, operaciones.
+    expect((await cuenta(p.id)).rolPersonalBooster).toBe('operaciones');
     expect(await pendientes(p.id)).toEqual([]);
     expect((await panel(p.firebaseUid)).status).toBe(200);
   });
@@ -697,6 +701,7 @@ describe('integration: la persona confirma desde su sesión el acceso al panel',
 
     expect((await confirmar(p.firebaseUid, bueno)).status).toBe(400);
     expect((await cuenta(p.id)).isPlatformAdmin).toBe(false);
+    expect((await cuenta(p.id)).rolPersonalBooster).toBeNull();
     const lista = await listaDelPersonal();
     expect(lista.find((x) => x.user_id === p.id)).toBeUndefined();
 
@@ -725,6 +730,34 @@ describe('integration: la persona confirma desde su sesión el acceso al panel',
     }
     return u;
   }
+
+  // `.specs/roles-personal-booster` (ADR-102): el rol espera en la confirmación
+  // y la cuenta lo recibe al confirmar; «Quitar acceso» lo borra.
+  test('la confirmación otorga el rol guardado con el código, y «Quitar acceso» lo borra', async () => {
+    const p = await crearPersonaActiva('rol-en-codigo', 'membresia_activa');
+    const r = await alta({ email: p.email, fullName: p.fullName, rut: p.rut });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect((await cuenta(p.id)).rolPersonalBooster).toBeNull();
+    const escritas = await handle.pool.query(
+      "UPDATE confirmaciones_acceso_booster SET rol = 'administrador' WHERE usuario_id = $1 AND consumido_en IS NULL",
+      [p.id],
+    );
+    expect(escritas.rowCount).toBe(1);
+
+    expect((await confirmar(p.firebaseUid, r.body.codigo_activacion ?? '')).status).toBe(200);
+    const confirmada = await cuenta(p.id);
+    expect(confirmada.isPlatformAdmin).toBe(true);
+    expect(confirmada.rolPersonalBooster).toBe('administrador');
+
+    const baja = await app().request(`/admin/personal-booster/${p.id}/quitar-acceso`, {
+      method: 'POST',
+      headers: { 'x-test-uid': adminUid },
+    });
+    expect(baja.status).toBe(200);
+    const sinAcceso = await cuenta(p.id);
+    expect(sinAcceso.isPlatformAdmin).toBe(false);
+    expect(sinAcceso.rolPersonalBooster).toBeNull();
+  });
 
   test('el código vale mientras quien lo emitió tiene acceso al panel: la confirmación lo nombra en el aviso', async () => {
     const emisor = await adminMarcado('emisor-con-acceso');

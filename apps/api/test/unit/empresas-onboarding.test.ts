@@ -329,6 +329,9 @@ describe('POST /empresas/onboarding', () => {
       membership: { role: string; status: string };
     };
     expect(body.user.email).toBe('felipe@boosterchile.com');
+    // ADR-102: la respuesta lleva los dos campos de acceso; una cuenta de
+    // empresa no es del personal.
+    expect(body.user).toMatchObject({ is_platform_admin: false, rol_personal_booster: null });
     expect(body.empresa.rut).toBe('76.123.456-0');
     expect(body.empresa.is_transportista).toBe(true);
     expect(body.membership.role).toBe('dueno');

@@ -193,6 +193,8 @@ describe('GET /me — platform admin auto-provisioning', () => {
     expect(insertCalls[0]?.firebaseUid).toBe('fb-admin');
     expect(insertCalls[0]?.isPlatformAdmin).toBe(true);
     expect(insertCalls[0]?.status).toBe('activo');
+    // ADR-102: el primer admin, de la lista de respaldo, nace administrador.
+    expect(insertCalls[0]?.rolPersonalBooster).toBe('administrador');
   });
 
   it('email en allowlist case-insensitive (mayúsculas) → auto-provisiona', async () => {
@@ -437,5 +439,101 @@ describe('GET /me — platform admin auto-provisioning', () => {
     const body = (await res.json()) as { needs_onboarding: boolean };
     expect(body.needs_onboarding).toBe(true);
     expect(insertCalls).toHaveLength(0);
+  });
+
+  /**
+   * `.specs/roles-personal-booster/spec.md`, criterio 5 (ADR-102). La
+   * referencia es D3 y D5: el rol guardado, operaciones si la cuenta marcada no
+   * tiene uno, administrador para la lista de respaldo y null fuera del personal.
+   */
+  describe('user.rol_personal_booster (roles-personal-booster, criterio 5)', () => {
+    async function pedirMe(cuenta: Record<string, unknown>) {
+      const { db } = makeDbStub({
+        userByFirebaseUid: {
+          id: 'u-1',
+          firebaseUid: 'fb-1',
+          fullName: 'Persona',
+          phone: null,
+          whatsappE164: null,
+          rut: null,
+          status: 'activo',
+          isPlatformAdmin: false,
+          rolPersonalBooster: null,
+          ...cuenta,
+        },
+        memberships: [],
+      });
+      const app = await buildApp(db);
+      const res = await app.request('/me', {
+        headers: {
+          'x-test-claims': JSON.stringify({
+            uid: 'fb-1',
+            email: cuenta.email,
+            emailVerified: true,
+          }),
+        },
+      });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        user: { is_platform_admin: boolean; rol_personal_booster: string | null };
+      };
+      return body.user;
+    }
+
+    it.each([
+      {
+        caso: 'administrador',
+        cuenta: {
+          email: 'ana@boosterchile.com',
+          isPlatformAdmin: true,
+          rolPersonalBooster: 'administrador',
+        },
+        rol: 'administrador',
+        panel: true,
+      },
+      {
+        caso: 'operaciones',
+        cuenta: {
+          email: 'beto@boosterchile.com',
+          isPlatformAdmin: true,
+          rolPersonalBooster: 'operaciones',
+        },
+        rol: 'operaciones',
+        panel: true,
+      },
+      {
+        caso: 'marcada sin rol',
+        cuenta: { email: 'caro@boosterchile.com', isPlatformAdmin: true },
+        rol: 'operaciones',
+        panel: true,
+      },
+      {
+        caso: 'correo de la lista de respaldo, sin marca',
+        cuenta: { email: 'admin@boosterchile.com', isPlatformAdmin: false },
+        rol: 'administrador',
+        panel: true,
+      },
+      {
+        caso: 'usuario de empresa',
+        cuenta: { email: 'juan@empresa.cl', isPlatformAdmin: false },
+        rol: null,
+        panel: false,
+      },
+      {
+        caso: 'marcada y suspendida',
+        cuenta: {
+          email: 'dora@boosterchile.com',
+          isPlatformAdmin: true,
+          status: 'suspendido',
+          rolPersonalBooster: 'administrador',
+        },
+        rol: null,
+        panel: false,
+      },
+    ])('$caso → $rol', async ({ cuenta, rol, panel }) => {
+      const user = await pedirMe(cuenta);
+      expect(user.rol_personal_booster).toBe(rol);
+      expect(user.is_platform_admin).toBe(panel);
+    });
   });
 });
