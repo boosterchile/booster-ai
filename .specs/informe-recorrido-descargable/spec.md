@@ -2,7 +2,7 @@
 
 **Slug:** `informe-recorrido-descargable`
 **Pedido:** PO, 2026-12-15. Un cliente necesitó saber dónde estuvo un camión en una fecha pasada y a qué hora, y no pudo sacarlo de la plataforma. El informe se hizo a mano el 2026-12-14 (resumen, tramos del día, trazado y ubicación cada 15 minutos, con enlaces al mapa). El PO pidió esta spec para que la pantalla «Recorrido» lo entregue. Frente fuera de slot por pedido del PO.
-**Estado:** aceptada por el PO el 2026-12-15 («Sí, como vienen»): D1 a D6 con la opción recomendada. Entregas 3 y 4 agregadas el 2026-12-16: D7 a D10 decididas por el PO ese día. La entrega 3 espera al frente de roles del personal de Booster (D8), que todavía no existe.
+**Estado:** aceptada por el PO el 2026-12-15 («Sí, como vienen»): D1 a D6 con la opción recomendada. Entregas 3 y 4 agregadas el 2026-12-16: D7 a D10 decididas por el PO ese día, y D11 («Entrar como un usuario») aceptada también ese día. La entrega 3 espera al frente de roles del personal de Booster (D8), que todavía no existe.
 **No cambia:** lo que la pantalla «Recorrido» muestra hoy (mapa y resumen), «Ver trayectos», el análisis de combustible y sus informes, la huella y los certificados.
 **Se apoya en:** `.specs/vehiculo-traza-historial` (la ruta `GET /vehiculos/:id/traza` y su lectura de la telemetría) e `.specs/informe-combustible-descargable` (cómo el api genera y entrega un PDF).
 
@@ -143,6 +143,7 @@ Por eso el PO no pudo comprobar el informe en prod, y Booster tampoco podría en
 
 - En el panel, en «Flota», la ficha de un camión gana un bloque «Recorrido» con «Desde», «Hasta» y el botón «Descargar informe». Entrega el mismo PDF que recibe la empresa, con el mismo tope de 7 días y las mismas frases del botón de la entrega 2.
 - Solo descarga el personal de Booster con el rol que lo permite (D8). A quien no lo tiene, el bloque le muestra una frase y no el botón.
+- Lo mismo vale dentro de «Entrar como un usuario» (D11): en esa sesión, el botón de la pantalla «Recorrido» de la empresa solo entrega el informe si la persona del personal que entró tiene el permiso.
 - Cada descarga queda guardada: quién, cuándo, de qué camión y empresa, y qué rango (D9). El bloque «Recorrido» lista las últimas descargas de ese camión (entrega 3) y una página del panel, «Descargas de recorrido», las lista todas (entrega 4).
 - No se agrega al panel la pantalla «Recorrido» con mapa (D7).
 
@@ -154,6 +155,7 @@ D8 pide roles para el personal de Booster. Hoy no existen: el acceso al panel es
 
 - `GET /admin/plataforma/flota/:id/informe-recorrido?desde=<ISO>&hasta=<ISO>` → PDF. Acceso: personal de Booster (`requirePlatformAdmin`) con el rol que permite descargar recorridos (D8); sin ese rol responde 403 con un código propio, sin leer el camión. Mismas validaciones y mismos códigos de error que la ruta de la empresa (`rango_invalido`, `rango_muy_amplio`); camión inexistente responde 404 `vehiculo_not_found`, como la ficha.
 - El PDF lleva la razón social de la empresa dueña del camión, no la de quien lo descarga.
+- `GET /vehiculos/:id/informe-recorrido` (la ruta de la empresa), dentro de una sesión de «Entrar como un usuario»: responde 403 `permiso_requerido` si la persona del personal que entró no tiene el permiso `descargar_informe_recorrido`, sin leer el camión (D11). Fuera de esa sesión no cambia. En esa sesión la pantalla «Recorrido» traduce el 403 a una frase. El código y el nombre del permiso son los del ADR-102, punto 11, que al 2026-12-16 está en el PR #1352 y no en main: se verifican en el código antes de usarlos.
 - Tabla nueva `descargas_informe_recorrido` (migración `expand`, solo agrega): `id`, `usuario_id` (quién, con `onDelete: restrict`), `vehiculo_id`, `empresa_id`, `desde`, `hasta`, `puntos` y `creado_en`. Solo se insertan filas; ninguna ruta las cambia ni las borra. La fila se escribe antes de entregar el PDF: si no se puede guardar, no hay descarga.
 - `GET /admin/plataforma/flota/:id/descargas-recorrido` → las últimas descargas de ese camión (entrega 3).
 - `GET /admin/plataforma/descargas-recorrido` → todas, de la más reciente a la más antigua, paginadas (entrega 4). Página `/app/platform-admin/descargas-recorrido` con su entrada en el panel.
@@ -176,6 +178,10 @@ D8 pide roles para el personal de Booster. Hoy no existen: el acceso al panel es
 - **D10. Rango con que abre el bloque.** Sin cambio pedido por el PO el 2026-12-16: (a).
   - (a) Los últimos 7 días, como la pantalla «Recorrido» de la empresa.
   - (b) El día de ayer completo, en hora de Chile.
+- **D11. La descarga dentro de «Entrar como un usuario».** Aceptada el 2026-12-16 («Acepto D7 como viene, que la descarga pida el permiso»): (a). Es la D7 de `.specs/roles-personal-booster` y el punto 11 del ADR-102; aquí lleva otro número porque D7 ya existe en esta spec.
+  - (a) En esa sesión, la descarga pide el permiso a la persona del personal que entró. «Entrar como un usuario» sigue abierto a todo el personal para lo demás. Era la recomendada.
+  - (b) «Entrar como un usuario» pasa a ser solo del rol que descarga.
+  - (c) Sin cambio: el permiso valdría solo para la descarga desde el panel.
 
 ### Criterios de aceptación
 
@@ -186,11 +192,13 @@ D8 pide roles para el personal de Booster. Hoy no existen: el acceso al panel es
 13. **Dado** la ficha de un camión en «Flota» con un rango válido, **cuando** se pulsa «Descargar informe», **entonces** se pide la ruta nueva con ese rango y el navegador recibe el archivo; con un rango sobre el máximo el botón está desactivado y la frase lo explica; sin el rol, el bloque muestra la frase y no el botón; las últimas descargas del camión aparecen con quién y cuándo. Test: `pnpm --filter @booster-ai/web exec vitest run src/components/admin/FlotaPlataforma.test.tsx` (archivo nuevo).
 14. **Dado** la ruta de la empresa, **cuando** corren sus tests de las entregas 1 y 2, **entonces** siguen en verde sin cambiar sus expectativas, salvo la etiqueta `origen` de la métrica. Tests: `vehiculos-informe-recorrido.test.ts` y `vehiculo-historial.test.tsx`.
 15. **Dado** dos descargas de camiones de empresas distintas, **cuando** personal de Booster abre «Descargas de recorrido», **entonces** ve las dos, la más reciente primero, con quién, cuándo, patente, empresa y rango; quien no es personal de Booster recibe la respuesta del resto del panel. Tests de la ruta y de la página, con sus archivos nuevos. Entrega 4.
+16. **Dado** una sesión de «Entrar como un usuario» en una empresa con un camión, **cuando** quien entró no tiene el permiso y pide `GET /vehiculos/:id/informe-recorrido`, **entonces** recibe 403 `permiso_requerido` sin que se lea el camión ni la telemetría; **y cuando** quien entró sí lo tiene, recibe el PDF. **Y dado** una sesión normal de la empresa, la respuesta es la de las entregas 1 y 2. Test: `pnpm --filter @booster-ai/api exec vitest run test/unit/vehiculos-informe-recorrido.test.ts`. Entrega 3.
 
 ### Archivos que se tocan
 
 - `apps/api/src/services/informe-recorrido-de-vehiculo.ts` (nuevo): la validación del rango, la lectura de puntos y el armado de la respuesta PDF, que hoy están dentro de la ruta de la empresa. Las dos rutas lo usan.
-- `apps/api/src/routes/vehiculos.ts`: la ruta de la empresa pasa a usar el servicio.
+- `apps/api/src/routes/vehiculos.ts`: la ruta de la empresa pasa a usar el servicio y, dentro de «Entrar como un usuario», pide el permiso con la función que entrega el frente de roles (D11).
+- `apps/web/src/routes/vehiculo-historial.tsx` y su test: la frase para el 403 de D11.
 - `apps/api/src/routes/admin-flota-plataforma.ts` y su test: la ruta nueva.
 - `apps/api/test/integration/flota-plataforma.integration.test.ts`: el caso contra Postgres.
 - `apps/api/src/db/schema.ts` y una migración nueva en `apps/api/drizzle/` (SQL a mano y su entrada en `meta/_journal.json`; el número se fija al poner la rama al día).

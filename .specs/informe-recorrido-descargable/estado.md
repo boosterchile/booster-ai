@@ -15,10 +15,10 @@ Actualizado: 2026-12-16.
 ## Falta
 
 - Comprobar en prod la descarga, los kilómetros, el mapa, el tope de 7 días y la línea de log. Nadie de Booster puede: el informe solo lo descarga la empresa dueña del camión.
-- Frente previo, que no existe todavía: roles del personal de Booster (ADR nuevo y spec propia). D8 lo exige.
+- Frente previo: roles del personal de Booster, con spec y ADR-102 en el PR #1352 (borrador, sin código). D8 lo exige; D11 suma el permiso dentro de «Entrar como un usuario».
 - Entrega 3: descarga desde «Flota» solo para el rol que lo permite, tabla de descargas y lista en la ficha.
 - Entrega 4: página «Descargas de recorrido» con todas las descargas.
 
 ## Te toca (PO)
 
-- Dar el permiso para escribir el ADR de roles del personal y decir si ese frente parte ahora.
+- Dar el visto para fusionar el PR #1352 (trae un ADR) en la sesión de roles.
