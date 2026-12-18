@@ -72,6 +72,7 @@ class SmokeContraServidorTest(unittest.TestCase):
         resultado, pedidos = self._correr([HTML_DE_LA_WEB])
         self.assertEqual(resultado.returncode, 1)
         self.assertEqual(len(pedidos), 3)
+        self.assertIn('<!doctype html>', resultado.stderr)
 
     def test_json_de_otro_servicio_falla(self) -> None:
         resultado, _ = self._correr([(200, 'application/json', '{"status":"ok","service":"otro"}')])
@@ -127,6 +128,9 @@ class HostDesdeElPipelineTest(unittest.TestCase):
     def test_sin_argumentos_falla(self) -> None:
         self.assertEqual(_smoke().returncode, 2)
 
+    def test_tercer_argumento_desconocido_falla_sin_pedir_nada(self) -> None:
+        self.assertEqual(_smoke('--cloudbuild', str(CLOUDBUILD), '--solo-ur').returncode, 2)
+
 
 class WorkflowsTest(unittest.TestCase):
     def test_los_dos_releases_usan_el_script_y_no_el_host_de_la_web(self) -> None:
@@ -134,7 +138,9 @@ class WorkflowsTest(unittest.TestCase):
             with self.subTest(workflow=nombre):
                 texto = (WORKFLOWS / nombre).read_text()
                 inicio = texto.index('name: Smoke test — API health')
-                paso = texto[inicio:inicio + 600]
+                # Hasta el paso siguiente, o el final del archivo si es el último.
+                fin = texto.find('\n      - ', inicio)
+                paso = texto[inicio:fin if fin != -1 else len(texto)]
                 self.assertIn('scripts/deploy/smoke_api_health.sh --cloudbuild cloudbuild.production.yaml', paso)
                 # El comentario del paso nombra la variable; lo que no puede volver es su uso.
                 self.assertNotIn('vars.PRODUCTION_URL', paso)

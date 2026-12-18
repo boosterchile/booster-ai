@@ -35,7 +35,11 @@ case "${1-}" in
   --cloudbuild)
     pipeline="${2-}"
     [ -n "${pipeline}" ] && [ -f "${pipeline}" ] || uso
-    [ "${3-}" = '--solo-url' ] && solo_url=1
+    case "${3-}" in
+      '') ;;
+      --solo-url) solo_url=1 ;;
+      *) uso ;;
+    esac
     hosts="$(awk '$1 == "_PUBLIC_API_HOST:" { print $2 }' "${pipeline}")"
     if [ -z "${hosts}" ] || [ "$(printf '%s\n' "${hosts}" | wc -l | tr -d ' ')" != 1 ]; then
       echo "smoke: ${pipeline} debe declarar _PUBLIC_API_HOST exactamente una vez" >&2
@@ -58,12 +62,14 @@ if [ "${solo_url}" = 1 ]; then
 fi
 
 for intento in $(seq 1 "${INTENTOS}"); do
+  cuerpo=''
   if cuerpo="$(curl -fsS --max-time 20 "${url}/health")" \
     && jq -e --arg servicio "${SERVICIO}" '.status == "ok" and .service == $servicio' <<<"${cuerpo}" >/dev/null 2>&1; then
     echo "✓ API sano en ${url}/health"
     exit 0
   fi
-  echo "Intento ${intento} de ${INTENTOS}: ${url}/health no respondió como el API sano" >&2
+  # El error de curl ya salió por stderr; del cuerpo, solo el comienzo.
+  echo "Intento ${intento} de ${INTENTOS}: ${url}/health no respondió como el API sano. Recibido: '${cuerpo:0:200}'" >&2
   [ "${intento}" = "${INTENTOS}" ] || sleep "${espera}"
 done
 echo "::error::El API no respondió sano en ${url}/health tras ${INTENTOS} intentos"
