@@ -3,6 +3,7 @@ import {
   esEmailDuplicado,
   esFirebaseUidDuplicado,
   esRutDuplicado,
+  esVinDuplicado,
   pgConstraintName,
   pgErrorCode,
 } from './pg-error.js';
@@ -18,6 +19,12 @@ describe('pg-error', () => {
   it('otro unique no es un RUT duplicado', () => {
     expect(esRutDuplicado({ code: '23505', constraint: 'usuarios_email_unique' })).toBe(false);
     expect(esRutDuplicado(null)).toBe(false);
+  });
+
+  it('solo el unique de vin es un VIN duplicado', () => {
+    expect(esVinDuplicado({ cause: { code: '23505', constraint: 'uq_vehiculos_vin' } })).toBe(true);
+    expect(esVinDuplicado({ code: '23505', constraint: 'vehiculos_patente_key' })).toBe(false);
+    expect(esVinDuplicado({ code: '23514', constraint: 'uq_vehiculos_vin' })).toBe(false);
   });
 
   it('solo el unique de email es un email duplicado', () => {

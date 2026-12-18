@@ -28,6 +28,7 @@ import {
   unitCategorySchema,
   unitTypeSchema,
   validarCoherenciaUnidadVehiculo,
+  vinInputSchema,
 } from '@booster-ai/shared-schemas';
 import type { FuenteDetectada } from '@booster-ai/shared-schemas';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
@@ -41,7 +42,7 @@ import {
   asignacionConVehiculo,
   vehiculoDeAsignacion,
 } from '../db/configuracion-de-asignacion.js';
-import { pgErrorCode } from '../db/pg-error.js';
+import { esVinDuplicado, pgErrorCode } from '../db/pg-error.js';
 import {
   type CargaCombustibleRow,
   assignments,
@@ -173,6 +174,8 @@ const createBodySchema = z.object({
   curb_weight_kg: z.number().int().positive().max(50_000).nullable().optional(),
   consumption_l_per_100km_baseline: z.number().positive().max(99.99).nullable().optional(),
   capacidad_estanque_l: capacidadEstanqueLInputSchema,
+  /** `.specs/vin-ficha-camion`: se normaliza; `null` lo borra. */
+  vin: vinInputSchema,
   /** Unidad de un tercero (ADR-090 / matching-desde-la-carga §3.10). */
   es_de_tercero: z.boolean().optional(),
 });
@@ -613,6 +616,7 @@ export function createVehiculosRoutes(opts: {
         brand: vehicles.brand,
         model: vehicles.model,
         fuel_type: vehicles.fuelType,
+        vin: vehicles.vin,
         capacidad_estanque_l: vehicles.capacidadEstanqueL,
         // Lo que manda el equipo (`.specs/fuente-combustible-por-datos`, D2).
         fuente_detectada: fuenteDetectadaSql,
@@ -797,6 +801,7 @@ export function createVehiculosRoutes(opts: {
           brand: body.brand ?? null,
           model: body.model ?? null,
           fuelType: body.fuel_type ?? null,
+          vin: body.vin ?? null,
           capacidadEstanqueL: body.capacidad_estanque_l ?? null,
           curbWeightKg: body.curb_weight_kg ?? null,
           consumptionLPer100kmBaseline:
@@ -835,6 +840,9 @@ export function createVehiculosRoutes(opts: {
       // Un vehículo recién creado no tiene análisis: no hay fuente detectada.
       return c.json({ vehicle: serializeVehicle(created, null) }, 201);
     } catch (err) {
+      if (esVinDuplicado(err)) {
+        return c.json({ error: 'vin_already_exists', code: 'vin_duplicado' }, 409);
+      }
       const code = pgErrorCode(err);
       if (code === '23505') {
         // unique_violation — patente o IMEI duplicado.
@@ -1342,6 +1350,9 @@ export function createVehiculosRoutes(opts: {
     if (body.fuel_type !== undefined) {
       updates.fuelType = body.fuel_type;
     }
+    if (body.vin !== undefined) {
+      updates.vin = body.vin;
+    }
     if (body.capacidad_estanque_l !== undefined) {
       updates.capacidadEstanqueL = body.capacidad_estanque_l;
     }
@@ -1409,6 +1420,9 @@ export function createVehiculosRoutes(opts: {
         vehicle: serializeVehicle(updated, await fuenteDetectadaDe(opts.db, updated.id)),
       });
     } catch (err) {
+      if (esVinDuplicado(err)) {
+        return c.json({ error: 'vin_already_exists', code: 'vin_duplicado' }, 409);
+      }
       const code = pgErrorCode(err);
       if (code === '23505') {
         return c.json({ error: 'plate_already_exists', code: 'plate_duplicate' }, 409);
@@ -2290,6 +2304,7 @@ function serializeVehicle(
     brand: row.brand,
     model: row.model,
     fuel_type: row.fuelType,
+    vin: row.vin,
     capacidad_estanque_l: row.capacidadEstanqueL ?? null,
     fuente_detectada: fuenteDetectada,
     curb_weight_kg: row.curbWeightKg,

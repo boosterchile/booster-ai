@@ -506,6 +506,58 @@ describe('VehicleForm — validación de rangos y 400 legible', () => {
     );
     expect(screen.queryByText('plate_already_exists')).toBeNull();
   });
+
+  // `.specs/vin-ficha-camion` criterio 6.
+  it('VIN inválido → mensaje del campo, sin llamar al API', async () => {
+    const postSpy = vi.spyOn(api, 'post').mockResolvedValue({ vehicle: {} });
+    renderNuevo();
+    fillBase();
+    fireEvent.change(screen.getByLabelText(/VIN/), { target: { value: 'YS2R4X2000539940O' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Crear vehículo' }));
+
+    await waitFor(() =>
+      expect(
+        screen.getByText('El VIN tiene 17 caracteres, con letras y números, sin I, O ni Q.'),
+      ).toBeInTheDocument(),
+    );
+    expect(postSpy).not.toHaveBeenCalled();
+  });
+
+  it('VIN válido viaja normalizado; vacío viaja como null', async () => {
+    const postSpy = vi.spyOn(api, 'post').mockResolvedValue({ vehicle: { id: 'v-1' } });
+    renderNuevo();
+    fillBase();
+    fireEvent.change(screen.getByLabelText(/VIN/), { target: { value: ' ys2r4x2000 5399401 ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Crear vehículo' }));
+
+    await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
+    expect((postSpy.mock.calls[0]?.[1] as { vin: unknown }).vin).toBe('YS2R4X20005399401');
+  });
+
+  it('sin VIN el cuerpo lleva vin: null', async () => {
+    const postSpy = vi.spyOn(api, 'post').mockResolvedValue({ vehicle: { id: 'v-1' } });
+    renderNuevo();
+    fillBase();
+    fireEvent.click(screen.getByRole('button', { name: 'Crear vehículo' }));
+
+    await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
+    expect((postSpy.mock.calls[0]?.[1] as { vin: unknown }).vin).toBeNull();
+  });
+
+  it('409 VIN duplicado → «Ese VIN ya está en otro vehículo.»', async () => {
+    vi.spyOn(api, 'post').mockRejectedValue(
+      new ApiError(409, 'vin_duplicado', undefined, 'vin_already_exists'),
+    );
+    renderNuevo();
+    fillBase();
+    fireEvent.change(screen.getByLabelText(/VIN/), { target: { value: 'YS2R4X20005399401' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Crear vehículo' }));
+
+    await waitFor(() =>
+      expect(screen.getByText('Ese VIN ya está en otro vehículo.')).toBeInTheDocument(),
+    );
+    expect(screen.queryByText('vin_already_exists')).toBeNull();
+  });
 });
 
 describe('VehiculosDetalleRoute', () => {
