@@ -77,12 +77,16 @@ Sin Terraform, sin variables nuevas, sin dependencias nuevas.
 ### Entrega 2 — fabricante desde el VIN
 
 - `fabricanteDesdeVin(vin)` en el mismo archivo: devuelve el fabricante según los caracteres 1 a 3, o
-  `null` si el código no está en la tabla. La tabla cubre los fabricantes de la flota (§2). Cada
-  código se toma del registro público de códigos de fabricante y se comprueba contra el VIN real de
-  un camión de la flota (§7); esta spec no escribe ninguno porque no se abrió la fuente.
-- En el formulario, al escribir un VIN válido: si «Marca» está vacía, se propone el fabricante y el
-  usuario lo acepta o lo cambia; si «Marca» dice otra cosa, se muestra un aviso que no bloquea:
-  «El VIN corresponde a <fabricante>. Revisa la marca.»
+  `null` si el VIN no es válido o el código no está en la tabla.
+- La tabla sale de Wikibooks, «World Manufacturer Identifier (WMI)», leída el 2026-12-18. Entran solo
+  las filas que nombran una sola marca de las ocho de la flota (§2). Quedan fuera las que nombran
+  varias: `JAL` (Isuzu, Chevrolet e Hino), `1HS`, `1HT`, `3HS` y `3HT` (International y Caterpillar),
+  `KMF` (Hyundai y Bering), `VG6` (Renault y Mack). Con esos códigos no se propone ni se avisa nada.
+- Ningún código está comprobado contra el VIN real de un camión de la flota (§7).
+- En el formulario, con un VIN de fabricante conocido: si «Marca» está vacía, se muestra «El VIN
+  corresponde a <fabricante>.» y el botón «Usar <fabricante>», que la escribe; si «Marca» no nombra a
+  ese fabricante, se muestra un aviso que no bloquea: «El VIN corresponde a <fabricante>. Revisa la
+  marca.» La comparación es por palabras, sin mayúsculas ni tildes.
 - El servidor no cambia la marca por su cuenta.
 
 ## 5. Criterios de aceptación

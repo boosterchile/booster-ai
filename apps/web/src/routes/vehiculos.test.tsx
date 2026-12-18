@@ -544,6 +544,46 @@ describe('VehicleForm — validación de rangos y 400 legible', () => {
     expect((postSpy.mock.calls[0]?.[1] as { vin: unknown }).vin).toBeNull();
   });
 
+  // `.specs/vin-ficha-camion` criterio 8.
+  it('marca vacía y VIN de fabricante conocido → propone la marca y el usuario la acepta', () => {
+    renderNuevo();
+    fillBase();
+    fireEvent.change(screen.getByLabelText(/VIN/), { target: { value: 'YS2R4X20005399401' } });
+
+    expect(screen.getByText('El VIN corresponde a Scania.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Marca')).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', { name: 'Usar Scania' }));
+
+    expect(screen.getByLabelText('Marca')).toHaveValue('Scania');
+    expect(screen.queryByText('El VIN corresponde a Scania.')).toBeNull();
+  });
+
+  it('marca distinta del fabricante → aviso que no bloquea el guardado', async () => {
+    const postSpy = vi.spyOn(api, 'post').mockResolvedValue({ vehicle: { id: 'v-1' } });
+    renderNuevo();
+    fillBase();
+    fireEvent.change(screen.getByLabelText('Marca'), { target: { value: 'MACK' } });
+    fireEvent.change(screen.getByLabelText(/VIN/), { target: { value: 'YS2R4X20005399401' } });
+
+    expect(screen.getByText('El VIN corresponde a Scania. Revisa la marca.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Crear vehículo' }));
+
+    await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
+    expect((postSpy.mock.calls[0]?.[1] as { brand: unknown }).brand).toBe('MACK');
+  });
+
+  it('marca igual al fabricante, o VIN de código desconocido → sin aviso', () => {
+    renderNuevo();
+    fillBase();
+    fireEvent.change(screen.getByLabelText('Marca'), { target: { value: 'SCANIA' } });
+    fireEvent.change(screen.getByLabelText(/VIN/), { target: { value: 'YS2R4X20005399401' } });
+    expect(screen.queryByText(/El VIN corresponde a/)).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Marca'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(/VIN/), { target: { value: 'ZZZR4X20005399401' } });
+    expect(screen.queryByText(/El VIN corresponde a/)).toBeNull();
+  });
+
   it('409 VIN duplicado → «Ese VIN ya está en otro vehículo.»', async () => {
     vi.spyOn(api, 'post').mockRejectedValue(
       new ApiError(409, 'vin_duplicado', undefined, 'vin_already_exists'),

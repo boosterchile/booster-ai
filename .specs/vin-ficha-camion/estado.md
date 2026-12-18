@@ -1,16 +1,17 @@
 # VIN en la ficha del camión: estado
 
-Actualizado: 2026-12-16
+Actualizado: 2026-12-18
 
 **Objetivo:** la ficha del camión guarda el VIN y propone el fabricante a partir de él.
-**Nivel:** entrega 1 (guardar el VIN) en código; entrega 2 (fabricante desde el VIN) sin empezar.
-**Siguiente paso:** fusionar la entrega 1 y verla en staging; después, la entrega 2.
-**Te toca:** pasar el VIN real de un Scania de la flota (criterio 2) y, para la entrega 2, uno por fabricante.
+**Nivel:** entregas 1 (guardar el VIN) y 2 (fabricante desde el VIN) en código.
+**Siguiente paso:** fusionar las dos entregas y verlas en staging.
+**Te toca:** pasar el VIN real de un camión por fabricante de la flota (criterios 2 y 7).
 
 ## Sin verificar
 
 - Criterio 2 con un VIN real: el test usa uno sintético cuyo noveno carácter no cumple el dígito norteamericano.
-- La entrega 1 en staging (§9 de la spec) y el formulario visto en un navegador.
+- Criterio 7 con VIN reales: la tabla de fabricantes sale del registro público, sin comprobar contra la flota.
+- Las entregas 1 y 2 en staging (§9 de la spec) y el formulario visto en un navegador.
 - Los números de elemento del VIN en Teltonika (256 y 325 son de memoria del agente).
 - ISO 3779 y 3780: lo dicho en §3 de la spec es conocimiento general, sin la norma abierta.
 
@@ -21,3 +22,7 @@ Actualizado: 2026-12-16
   edición y lecturas de `/vehiculos`, 409 `vin_duplicado`, campo «VIN (número de chasis)» en el formulario.
 - La validación es solo de forma: el dígito verificador no aplica a camiones europeos.
 - El VIN no trae la capacidad del estanque; 13 de 19 vehículos siguen sin declararla.
+- Entrega 2: `fabricanteDesdeVin` y `marcaCoincideConFabricante` en `vin.ts`; el formulario propone la
+  marca con el botón «Usar <fabricante>» o avisa si no coincide. El servidor no cambia la marca.
+- Códigos que nombran varias marcas quedan fuera de la tabla (`JAL`, `1HS`, `1HT`, `3HS`, `3HT`, `KMF`,
+  `VG6`): con ellos no hay propuesta. Los Chevrolet hechos por Isuzu desde 2016 usan `JAL`.

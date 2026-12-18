@@ -25,3 +25,109 @@ export const vinSchema = z
 export const vinInputSchema = vinSchema.nullable().optional();
 
 export type Vin = z.infer<typeof vinSchema>;
+
+/**
+ * Fabricante según los caracteres 1 a 3 del VIN (código de fabricante).
+ *
+ * Fuente: Wikibooks, «Vehicle Identification Numbers (VIN codes) / World
+ * Manufacturer Identifier (WMI)», leída el 2026-12-18. Solo entran filas
+ * que nombran una sola marca de las que hay en la flota. Quedan fuera las
+ * que nombran varias (por ejemplo `JAL`: Isuzu, Chevrolet e Hino; `1HS`,
+ * `1HT`, `3HS` y `3HT`: International y Caterpillar; `KMF`: Hyundai y
+ * Bering; `VG6`: Renault y Mack). Ningún código se comprobó contra el VIN
+ * real de un camión de la flota.
+ */
+const FABRICANTE_POR_CODIGO: Readonly<Record<string, string>> = {
+  // Scania
+  YS2: 'Scania',
+  '9BS': 'Scania',
+  '8A3': 'Scania',
+  XLE: 'Scania',
+  VLU: 'Scania',
+  SZA: 'Scania',
+  '3AX': 'Scania',
+  // Volvo (camiones)
+  YV2: 'Volvo',
+  YV5: 'Volvo',
+  YB1: 'Volvo',
+  YB3: 'Volvo',
+  '9BV': 'Volvo',
+  '93K': 'Volvo',
+  '4V4': 'Volvo',
+  '4V5': 'Volvo',
+  // Mack
+  '1M1': 'Mack',
+  '1M2': 'Mack',
+  '2M1': 'Mack',
+  '2M2': 'Mack',
+  '3X1': 'Mack',
+  '3X2': 'Mack',
+  '6FM': 'Mack',
+  // Freightliner
+  '1FU': 'Freightliner',
+  '1FV': 'Freightliner',
+  '2FU': 'Freightliner',
+  '2FV': 'Freightliner',
+  '3AK': 'Freightliner',
+  '3AL': 'Freightliner',
+  // International
+  '1HP': 'International',
+  '2HP': 'International',
+  '2HS': 'International',
+  '2HT': 'International',
+  '3HA': 'International',
+  '3HC': 'International',
+  '3HR': 'International',
+  // Hino
+  JHA: 'Hino',
+  JHB: 'Hino',
+  JHD: 'Hino',
+  JHF: 'Hino',
+  JHH: 'Hino',
+  JH6: 'Hino',
+  '3HJ': 'Hino',
+  '5PV': 'Hino',
+  '7H4': 'Hino',
+  // Hyundai (camiones y buses)
+  KMC: 'Hyundai',
+  KME: 'Hyundai',
+  KMJ: 'Hyundai',
+  '5NT': 'Hyundai',
+  // Chevrolet
+  J8B: 'Chevrolet',
+  J8C: 'Chevrolet',
+  '1GB': 'Chevrolet',
+  '1GC': 'Chevrolet',
+  '2GC': 'Chevrolet',
+  '3GC': 'Chevrolet',
+  '8GG': 'Chevrolet',
+  '9BG': 'Chevrolet',
+};
+
+/**
+ * Fabricante del VIN, o `null` si el VIN no es válido o su código no está
+ * en la tabla. Normaliza antes de leer.
+ */
+export function fabricanteDesdeVin(vin: string): string | null {
+  const normalizado = normalizarVin(vin);
+  if (!VIN_REGEX.test(normalizado)) {
+    return null;
+  }
+  return FABRICANTE_POR_CODIGO[normalizado.slice(0, 3)] ?? null;
+}
+
+/**
+ * `true` si la marca escrita a mano nombra al fabricante: compara por
+ * palabras, sin mayúsculas ni tildes («SCANIA», «Scania R450»).
+ */
+export function marcaCoincideConFabricante(marca: string, fabricante: string): boolean {
+  const palabras = (texto: string) =>
+    texto
+      .normalize('NFD')
+      .replace(/\p{M}/gu, '')
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean);
+  const objetivo = palabras(fabricante).join(' ');
+  return objetivo !== '' && palabras(marca).join(' ').split(' ').includes(objetivo);
+}
