@@ -80,7 +80,8 @@ Sin Terraform, sin variables nuevas, sin dependencias nuevas.
   `null` si el VIN no es válido o el código no está en la tabla.
 - La tabla sale de Wikibooks, «World Manufacturer Identifier (WMI)», leída el 2026-12-18. Entran solo
   las filas que nombran una sola marca de las ocho de la flota (§2). Quedan fuera las que nombran
-  varias: `JAL` (Isuzu, Chevrolet e Hino), `1HS`, `1HT`, `3HS` y `3HT` (International y Caterpillar),
+  varias: `JAL` (Isuzu, Chevrolet e Hino), `1HS`, `3HS` y `3HT` (International y Caterpillar), `1HT` (esas
+  dos y Chevrolet),
   `KMF` (Hyundai y Bering), `VG6` (Renault y Mack). Con esos códigos no se propone ni se avisa nada.
 - Ningún código está comprobado contra el VIN real de un camión de la flota (§7).
 - En el formulario, con un VIN de fabricante conocido: si «Marca» está vacía, se muestra «El VIN

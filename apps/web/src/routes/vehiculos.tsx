@@ -1035,6 +1035,7 @@ function VehicleForm({
     register,
     handleSubmit,
     setError,
+    setFocus,
     setValue,
     watch,
     formState: { errors, submitCount },
@@ -1050,8 +1051,9 @@ function VehicleForm({
   // `.specs/vin-ficha-camion` entrega 2: el VIN propone la marca; no la cambia solo.
   const marcaEscrita = watch('brand').trim();
   const fabricanteVin = fabricanteDesdeVin(watch('vin'));
-  const proponerMarca = fabricanteVin !== null && marcaEscrita === '';
+  const proponerMarca = !disabled && fabricanteVin !== null && marcaEscrita === '';
   const avisoMarca =
+    !disabled &&
     fabricanteVin !== null &&
     marcaEscrita !== '' &&
     !marcaCoincideConFabricante(marcaEscrita, fabricanteVin);
@@ -1297,7 +1299,11 @@ function VehicleForm({
               <Button
                 variant="secondary"
                 type="button"
-                onClick={() => setValue('brand', fabricanteVin, { shouldDirty: true })}
+                onClick={() => {
+                  setValue('brand', fabricanteVin, { shouldDirty: true });
+                  // El botón se desmonta al aceptar: el foco pasa a «Marca».
+                  setFocus('brand');
+                }}
               >
                 Usar {fabricanteVin}
               </Button>

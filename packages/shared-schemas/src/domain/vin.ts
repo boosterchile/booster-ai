@@ -33,8 +33,8 @@ export type Vin = z.infer<typeof vinSchema>;
  * Manufacturer Identifier (WMI)», leída el 2026-12-18. Solo entran filas
  * que nombran una sola marca de las que hay en la flota. Quedan fuera las
  * que nombran varias (por ejemplo `JAL`: Isuzu, Chevrolet e Hino; `1HS`,
- * `1HT`, `3HS` y `3HT`: International y Caterpillar; `KMF`: Hyundai y
- * Bering; `VG6`: Renault y Mack). Ningún código se comprobó contra el VIN
+ * `3HS` y `3HT`: International y Caterpillar; `1HT`: esas dos y Chevrolet;
+ * `KMF`: Hyundai y Bering; `VG6`: Renault y Mack). Ningún código se comprobó contra el VIN
  * real de un camión de la flota.
  */
 const FABRICANTE_POR_CODIGO: Readonly<Record<string, string>> = {
@@ -129,5 +129,5 @@ export function marcaCoincideConFabricante(marca: string, fabricante: string): b
       .split(/[^a-z0-9]+/)
       .filter(Boolean);
   const objetivo = palabras(fabricante).join(' ');
-  return objetivo !== '' && palabras(marca).join(' ').split(' ').includes(objetivo);
+  return objetivo !== '' && ` ${palabras(marca).join(' ')} `.includes(` ${objetivo} `);
 }

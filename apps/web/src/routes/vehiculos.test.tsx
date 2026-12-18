@@ -545,7 +545,8 @@ describe('VehicleForm — validación de rangos y 400 legible', () => {
   });
 
   // `.specs/vin-ficha-camion` criterio 8.
-  it('marca vacía y VIN de fabricante conocido → propone la marca y el usuario la acepta', () => {
+  it('marca vacía y VIN de fabricante conocido → propone la marca y el usuario la acepta', async () => {
+    const postSpy = vi.spyOn(api, 'post').mockResolvedValue({ vehicle: { id: 'v-1' } });
     renderNuevo();
     fillBase();
     fireEvent.change(screen.getByLabelText(/VIN/), { target: { value: 'YS2R4X20005399401' } });
@@ -555,7 +556,9 @@ describe('VehicleForm — validación de rangos y 400 legible', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Usar Scania' }));
 
     expect(screen.getByLabelText('Marca')).toHaveValue('Scania');
+    await waitFor(() => expect(screen.getByLabelText('Marca')).toHaveFocus());
     expect(screen.queryByText('El VIN corresponde a Scania.')).toBeNull();
+    expect(postSpy).not.toHaveBeenCalled();
   });
 
   it('marca distinta del fabricante → aviso que no bloquea el guardado', async () => {
