@@ -1,4 +1,4 @@
--- Migration 0106 — descargas del informe de recorrido desde el panel.
+-- Migration 0107 — descargas del informe de recorrido desde el panel.
 -- .specs/informe-recorrido-descargable/spec.md (entrega 3, decisión D9,
 -- aceptada por el PO el 2026-12-16).
 --
@@ -10,7 +10,7 @@
 --
 -- Expand-only (ADR-066): una tabla nueva y dos índices. No toca datos
 -- existentes y la revisión anterior del api no la lee.
--- Reverse manual en drizzle/down/0106_descargas_informe_recorrido.down.sql.
+-- Reverse manual en drizzle/down/0107_descargas_informe_recorrido.down.sql.
 
 CREATE TABLE descargas_informe_recorrido (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

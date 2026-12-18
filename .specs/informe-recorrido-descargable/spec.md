@@ -162,7 +162,7 @@ D8 pide roles para el personal de Booster. Hoy no existen: el acceso al panel es
 - Leer las descargas lo puede todo el personal de Booster que entra al panel; descargar un informe, solo quien tiene el permiso. La spec de roles no reserva la lectura.
 - Cada descarga deja además en el log del api el correo de quien la pidió, el camión y el rango, con el mensaje «panel de plataforma: informe de recorrido generado».
 - Span `flota_plataforma.informe_recorrido`. La métrica `informes_recorrido_descargados_total` gana la etiqueta `origen` (`empresa` o `plataforma`) en las dos rutas.
-- Una migración que agrega la tabla (`0106_descargas_informe_recorrido`). No toca datos existentes.
+- Una migración que agrega la tabla (`0107_descargas_informe_recorrido`). No toca datos existentes.
 
 ### Decisiones del PO
 

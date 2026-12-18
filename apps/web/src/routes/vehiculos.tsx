@@ -2,10 +2,13 @@ import {
   type BodyType,
   type CombustibleVehiculo,
   MENSAJE_CAPACIDAD_ESTANQUE,
+  MENSAJE_VIN,
   bodyTypeSchema,
   chileanPlateSchema,
+  normalizarVin,
   normalizePlate,
   teltonikaImeiSchema,
+  vinSchema,
 } from '@booster-ai/shared-schemas';
 import { Button, PressableArea } from '@booster-ai/ui-components';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -72,6 +75,8 @@ interface Vehicle {
   brand: string | null;
   model: string | null;
   fuel_type: FuelType | null;
+  /** `.specs/vin-ficha-camion`: 17 caracteres en mayúsculas, o null. */
+  vin?: string | null;
   curb_weight_kg: number | null;
   consumption_l_per_100km_baseline: string | null;
   capacidad_estanque_l?: number | null;
@@ -831,6 +836,7 @@ interface VehicleFormValues {
   year: string;
   brand: string;
   model: string;
+  vin: string;
   fuel_type: '' | FuelType;
   curb_weight_kg: string;
   consumption_l_per_100km_baseline: string;
@@ -848,6 +854,7 @@ const EMPTY_FORM: VehicleFormValues = {
   year: '',
   brand: '',
   model: '',
+  vin: '',
   fuel_type: '',
   curb_weight_kg: '',
   consumption_l_per_100km_baseline: '',
@@ -865,6 +872,7 @@ function vehicleToFormValues(v: Vehicle): VehicleFormValues {
     year: v.year != null ? String(v.year) : '',
     brand: v.brand ?? '',
     model: v.model ?? '',
+    vin: v.vin ?? '',
     fuel_type: v.fuel_type ?? '',
     curb_weight_kg: v.curb_weight_kg != null ? String(v.curb_weight_kg) : '',
     consumption_l_per_100km_baseline: v.consumption_l_per_100km_baseline ?? '',
@@ -919,6 +927,7 @@ const API_FIELD_LABELS: Record<string, string> = {
   year: 'Año',
   brand: 'Marca',
   model: 'Modelo',
+  vin: 'VIN (número de chasis)',
   fuel_type: 'Combustible',
   curb_weight_kg: 'Peso vacío (kg)',
   consumption_l_per_100km_baseline: 'Consumo base (L / 100 km)',
@@ -930,7 +939,7 @@ const API_FIELD_LABELS: Record<string, string> = {
 /**
  * Copy del banner de error para las mutations create/update. Prioridad:
  * patente duplicada (409, por `code` — el `message` del ApiError es el
- * técnico 'plate_already_exists') → 400/422 de validación con campos
+ * técnico 'plate_already_exists') → VIN duplicado (409 `vin_duplicado`) → 400/422 de validación con campos
  * conocidos (`serverValidationFieldsMessage`, lib compartida) → mensaje del
  * error tal cual.
  */
@@ -940,6 +949,9 @@ function vehicleMutationErrorMessage(err: Error): string {
     err.message.includes('plate_duplicate')
   ) {
     return 'Ya existe un vehículo con esa patente.';
+  }
+  if (err instanceof ApiError && err.code === 'vin_duplicado') {
+    return 'Ese VIN ya está en otro vehículo.';
   }
   return serverValidationFieldsMessage(err, API_FIELD_LABELS) ?? err.message;
 }
@@ -970,6 +982,9 @@ function vehicleFormToBody(
   if (v.model.trim()) {
     body.model = v.model.trim();
   }
+  // Siempre viaja: vacío es `null`, que en la edición borra el VIN guardado.
+  const vin = normalizarVin(v.vin);
+  body.vin = vin === '' ? null : vin;
   if (v.fuel_type) {
     body.fuel_type = v.fuel_type;
   }
@@ -1061,6 +1076,10 @@ function VehicleForm({
         setError(field, { type: 'manual', message });
         hasError = true;
       }
+    }
+    if (normalizarVin(values.vin) !== '' && !vinSchema.safeParse(values.vin).success) {
+      setError('vin', { type: 'manual', message: MENSAJE_VIN });
+      hasError = true;
     }
     if (canEditEstanque) {
       const capacidad = values.capacidad_estanque_l.trim();
@@ -1238,6 +1257,24 @@ function VehicleForm({
                 {...register('model')}
                 className={fieldInputClass(!!errors.model)}
                 maxLength={100}
+              />
+            )}
+          />
+
+          <FormField
+            label="VIN (número de chasis)"
+            error={errors.vin?.message}
+            hint="17 caracteres. Está en el padrón y en el permiso de circulación."
+            render={({ id, describedBy }) => (
+              <input
+                id={id}
+                aria-describedby={describedBy}
+                type="text"
+                {...register('vin')}
+                className={fieldInputClass(!!errors.vin)}
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
               />
             )}
           />
