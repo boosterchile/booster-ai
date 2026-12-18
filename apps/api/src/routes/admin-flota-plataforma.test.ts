@@ -89,7 +89,10 @@ function makeDb(selects: unknown[][] = []) {
   return { db: { select } as never, select };
 }
 
-async function app(db: unknown, usuario: { email: string } | null = { email: ADMIN_EMAIL }) {
+async function app(
+  db: unknown,
+  usuario: ({ email: string } & Record<string, unknown>) | null = { email: ADMIN_EMAIL },
+) {
   vi.resetModules();
   vi.doMock('../config.js', () => ({ config: { BOOSTER_PLATFORM_ADMIN_EMAILS: [ADMIN_EMAIL] } }));
   const mod = await import('./admin-flota-plataforma.js');
@@ -97,7 +100,7 @@ async function app(db: unknown, usuario: { email: string } | null = { email: ADM
   a.use('*', async (c, next) => {
     if (usuario) {
       (c as unknown as { set: (k: string, v: unknown) => void }).set('userContext', {
-        user: { id: 'admin-id', email: usuario.email },
+        user: { id: 'admin-id', ...usuario },
       });
     }
     await next();
@@ -478,5 +481,219 @@ describe('GET /:id — la ficha de un vehículo', () => {
       expect.any(String),
     );
     expect(counterAdd).toHaveBeenCalledWith(1, { vista: 'ficha' });
+  });
+});
+
+/**
+ * `.specs/informe-recorrido-descargable`, entrega 3: el informe de recorrido
+ * de un camión de cualquier empresa, solo para el personal con el permiso, y
+ * con una fila guardada por cada descarga.
+ */
+describe('GET /:id/informe-recorrido — descarga desde el panel', () => {
+  const DIA = 'desde=2026-09-09T03:00:00.000Z&hasta=2026-09-10T03:00:00.000Z';
+  const RUTA = `/${VEHICULO}/informe-recorrido?${DIA}`;
+  const CAMION = {
+    id: VEHICULO,
+    patente: 'KZXB64',
+    empresaId: 'emp-1',
+    empresaNombre: 'Transportes Andes Ltda.',
+  };
+  const OPERACIONES = {
+    email: 'ops@boosterchile.invalid',
+    isPlatformAdmin: true,
+    status: 'activo',
+    rolPersonalBooster: 'operaciones',
+  };
+  const PUNTOS = [
+    { timestamp: '2026-09-09T12:00:00.000Z', lat: -33.4, lng: -70.6, speedKmh: 40 },
+    { timestamp: '2026-09-09T12:01:00.000Z', lat: -33.41, lng: -70.6, speedKmh: 40 },
+  ];
+
+  /** La ruta con la lectura de puntos y el PDF vigilados; el `insert` anota el orden. */
+  async function armar(opts: {
+    selects?: unknown[][];
+    usuario?: Record<string, unknown> | null;
+    insertFalla?: boolean;
+  }) {
+    vi.resetModules();
+    const orden: string[] = [];
+    const cargarTrazaPoints = vi.fn(async () => PUNTOS);
+    const informeRecorridoPdf = vi.fn(async (_entrada: Record<string, unknown>) => {
+      orden.push('pdf');
+      return new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]);
+    });
+    vi.doMock('../config.js', () => ({ config: { BOOSTER_PLATFORM_ADMIN_EMAILS: [ADMIN_EMAIL] } }));
+    vi.doMock('../services/obtener-traza-vehiculo.js', async (original) => ({
+      ...(await original<typeof import('../services/obtener-traza-vehiculo.js')>()),
+      cargarTrazaPoints,
+    }));
+    vi.doMock('@booster-ai/fuel-report', async (original) => ({
+      ...(await original<typeof import('@booster-ai/fuel-report')>()),
+      informeRecorridoPdf,
+    }));
+    const { db, select } = makeDb(opts.selects ?? []);
+    const values = vi.fn(async (_fila: Record<string, unknown>) => {
+      orden.push('fila');
+      if (opts.insertFalla) {
+        throw new Error('no se pudo guardar');
+      }
+    });
+    const insert = vi.fn(() => ({ values }));
+    (db as unknown as Record<string, unknown>).insert = insert;
+    const mod = await import('./admin-flota-plataforma.js');
+    const a = new Hono();
+    const usuario = opts.usuario === undefined ? { email: ADMIN_EMAIL } : opts.usuario;
+    a.use('*', async (c, next) => {
+      if (usuario) {
+        (c as unknown as { set: (k: string, v: unknown) => void }).set('userContext', {
+          user: { id: 'admin-id', ...usuario },
+        });
+      }
+      await next();
+    });
+    a.route('/', mod.createAdminFlotaPlataformaRoutes({ db: db as never, logger }));
+    return { a, select, insert, values, cargarTrazaPoints, informeRecorridoPdf, orden };
+  }
+
+  it('con el permiso: guarda la descarga y después entrega el PDF con la empresa dueña', async () => {
+    const t = await armar({ selects: [[CAMION]] });
+    const res = await t.a.request(RUTA);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('application/pdf');
+    expect(res.headers.get('content-disposition')).toMatch(
+      /^attachment; filename="informe-recorrido-KZXB64-2026-09-09\.pdf"/,
+    );
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    expect(t.informeRecorridoPdf.mock.calls[0]?.[0]).toMatchObject({
+      patente: 'KZXB64',
+      empresa: 'Transportes Andes Ltda.',
+      puntos: PUNTOS,
+    });
+    expect(t.values).toHaveBeenCalledTimes(1);
+    expect(t.values.mock.calls[0]?.[0]).toEqual({
+      usuarioId: 'admin-id',
+      vehiculoId: VEHICULO,
+      empresaId: 'emp-1',
+      desde: new Date('2026-09-09T03:00:00.000Z'),
+      hasta: new Date('2026-09-10T03:00:00.000Z'),
+      puntos: 2,
+    });
+    expect(t.orden).toEqual(['pdf', 'fila']);
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.objectContaining({ adminEmail: ADMIN_EMAIL, vehiculoId: VEHICULO }),
+      'panel de plataforma: informe de recorrido generado',
+    );
+    expect(counterAdd).toHaveBeenCalledWith(1, { resultado: 'descargado', origen: 'plataforma' });
+  });
+
+  it('si la descarga no se puede guardar, no hay PDF', async () => {
+    const t = await armar({ selects: [[CAMION]], insertFalla: true });
+    const res = await t.a.request(RUTA);
+    expect(res.status).toBe(500);
+    expect(res.headers.get('content-type')).not.toBe('application/pdf');
+  });
+
+  it('personal sin el permiso → 403 permiso_requerido, sin leer ni guardar', async () => {
+    const t = await armar({ selects: [[CAMION]], usuario: OPERACIONES });
+    const res = await t.a.request(RUTA);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({
+      error: 'permiso_requerido',
+      code: 'permiso_requerido',
+      permiso: 'descargar_informe_recorrido',
+    });
+    expect(t.select).not.toHaveBeenCalled();
+    expect(t.insert).not.toHaveBeenCalled();
+    expect(t.cargarTrazaPoints).not.toHaveBeenCalled();
+  });
+
+  it('quien no es del personal recibe lo mismo que en la ficha, sin leer nada', async () => {
+    const t = await armar({ usuario: { email: 'dueno@transportes.cl' } });
+    const informe = await t.a.request(RUTA);
+    const ficha = await t.a.request(`/${VEHICULO}`);
+    expect(informe.status).toBe(403);
+    expect(await informe.json()).toEqual(await ficha.json());
+    expect(t.select).not.toHaveBeenCalled();
+    const sinSesion = await armar({ usuario: null });
+    expect((await sinSesion.a.request(RUTA)).status).toBe(401);
+  });
+
+  it.each([
+    [
+      'desde=2026-09-01T03:00:00.000Z&hasta=2026-09-08T04:00:01.000Z',
+      { error: 'rango_muy_amplio', code: 'rango_muy_amplio', max_dias: 7 },
+    ],
+    [
+      'desde=2026-09-09T03:00:00.000Z&hasta=2026-09-09T03:00:00.000Z',
+      { error: 'rango_invalido', code: 'rango_invalido' },
+    ],
+  ])(
+    'rango %s → 400 con el código de la ruta de la empresa, sin leer nada',
+    async (rango, cuerpo) => {
+      const t = await armar({ selects: [[CAMION]] });
+      const res = await t.a.request(`/${VEHICULO}/informe-recorrido?${rango}`);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual(cuerpo);
+      expect(t.select).not.toHaveBeenCalled();
+      expect(t.insert).not.toHaveBeenCalled();
+    },
+  );
+
+  it('un camión que no existe → 404 vehiculo_not_found, sin guardar', async () => {
+    const t = await armar({ selects: [[]] });
+    const res = await t.a.request(RUTA);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'vehiculo_not_found', code: 'vehiculo_not_found' });
+    expect(t.insert).not.toHaveBeenCalled();
+    const otro = await armar({});
+    expect((await otro.a.request(`/no-es-uuid/informe-recorrido?${DIA}`)).status).toBe(404);
+    expect(otro.select).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /:id/descargas-recorrido — las últimas descargas del camión', () => {
+  const FILA_DESCARGA = {
+    id: 'd-1',
+    usuarioNombre: 'Ana Pérez',
+    usuarioEmail: 'ana@boosterchile.invalid',
+    desde: new Date('2026-09-09T03:00:00.000Z'),
+    hasta: new Date('2026-09-10T03:00:00.000Z'),
+    puntos: 2819,
+    creadoEn: new Date('2026-12-18T15:00:00.000Z'),
+  };
+
+  it('todo el personal las ve, con quién y cuándo', async () => {
+    const { db } = makeDb([[FILA_DESCARGA]]);
+    const operaciones = {
+      email: 'ops@boosterchile.invalid',
+      isPlatformAdmin: true,
+      status: 'activo',
+      rolPersonalBooster: 'operaciones',
+    };
+    const res = await (await app(db, operaciones)).request(`/${VEHICULO}/descargas-recorrido`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      descargas: [
+        {
+          id: 'd-1',
+          usuario_nombre: 'Ana Pérez',
+          usuario_email: 'ana@boosterchile.invalid',
+          desde: '2026-09-09T03:00:00.000Z',
+          hasta: '2026-09-10T03:00:00.000Z',
+          puntos: 2819,
+          creado_en: '2026-12-18T15:00:00.000Z',
+        },
+      ],
+    });
+  });
+
+  it('quien no es del personal → 403, y un id que no es uuid → 404, sin leer', async () => {
+    const { db, select } = makeDb();
+    const res = await (await app(db, { email: 'dueno@transportes.cl' })).request(
+      `/${VEHICULO}/descargas-recorrido`,
+    );
+    expect(res.status).toBe(403);
+    expect((await (await app(db)).request('/no-es-uuid/descargas-recorrido')).status).toBe(404);
+    expect(select).not.toHaveBeenCalled();
   });
 });

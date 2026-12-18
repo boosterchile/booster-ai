@@ -3473,6 +3473,40 @@ export const eventosImpersonacion = pgTable(
   }),
 );
 
+/**
+ * Descargas del informe de recorrido hechas desde el panel de plataforma
+ * (`.specs/informe-recorrido-descargable`, D9). Solo se insertan filas: quién,
+ * de qué camión y empresa, qué rango y con cuántos puntos. El recorrido de un
+ * camión es un dato sensible del cliente; la fila se escribe antes de
+ * entregar el PDF.
+ */
+export const descargasInformeRecorrido = pgTable(
+  'descargas_informe_recorrido',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    usuarioId: uuid('usuario_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    vehiculoId: uuid('vehiculo_id')
+      .notNull()
+      .references(() => vehicles.id, { onDelete: 'restrict' }),
+    empresaId: uuid('empresa_id')
+      .notNull()
+      .references(() => empresas.id, { onDelete: 'restrict' }),
+    desde: timestamp('desde', { withTimezone: true }).notNull(),
+    hasta: timestamp('hasta', { withTimezone: true }).notNull(),
+    puntos: integer('puntos').notNull(),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    vehiculoIdx: index('idx_descargas_informe_recorrido_vehiculo').on(
+      table.vehiculoId,
+      table.creadoEn,
+    ),
+    creadoIdx: index('idx_descargas_informe_recorrido_creado').on(table.creadoEn),
+  }),
+);
+
 // =============================================================================
 // TYPE EXPORTS
 // =============================================================================
