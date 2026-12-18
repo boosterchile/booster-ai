@@ -1,10 +1,20 @@
-import type { FuenteDetectada } from '@booster-ai/shared-schemas';
-import { FootprintSeal, PressableArea } from '@booster-ai/ui-components';
-import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Loader2, Search } from 'lucide-react';
+import { type FuenteDetectada, rolTienePermiso } from '@booster-ai/shared-schemas';
+import { Button, FootprintSeal, PressableArea } from '@booster-ai/ui-components';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, Download, Loader2, Search } from 'lucide-react';
 import { type ReactNode, useMemo, useState } from 'react';
+import { useMe } from '../../hooks/use-me.js';
 import { api } from '../../lib/api-client.js';
 import { etiquetaDispositivo } from '../../lib/estado-dispositivo.js';
+import {
+  AVISO_RANGO_INFORME,
+  AVISO_SIN_PERMISO_INFORME,
+  descargarInformeRecorrido,
+  estadoDelRango,
+  localInputToIso,
+  mensajeDeErrorInforme,
+  toLocalInput,
+} from '../../lib/informe-recorrido.js';
 import { ChileanPlate } from '../ChileanPlate.js';
 import { RelativeTime } from '../RelativeTime.js';
 import { FleetMap, type FleetMapVehicle } from '../map/FleetMap.js';
@@ -12,7 +22,9 @@ import { FleetMap, type FleetMapVehicle } from '../map/FleetMap.js';
 /**
  * Panel de plataforma: la flota de todas las empresas (`.specs/flota-plataforma`).
  * Mapa con la última posición, lista con búsqueda y filtro por empresa, y la
- * ficha del vehículo seleccionado. Solo lectura.
+ * ficha del vehículo seleccionado. Solo lectura, salvo la descarga del informe
+ * de recorrido (`.specs/informe-recorrido-descargable`, entrega 3), que deja
+ * registro de quién la hizo.
  */
 
 type Estado = 'activo' | 'mantenimiento' | 'retirado';
@@ -518,6 +530,171 @@ function Ficha({ vehiculoId, resumen }: { vehiculoId: string; resumen: VehiculoD
           <p className="mt-2 text-neutral-600 text-sm">Este vehículo todavía no tiene viajes.</p>
         )}
       </section>
+
+      <BloqueRecorrido vehiculoId={v.id} patente={v.patente} />
     </div>
+  );
+}
+
+/** Espejo MANUAL de `GET /admin/plataforma/flota/:id/descargas-recorrido`. */
+interface DescargasDeRecorrido {
+  descargas: {
+    id: string;
+    usuario_nombre: string;
+    usuario_email: string | null;
+    desde: string;
+    hasta: string;
+    puntos: number;
+    creado_en: string;
+  }[];
+}
+
+const fechaConHora = (iso: string) =>
+  new Date(iso).toLocaleString('es-CL', {
+    timeZone: 'America/Santiago',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+/**
+ * El informe de recorrido de un camión, desde la ficha de «Flota»
+ * (`.specs/informe-recorrido-descargable`, entrega 3). Lo descarga solo el
+ * personal con el rol que lo permite (ADR-102); todos ven quién lo descargó.
+ */
+export function BloqueRecorrido({ vehiculoId, patente }: { vehiculoId: string; patente: string }) {
+  const { data: me } = useMe({ enabled: true });
+  // El api decide; esto solo evita mostrar un botón que respondería 403. La
+  // tabla de permisos es la misma que usa el api (`@booster-ai/shared-schemas`).
+  const rol = me !== undefined && 'user' in me ? (me.user.rol_personal_booster ?? null) : null;
+  const puedeDescargar = rol !== null && rolTienePermiso(rol, 'descargar_informe_recorrido');
+  const queryClient = useQueryClient();
+  const clave = ['platform-admin', 'flota', vehiculoId, 'descargas-recorrido'];
+  const descargasQ = useQuery({
+    queryKey: clave,
+    queryFn: () =>
+      api.get<DescargasDeRecorrido>(`/admin/plataforma/flota/${vehiculoId}/descargas-recorrido`),
+  });
+
+  // Rango con que abre: los últimos 7 días, como la pantalla «Recorrido» (D10).
+  const [desde, setDesde] = useState(() =>
+    toLocalInput(new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)),
+  );
+  const [hasta, setHasta] = useState(() => toLocalInput(new Date()));
+  const desdeIso = localInputToIso(desde);
+  const hastaIso = localInputToIso(hasta);
+  const rango = estadoDelRango(desdeIso, hastaIso);
+  const rangoActual = `${desdeIso}|${hastaIso}`;
+  const [descargando, setDescargando] = useState(false);
+  const [fallo, setFallo] = useState<{ rango: string; mensaje: string } | null>(null);
+  const errorInforme = fallo?.rango === rangoActual ? fallo.mensaje : null;
+
+  async function descargar() {
+    if (desdeIso === null || hastaIso === null) {
+      return;
+    }
+    setFallo(null);
+    setDescargando(true);
+    try {
+      await descargarInformeRecorrido({
+        ruta: `/admin/plataforma/flota/${vehiculoId}/informe-recorrido`,
+        patente,
+        desdeIso,
+        hastaIso,
+      });
+      await queryClient.invalidateQueries({ queryKey: clave });
+    } catch (error) {
+      setFallo({ rango: rangoActual, mensaje: mensajeDeErrorInforme(error) });
+    } finally {
+      setDescargando(false);
+    }
+  }
+
+  const descargas = descargasQ.data?.descargas ?? [];
+  const claseInput =
+    'mt-0.5 rounded-md border border-neutral-300 px-2 py-1 text-neutral-800 text-sm';
+
+  return (
+    <section aria-labelledby="ficha-recorrido-titulo" data-testid="ficha-recorrido">
+      <h2 id="ficha-recorrido-titulo" className="font-semibold text-neutral-900 text-sm">
+        Recorrido
+      </h2>
+      {me === undefined ? null : puedeDescargar ? (
+        <>
+          <div className="mt-2 flex flex-wrap items-end gap-3">
+            <label className="flex flex-col text-neutral-600 text-xs">
+              Desde
+              <input
+                type="datetime-local"
+                value={desde}
+                max={hasta}
+                onChange={(e) => setDesde(e.target.value)}
+                className={claseInput}
+              />
+            </label>
+            <label className="flex flex-col text-neutral-600 text-xs">
+              Hasta
+              <input
+                type="datetime-local"
+                value={hasta}
+                min={desde}
+                onChange={(e) => setHasta(e.target.value)}
+                className={claseInput}
+              />
+            </label>
+            <Button
+              variant="secondary"
+              disabled={!rango.descargable || descargando}
+              onClick={descargar}
+              data-testid="descargar-informe-recorrido"
+            >
+              <Download className="h-4 w-4" aria-hidden />{' '}
+              {descargando ? 'Preparando el informe…' : 'Descargar informe'}
+            </Button>
+          </div>
+          {rango.muyAmplio ? (
+            <p className="mt-2 text-neutral-600 text-sm" data-testid="aviso-rango-informe">
+              {AVISO_RANGO_INFORME}
+            </p>
+          ) : null}
+          {errorInforme ? (
+            <p className="mt-2 text-danger-700 text-sm" role="alert">
+              {errorInforme}
+            </p>
+          ) : null}
+        </>
+      ) : (
+        <p className="mt-2 text-neutral-600 text-sm" data-testid="sin-permiso-informe">
+          {AVISO_SIN_PERMISO_INFORME}
+        </p>
+      )}
+
+      <h3 className="mt-4 font-medium text-neutral-700 text-xs">Últimas descargas</h3>
+      {descargasQ.isError ? (
+        <p role="alert" className="mt-1 text-danger-700 text-sm">
+          No se pudieron cargar las descargas.
+        </p>
+      ) : descargas.length > 0 ? (
+        <ul
+          className="mt-1 divide-y divide-neutral-100 border-neutral-100 border-t"
+          data-testid="descargas-recorrido"
+        >
+          {descargas.map((d) => (
+            <li key={d.id} className="py-2 text-sm">
+              <p className="text-neutral-900">
+                {d.usuario_nombre} · {fechaConHora(d.creado_en)}
+              </p>
+              <p className="text-neutral-600 text-xs">
+                Del {fechaConHora(d.desde)} al {fechaConHora(d.hasta)}
+              </p>
+            </li>
+          ))}
+        </ul>
+      ) : descargasQ.isLoading ? null : (
+        <p className="mt-1 text-neutral-600 text-sm">Nadie ha descargado este informe todavía.</p>
+      )}
+    </section>
   );
 }

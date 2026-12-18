@@ -31,7 +31,7 @@ Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`opera
 | Huella: fuente única (#1330) | prod | nada | [estado](../../.specs/huella-fuente-unica/estado.md) |
 | Alta desde el panel | main, condición 1 sin cumplir | nada | [estado](../../.specs/alta-desde-panel-admin/estado.md) |
 | Ruta, parada y servicio | spec aceptada, sin código | nada | [estado](../../.specs/ruta-parada-servicio/estado.md) |
-| Informe de recorrido (#1338, #1340) | entrega 1 en main; entrega 2 en código | nada | [estado](../../.specs/informe-recorrido-descargable/estado.md) |
+| Informe de recorrido (#1338, #1340) | 1–2 en prod sin ver; entrega 3 en código | entrega 4 | [estado](../../.specs/informe-recorrido-descargable/estado.md) |
 | VIN en la ficha del camión | entrega 1 en código | pasar el VIN de un Scania | [estado](../../.specs/vin-ficha-camion/estado.md) |
 | Roles del personal de Booster | entrega 1 en PR (regla, guard, migración 0105) | entrega 2 | [estado](../../.specs/roles-personal-booster/estado.md) |
 | Programa TRL 10 | 11 de 30 criterios | E2 a E8 | [estado](../../.specs/trl10/estado.md) |

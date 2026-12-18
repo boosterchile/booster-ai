@@ -54,6 +54,7 @@ const FK_REFS: FkRef[] = [
   { table: 'stakeholders', col: 'usuario_id' },
   { table: 'consentimientos', col: 'otorgado_por_id' },
   { table: 'dispositivos_pendientes', col: 'asignado_por_id' },
+  { table: 'descargas_informe_recorrido', col: 'usuario_id' },
 ];
 
 function log(level: string, msg: string, fields: Record<string, unknown> = {}): void {

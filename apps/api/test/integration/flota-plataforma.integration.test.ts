@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import * as schema from '../../src/db/schema.js';
@@ -380,5 +381,120 @@ describe('integration: flota de todas las empresas en el panel de plataforma', (
 
   test('un vehículo que no existe responde 404', async () => {
     expect((await app().request(`/${randomUUID()}`)).status).toBe(404);
+  });
+
+  /**
+   * `.specs/informe-recorrido-descargable`, criterio 12: el informe de
+   * recorrido desde el panel lee el camión y sus puntos sin sesión de la
+   * empresa, y cada descarga deja su fila.
+   */
+  describe('informe de recorrido desde el panel', () => {
+    async function persona(extra: Partial<typeof schema.users.$inferInsert> = {}) {
+      const s = randomUUID().slice(0, 8);
+      return uno(
+        await handle.db
+          .insert(schema.users)
+          .values({
+            firebaseUid: `fb-${s}`,
+            email: `p-${s}@boosterchile.invalid`,
+            fullName: `Persona ${s}`,
+            rut: rutAleatorio(),
+            isPlatformAdmin: true,
+            status: 'activo',
+            ...extra,
+          })
+          .returning(),
+        'persona',
+      );
+    }
+    const appDe = (user: typeof schema.users.$inferSelect) => {
+      const a = new Hono();
+      a.use('*', async (c, next) => {
+        (c as unknown as { set: (k: string, v: unknown) => void }).set('userContext', { user });
+        await next();
+      });
+      a.route('/', createAdminFlotaPlataformaRoutes({ db: handle.db, logger }));
+      return a;
+    };
+    const descargasDe = (vehiculoId: string) =>
+      handle.db
+        .select()
+        .from(schema.descargasInformeRecorrido)
+        .where(eq(schema.descargasInformeRecorrido.vehiculoId, vehiculoId));
+    const rango = () => {
+      const hasta = new Date();
+      const desde = new Date(hasta.getTime() - 24 * 60 * 60 * 1000);
+      return { desde, hasta, query: `desde=${desde.toISOString()}&hasta=${hasta.toISOString()}` };
+    };
+
+    test('con el permiso: entrega el PDF de un camión de otra empresa y guarda la descarga', async () => {
+      const e = await empresa('Recorrido');
+      const i = imei();
+      const v = await vehiculo(e.id, { teltonikaImei: i });
+      await telemetria(v.id, i, [
+        { hace: 60, lat: '-33.1000000' },
+        { hace: 30, lat: '-33.2000000' },
+        { hace: 5, lat: '-33.3000000' },
+      ]);
+      const quien = await persona({ rolPersonalBooster: 'administrador' });
+      const r = rango();
+
+      const res = await appDe(quien).request(`/${v.id}/informe-recorrido?${r.query}`);
+
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toBe('application/pdf');
+      expect(res.headers.get('content-disposition')).toContain(`informe-recorrido-${v.plate}-`);
+      const filas = await descargasDe(v.id);
+      expect(filas).toHaveLength(1);
+      expect(filas[0]).toMatchObject({
+        usuarioId: quien.id,
+        vehiculoId: v.id,
+        empresaId: e.id,
+        desde: r.desde,
+        hasta: r.hasta,
+        puntos: 3,
+      });
+
+      const lista = await appDe(await persona({ rolPersonalBooster: 'operaciones' })).request(
+        `/${v.id}/descargas-recorrido`,
+      );
+      expect(lista.status).toBe(200);
+      expect(await lista.json()).toEqual({
+        descargas: [
+          {
+            id: filas[0]?.id,
+            usuario_nombre: quien.fullName,
+            usuario_email: quien.email,
+            desde: r.desde.toISOString(),
+            hasta: r.hasta.toISOString(),
+            puntos: 3,
+            creado_en: filas[0]?.creadoEn.toISOString(),
+          },
+        ],
+      });
+    }, 30_000);
+
+    test('sin el permiso, con un rango rechazado o con un camión que no existe, no queda fila', async () => {
+      const e = await empresa('SinFila');
+      const v = await vehiculo(e.id);
+      const r = rango();
+      const operaciones = await persona({ rolPersonalBooster: 'operaciones' });
+      const administrador = await persona({ rolPersonalBooster: 'administrador' });
+
+      const sinPermiso = await appDe(operaciones).request(`/${v.id}/informe-recorrido?${r.query}`);
+      expect(sinPermiso.status).toBe(403);
+      expect(await sinPermiso.json()).toMatchObject({ code: 'permiso_requerido' });
+
+      const invertido = `desde=${r.hasta.toISOString()}&hasta=${r.desde.toISOString()}`;
+      expect(
+        (await appDe(administrador).request(`/${v.id}/informe-recorrido?${invertido}`)).status,
+      ).toBe(400);
+      expect(
+        (await appDe(administrador).request(`/${randomUUID()}/informe-recorrido?${r.query}`))
+          .status,
+      ).toBe(404);
+
+      expect(await descargasDe(v.id)).toEqual([]);
+    });
   });
 });

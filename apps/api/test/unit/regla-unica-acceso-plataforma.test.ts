@@ -71,6 +71,8 @@ describe('regla única de acceso al panel (SC1)', () => {
       'src/routes/me.ts',
       'src/services/bootstrap-platform-admin.ts',
       'src/routes/empresas.ts',
+      // Lee el rol de quien entró como un usuario para pedirle el permiso (ADR-102, punto 11).
+      'src/routes/vehiculos.ts',
     ]);
 
     function conRolTienePermisoORolPersonalDe(lista: typeof fuentes): string[] {
@@ -117,9 +119,10 @@ describe('regla única de acceso al panel (SC1)', () => {
     }
 
     it('cuentaTienePermiso y accesoParaRespuesta solo se usan donde dice la lista cerrada', () => {
-      // `cuentaTienePermiso` no mira el segundo factor: hoy no la usa nadie. La
-      // entrega 3 de `.specs/informe-recorrido-descargable` suma acá su ruta.
-      expect(importan('cuentaTienePermiso', fuentes)).toEqual([]);
+      // `cuentaTienePermiso` no mira el segundo factor. La usa solo la descarga
+      // del informe de recorrido dentro de «Entrar como un usuario»
+      // (`.specs/informe-recorrido-descargable`, D11).
+      expect(importan('cuentaTienePermiso', fuentes)).toEqual(['src/routes/vehiculos.ts']);
       expect(importan('accesoParaRespuesta', fuentes)).toEqual([
         'src/routes/empresas.ts',
         'src/routes/me.ts',

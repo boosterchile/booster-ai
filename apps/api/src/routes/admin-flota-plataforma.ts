@@ -1,7 +1,7 @@
 import { type Presentacion, presentacionNivel } from '@booster-ai/certificate-generator';
 import type { Logger } from '@booster-ai/logger';
 import { and, asc, desc, eq, gt, sql } from 'drizzle-orm';
-import { Hono } from 'hono';
+import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import { z } from 'zod';
 import { asignacionDelViaje, viajeDeLaAsignacion } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
@@ -9,24 +9,41 @@ import { asignacionConVehiculo } from '../db/configuracion-de-asignacion.js';
 import {
   analisisCombustible,
   assignments,
+  descargasInformeRecorrido,
   empresas,
   telemetryPoints,
   tripMetrics,
   trips,
+  users,
   vehicles,
 } from '../db/schema.js';
+import { zValidator } from '../lib/validation.js';
 import { requirePlatformAdmin } from '../middleware/require-platform-admin.js';
 import { getBusinessCounter } from '../observability/business-metrics.js';
 import { setResultAttributes, withBusinessSpan } from '../observability/business-span.js';
 import { leerResultado } from '../services/analisis-combustible.js';
+import {
+  generarInformeRecorrido,
+  informeRecorridoQuerySchema,
+  rangoInformeRecorrido,
+  respuestaInformeRecorrido,
+  respuestaRangoRechazado,
+} from '../services/informe-recorrido-de-vehiculo.js';
 import { ultimasPosicionesDeVehiculos } from '../services/ultimas-posiciones-vehiculos.js';
 
 /**
  * La flota de todas las empresas, para el panel de plataforma
- * (`.specs/flota-plataforma`). Solo lectura.
+ * (`.specs/flota-plataforma`). Solo lectura, salvo el registro de descargas.
  *
  *   GET /admin/plataforma/flota       todos los vehículos con su última posición
  *   GET /admin/plataforma/flota/:id   la ficha: vehículo, lectura de CAN, viajes y certificados
+ *   GET /admin/plataforma/flota/:id/informe-recorrido    el recorrido de un rango en PDF
+ *   GET /admin/plataforma/flota/:id/descargas-recorrido  las últimas descargas de ese informe
+ *
+ * El informe de recorrido (`.specs/informe-recorrido-descargable`, entrega 3)
+ * lo descarga solo el personal con el permiso `descargar_informe_recorrido`
+ * (ADR-102), y cada descarga deja una fila en `descargas_informe_recorrido`:
+ * es lo único que estas rutas escriben.
  *
  * La posición de los vehículos de un cliente es un dato sensible: cada
  * consulta queda en el log con el correo de quien la hizo.
@@ -42,6 +59,9 @@ const VIAJES_EN_FICHA = 10;
 
 const idSchema = z.string().uuid();
 const consultas = getBusinessCounter('flota_plataforma_consultas_total');
+const informesRecorrido = getBusinessCounter('informes_recorrido_descargados_total');
+/** Descargas del informe que muestra la ficha de un camión. */
+const DESCARGAS_EN_FICHA = 10;
 
 const NIVELES = ['primario_verificable', 'secundario_modeled', 'secundario_default'] as const;
 const PRESENTACIONES = [
@@ -300,6 +320,170 @@ export function createAdminFlotaPlataformaRoutes(opts: { db: Db; logger: Logger 
       },
     );
   });
+
+  // El acceso se decide antes de validar la query: quien no tiene el permiso
+  // recibe su 401 o 403 también con las fechas mal escritas.
+  const exigirPermisoDeDescarga: MiddlewareHandler = async (c, next) => {
+    const admin = requirePlatformAdmin(c, { permiso: 'descargar_informe_recorrido' });
+    if (!admin.ok) {
+      return admin.response;
+    }
+    return next();
+  };
+
+  app.get(
+    '/:id/informe-recorrido',
+    exigirPermisoDeDescarga,
+    zValidator('query', informeRecorridoQuerySchema),
+    async (c) => {
+      const admin = requirePlatformAdmin(c, { permiso: 'descargar_informe_recorrido' });
+      if (!admin.ok) {
+        return admin.response;
+      }
+      return entregarInforme(c, admin, c.req.valid('query'));
+    },
+  );
+
+  async function entregarInforme(
+    c: Context,
+    admin: Extract<ReturnType<typeof requirePlatformAdmin>, { ok: true }>,
+    query: z.infer<typeof informeRecorridoQuerySchema>,
+  ): Promise<Response> {
+    const rango = rangoInformeRecorrido(query);
+    if (!rango.ok) {
+      informesRecorrido.add(1, { resultado: rango.codigo, origen: 'plataforma' });
+      return respuestaRangoRechazado(c, rango.codigo);
+    }
+    const noExiste = () => {
+      informesRecorrido.add(1, { resultado: 'no_encontrado', origen: 'plataforma' });
+      return c.json({ error: 'vehiculo_not_found', code: 'vehiculo_not_found' }, 404);
+    };
+    const id = idSchema.safeParse(c.req.param('id'));
+    if (!id.success) {
+      return noExiste();
+    }
+    // rls-allowlist: consulta de plataforma sobre cualquier empresa — protegida por requirePlatformAdmin.
+    const [vehiculo] = await opts.db
+      .select({
+        id: vehicles.id,
+        patente: vehicles.plate,
+        empresaId: vehicles.empresaId,
+        empresaNombre: empresas.legalName,
+      })
+      .from(vehicles)
+      .innerJoin(empresas, eq(empresas.id, vehicles.empresaId))
+      .where(eq(vehicles.id, id.data))
+      .limit(1);
+    if (!vehiculo) {
+      return noExiste();
+    }
+
+    return withBusinessSpan(
+      {
+        name: 'flota_plataforma.informe_recorrido',
+        attributes: { 'booster.vehicle_id': vehiculo.id },
+      },
+      async (span) => {
+        const informe = await generarInformeRecorrido({
+          db: opts.db,
+          vehiculo,
+          empresa: vehiculo.empresaNombre,
+          desde: rango.desde,
+          hasta: rango.hasta,
+        });
+        // La descarga se guarda antes de entregar el PDF: si falla, no hay descarga.
+        // rls-allowlist: registro de plataforma de la descarga — protegida por requirePlatformAdmin.
+        await opts.db.insert(descargasInformeRecorrido).values({
+          usuarioId: admin.userContext.user.id,
+          vehiculoId: vehiculo.id,
+          empresaId: vehiculo.empresaId,
+          desde: rango.desde,
+          hasta: rango.hasta,
+          puntos: informe.puntos,
+        });
+        informesRecorrido.add(1, {
+          resultado: informe.puntos > 0 ? 'descargado' : 'sin_reportes',
+          origen: 'plataforma',
+        });
+        setResultAttributes(span, {
+          'booster.informe_recorrido.puntos': informe.puntos,
+          'booster.informe_recorrido.bytes': informe.pdf.byteLength,
+        });
+        opts.logger.info(
+          {
+            adminEmail: admin.adminEmail,
+            vehiculoId: vehiculo.id,
+            empresaId: vehiculo.empresaId,
+            desde: query.desde,
+            hasta: query.hasta,
+            puntos: informe.puntos,
+            bytes: informe.pdf.byteLength,
+          },
+          'panel de plataforma: informe de recorrido generado',
+        );
+        return respuestaInformeRecorrido(c, informe);
+      },
+    );
+  }
+
+  app.get('/:id/descargas-recorrido', async (c) => {
+    const admin = requirePlatformAdmin(c);
+    if (!admin.ok) {
+      return admin.response;
+    }
+    const id = idSchema.safeParse(c.req.param('id'));
+    if (!id.success) {
+      return c.json({ error: 'vehiculo_not_found', code: 'vehiculo_not_found' }, 404);
+    }
+    const vehiculoId = id.data;
+    return withBusinessSpan(
+      {
+        name: 'flota_plataforma.descargas_recorrido',
+        attributes: { 'booster.vehicle_id': vehiculoId },
+      },
+      async (span) => {
+        const filas = await listarDescargas(vehiculoId);
+        setResultAttributes(span, { 'booster.descargas_recorrido.filas': filas.length });
+        consultas.add(1, { vista: 'descargas_recorrido' });
+        opts.logger.info(
+          { adminEmail: admin.adminEmail, vehiculoId, filas: filas.length },
+          'panel de plataforma: descargas del informe de recorrido consultadas',
+        );
+        return c.json({
+          descargas: filas.map((f) => ({
+            id: f.id,
+            usuario_nombre: f.usuarioNombre,
+            usuario_email: f.usuarioEmail,
+            desde: f.desde.toISOString(),
+            hasta: f.hasta.toISOString(),
+            puntos: f.puntos,
+            creado_en: f.creadoEn.toISOString(),
+          })),
+        });
+      },
+    );
+  });
+
+  function listarDescargas(vehiculoId: string) {
+    return (
+      opts.db
+        .select({
+          id: descargasInformeRecorrido.id,
+          usuarioNombre: users.fullName,
+          usuarioEmail: users.email,
+          desde: descargasInformeRecorrido.desde,
+          hasta: descargasInformeRecorrido.hasta,
+          puntos: descargasInformeRecorrido.puntos,
+          creadoEn: descargasInformeRecorrido.creadoEn,
+        })
+        // rls-allowlist: registro de plataforma de las descargas — protegida por requirePlatformAdmin.
+        .from(descargasInformeRecorrido)
+        .innerJoin(users, eq(users.id, descargasInformeRecorrido.usuarioId))
+        .where(eq(descargasInformeRecorrido.vehiculoId, vehiculoId))
+        .orderBy(desc(descargasInformeRecorrido.creadoEn))
+        .limit(DESCARGAS_EN_FICHA)
+    );
+  }
 
   return app;
 }
