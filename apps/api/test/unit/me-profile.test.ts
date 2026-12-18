@@ -166,6 +166,8 @@ describe('PATCH /me/profile', () => {
     const body = (await res.json()) as { user: { whatsapp_e164: string; phone: string } };
     expect(body.user.whatsapp_e164).toBe('+56987654321');
     expect(body.user.phone).toBe('+56912345678');
+    // ADR-102: una cuenta que no es del personal no tiene rol.
+    expect(body.user).toMatchObject({ is_platform_admin: false, rol_personal_booster: null });
 
     // Verificar que el patch enviado al UPDATE solo incluye los campos
     // tocados (no overwrite de phone/full_name/rut).
@@ -176,6 +178,26 @@ describe('PATCH /me/profile', () => {
     expect(patchArg.phone).toBeUndefined();
     expect(patchArg.rut).toBeUndefined();
     expect(patchArg.updatedAt).toBeInstanceOf(Date);
+  });
+
+  it('la respuesta trae el rol del personal de la cuenta actualizada (ADR-102)', async () => {
+    const personal = { ...baseUserRow, isPlatformAdmin: true, rolPersonalBooster: 'administrador' };
+    const { db } = makeDbStub({
+      userRow: personal,
+      updatedRow: { ...personal, whatsappE164: '+56987654321' },
+    });
+    const app = await buildApp(db);
+    const res = await app.request('/me/profile', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', 'x-test-claims': validClaimsHeader },
+      body: JSON.stringify({ whatsapp_e164: '+56987654321' }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { user: Record<string, unknown> };
+    expect(body.user).toMatchObject({
+      is_platform_admin: true,
+      rol_personal_booster: 'administrador',
+    });
   });
 
   it('rechaza cambio de RUT cuando ya está declarado con 409', async () => {

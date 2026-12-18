@@ -1,6 +1,7 @@
 import {
   CONFIRMACION_ACCESO_BOOSTER_MAX_INTENTOS,
   CONFIRMACION_ACCESO_BOOSTER_VIGENCIA_HORAS,
+  ROL_PERSONAL_BOOSTER_SIN_ROL,
 } from '@booster-ai/shared-schemas';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { tieneAccesoPlataforma } from '../auth/acceso-plataforma.js';
@@ -214,6 +215,7 @@ export async function confirmarAccesoBooster(
           venceEn: confirmacionesAccesoBooster.venceEn,
           intentosFallidos: confirmacionesAccesoBooster.intentosFallidos,
           emitidoPorUsuarioId: confirmacionesAccesoBooster.emitidoPorUsuarioId,
+          rol: confirmacionesAccesoBooster.rol,
         })
         .from(confirmacionesAccesoBooster)
         .where(pendienteDe(cuenta.id))
@@ -286,9 +288,18 @@ export async function confirmarAccesoBooster(
   if (consumidas.length === 0) {
     return { tipo: 'rechazada', motivo: 'sin_codigo', intentosFallidos: null };
   }
+  // ADR-102: al marcar la cuenta se escribe el rol que esperaba con el código;
+  // un código sin rol otorga el de menos permisos. Una cuenta que ya era del
+  // personal conserva el suyo.
   await tx
     .update(users)
-    .set({ isPlatformAdmin: true, updatedAt: opts.ahora })
+    .set({
+      isPlatformAdmin: true,
+      ...(cuenta.isPlatformAdmin === true
+        ? {}
+        : { rolPersonalBooster: pendiente.rol ?? ROL_PERSONAL_BOOSTER_SIN_ROL }),
+      updatedAt: opts.ahora,
+    })
     .where(eq(users.id, cuenta.id));
 
   return {

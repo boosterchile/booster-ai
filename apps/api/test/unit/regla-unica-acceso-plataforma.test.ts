@@ -51,4 +51,109 @@ describe('regla única de acceso al panel (SC1)', () => {
     expect(rutas).toContain('src/middleware/require-platform-admin.ts');
     expect(rutas).toContain('src/auth/acceso-plataforma.ts');
   });
+
+  /**
+   * `.specs/roles-personal-booster/spec.md`, criterio 4 (ADR-102): una ruta
+   * pide un permiso por su nombre, con `requirePlatformAdmin(c, { permiso })`.
+   * No lee el rol ni consulta la tabla de permisos por su cuenta.
+   */
+  describe('roles del personal: nadie decide por rol fuera de la regla y el guard', () => {
+    const DECIDEN = new Set([
+      'src/auth/acceso-plataforma.ts',
+      'src/middleware/require-platform-admin.ts',
+    ]);
+    const LEEN_O_ESCRIBEN_EL_ROL = new Set([
+      'src/db/schema.ts',
+      'src/auth/acceso-plataforma.ts',
+      'src/routes/admin-personal-booster.ts',
+      'src/services/confirmacion-acceso-booster.ts',
+      'src/services/invitar-correo-cuenta.ts',
+      'src/routes/me.ts',
+      'src/services/bootstrap-platform-admin.ts',
+      'src/routes/empresas.ts',
+    ]);
+
+    function conRolTienePermisoORolPersonalDe(lista: typeof fuentes): string[] {
+      return lista
+        .filter((f) => !DECIDEN.has(f.ruta) && /\b(rolTienePermiso|rolPersonalDe)\b/.test(f.texto))
+        .map((f) => f.ruta);
+    }
+
+    it('solo la regla y el guard usan rolTienePermiso y rolPersonalDe', () => {
+      expect(conRolTienePermisoORolPersonalDe(fuentes)).toEqual([]);
+    });
+
+    it('la regla y el guard sí los usan: el patrón ve lo que busca', () => {
+      const regla = fuentes.find((f) => f.ruta === 'src/auth/acceso-plataforma.ts');
+      expect(regla?.texto).toMatch(/\brolTienePermiso\b/);
+      expect(regla?.texto).toMatch(/function\s+rolPersonalDe\s*\(/);
+    });
+
+    it('una ruta de ejemplo que importa rolTienePermiso queda señalada', () => {
+      const ejemplo = {
+        ruta: 'src/routes/ejemplo.ts',
+        texto:
+          "import { rolTienePermiso } from '@booster-ai/shared-schemas';\nif (rolTienePermiso(rol, 'gestionar_personal')) {}",
+      };
+      expect(conRolTienePermisoORolPersonalDe([...fuentes, ejemplo])).toEqual([
+        'src/routes/ejemplo.ts',
+      ]);
+    });
+
+    /** El texto sin las líneas de comentario: un nombre citado en un comentario no cuenta. */
+    function sinComentarios(texto: string): string {
+      return texto
+        .split('\n')
+        .filter((linea) => !/^\s*(\/\/|\/?\*)/.test(linea))
+        .join('\n');
+    }
+
+    function importan(nombre: string, lista: typeof fuentes): string[] {
+      const patron = new RegExp(`\\b${nombre}\\b`);
+      return lista
+        .filter((f) => f.ruta !== 'src/auth/acceso-plataforma.ts' && patron.test(f.texto))
+        .map((f) => f.ruta)
+        .sort();
+    }
+
+    it('cuentaTienePermiso y accesoParaRespuesta solo se usan donde dice la lista cerrada', () => {
+      // `cuentaTienePermiso` no mira el segundo factor: hoy no la usa nadie. La
+      // entrega 3 de `.specs/informe-recorrido-descargable` suma acá su ruta.
+      expect(importan('cuentaTienePermiso', fuentes)).toEqual([]);
+      expect(importan('accesoParaRespuesta', fuentes)).toEqual([
+        'src/routes/empresas.ts',
+        'src/routes/me.ts',
+      ]);
+    });
+
+    function comparanConUnRol(lista: typeof fuentes): string[] {
+      const patron =
+        /\b(rol|rol_personal_booster|rolPersonalBooster)\s*[!=]==?\s*['"](administrador|operaciones)['"]/;
+      return lista
+        .filter(
+          (f) => f.ruta !== 'src/auth/acceso-plataforma.ts' && patron.test(sinComentarios(f.texto)),
+        )
+        .map((f) => f.ruta);
+    }
+
+    it('nadie compara un rol con su nombre fuera de la regla, salvo bootstrap al reconciliar', () => {
+      expect(comparanConUnRol(fuentes)).toEqual(['src/services/bootstrap-platform-admin.ts']);
+      const ejemplo = {
+        ruta: 'src/routes/ejemplo.ts',
+        texto: "if (auth.rol === 'administrador') {\n  descargar();\n}",
+      };
+      expect(comparanConUnRol([ejemplo])).toEqual(['src/routes/ejemplo.ts']);
+    });
+
+    it('la columna del rol aparece solo en la lista cerrada de archivos', () => {
+      const conColumna = fuentes
+        .filter((f) =>
+          /\b(rolPersonalBooster|rol_personal_booster)\b/.test(sinComentarios(f.texto)),
+        )
+        .map((f) => f.ruta);
+      expect(conColumna.filter((ruta) => !LEEN_O_ESCRIBEN_EL_ROL.has(ruta))).toEqual([]);
+      expect(conColumna).toContain('src/db/schema.ts');
+      expect(conColumna).toContain('src/auth/acceso-plataforma.ts');
+    });
+  });
 });

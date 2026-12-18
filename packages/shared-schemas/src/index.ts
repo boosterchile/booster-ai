@@ -85,6 +85,8 @@ export * from './domain/transport-document.js';
 export * from './domain/pago-viaje.js';
 // Alta del personal de Booster desde el panel (.specs/alta-personal-booster).
 export * from './domain/personal-booster.js';
+// Roles y permisos del personal de Booster (ADR-102, .specs/roles-personal-booster).
+export * from './domain/rol-personal-booster.js';
 // ADR-093 — invitación correo + UI creación (Booster / Stakeholder).
 export * from './domain/invitar-correo-cuenta.js';
 export * from './domain/viaje-propio.js';
