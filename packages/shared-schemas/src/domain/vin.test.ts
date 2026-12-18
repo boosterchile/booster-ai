@@ -150,6 +150,8 @@ describe('fabricanteDesdeVin', () => {
     ['3HA', 'International'], // International Trucks (incomplete vehicle - straight truck)
     ['3HC', 'International'], // International Trucks (complete vehicle - truck tractor)
     ['3HR', 'International'], // International Trucks (complete vehicle - truck)
+    // Fila con dos marcas; entra como International por decisión del PO (2026-12-18).
+    ['3HS', 'International'], // International Trucks & Caterpillar Trucks (complete vehicle - truck tractor)
     ['JHA', 'Hino'], // Hino truck
     ['JHB', 'Hino'], // Hino incomplete vehicle
     ['JHD', 'Hino'], // Hino
@@ -184,7 +186,7 @@ describe('fabricanteDesdeVin', () => {
     // Filas del registro que nombran más de una marca: quedan fuera.
     ['JAL: Isuzu, Chevrolet e Hino', 'JALR4X20005399401'],
     ['1HT: International, Caterpillar y Chevrolet', '1HTR4X20005399401'],
-    ['3HS: International y Caterpillar', '3HSR4X20005399401'],
+    ['3HT: International y Caterpillar', '3HTR4X20005399401'],
     ['KMF: Hyundai y Bering', 'KMFR4X20005399401'],
     ['VG6: Renault y Mack', 'VG6R4X20005399401'],
   ])('devuelve null con %s', (_caso, vin) => {

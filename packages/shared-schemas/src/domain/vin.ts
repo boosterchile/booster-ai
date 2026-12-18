@@ -32,10 +32,13 @@ export type Vin = z.infer<typeof vinSchema>;
  * Fuente: Wikibooks, «Vehicle Identification Numbers (VIN codes) / World
  * Manufacturer Identifier (WMI)», leída el 2026-12-18. Solo entran filas
  * que nombran una sola marca de las que hay en la flota. Quedan fuera las
- * que nombran varias (por ejemplo `JAL`: Isuzu, Chevrolet e Hino; `1HS`,
- * `3HS` y `3HT`: International y Caterpillar; `1HT`: esas dos y Chevrolet;
- * `KMF`: Hyundai y Bering; `VG6`: Renault y Mack). Ningún código se comprobó contra el VIN
- * real de un camión de la flota.
+ * que nombran varias (por ejemplo `JAL`: Isuzu, Chevrolet e Hino; `1HS`
+ * y `3HT`: International y Caterpillar; `1HT`: esas dos y Chevrolet;
+ * `KMF`: Hyundai y Bering; `VG6`: Renault y Mack). La excepción es `3HS`
+ * (International y Caterpillar), que entra como International por
+ * decisión del PO: es el código del International de la flota.
+ * Comprobados contra VIN reales de la flota el 2026-12-18: `9BS`, `1M1`
+ * y `3HS`. El resto sale solo del registro.
  */
 const FABRICANTE_POR_CODIGO: Readonly<Record<string, string>> = {
   // Scania
@@ -78,6 +81,7 @@ const FABRICANTE_POR_CODIGO: Readonly<Record<string, string>> = {
   '3HA': 'International',
   '3HC': 'International',
   '3HR': 'International',
+  '3HS': 'International',
   // Hino
   JHA: 'Hino',
   JHB: 'Hino',
