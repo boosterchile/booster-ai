@@ -160,3 +160,31 @@ Tras `release-staging` en verde: en la web de staging, editar un vehículo de pr
 recargar y verlo; guardar el mismo VIN en un segundo vehículo y ver «Ese VIN ya está en otro
 vehículo.»; borrar el VIN y ver el campo vacío. La consulta directa a la base de staging queda por
 confirmar: `scripts/db/agent-query.sh` apunta a prod por defecto.
+
+## 10. Entrega 3 — carga de los VIN de la flota (pedida por el PO el 2026-12-18)
+
+El PO pasó el VIN de ocho camiones y pidió cargarlos con una migración. Sabe que el repo es público.
+
+- Migración `0107_vehiculos_vin_flota`: un `UPDATE vehiculos` por camión, que escribe el VIN en la
+  fila de esa patente. **Toca datos**: necesita el visto del PO en el PR.
+- Siete camiones: RCPC20, JLKT54, KZXB64, KZBB26, PLFL57, VFZH68 y JWTH77. El PO dio el séptimo como
+  «Jwth71», patente que no existe en prod, y confirmó que es JWTH77.
+- KFKW23 queda fuera por decisión del PO: no hay un vehículo con esa patente en prod.
+- Cada sentencia escribe solo si la fila no tiene VIN y si ese VIN no está en otra fila. Así no pisa
+  un VIN cargado a mano, no choca con `uq_vehiculos_vin` y repetirla no cambia nada. Donde la
+  patente no existe (staging, bases de prueba) no hace nada.
+- El reverso borra el VIN solo donde la patente y el VIN son los de esta carga.
+
+Criterios:
+
+9. **Dado** un vehículo con una de las siete patentes y sin VIN, **cuando** corren las sentencias de
+   la migración, **entonces** queda con su VIN; un vehículo de otra patente no cambia. **Dado** que
+   corren otra vez, **entonces** no cambian ninguna fila.
+10. **Dado** un vehículo de esas patentes que ya tiene otro VIN, **entonces** lo conserva. **Dado**
+    que el VIN de la carga ya está en otro vehículo, **entonces** la sentencia no falla y no escribe.
+11. **Dado** el reverso, **cuando** corre, **entonces** borra los VIN de la carga y no uno distinto
+    escrito después en esas patentes.
+    `pnpm --filter @booster-ai/api exec vitest run --config vitest.integration.config.ts test/integration/vehiculos-vin-flota.integration.test.ts`
+
+Verificación en prod, tras el release: `SELECT patente, vin FROM vehiculos WHERE vin IS NOT NULL`
+devuelve las siete patentes con su VIN.

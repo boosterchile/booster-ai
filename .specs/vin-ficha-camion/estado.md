@@ -3,9 +3,9 @@
 Actualizado: 2026-12-18
 
 **Objetivo:** la ficha del camión guarda el VIN y propone el fabricante a partir de él.
-**Nivel:** entrega 1 (guardar el VIN) en main (#1354); entrega 2 (fabricante desde el VIN) en código.
-**Siguiente paso:** comprobar la tabla con VIN reales, fusionar la entrega 2 y ver las dos en staging.
-**Te toca:** nada.
+**Nivel:** entregas 1 y 2 en main (#1354, #1363); entrega 3 (carga de siete VIN, migración 0107) en código.
+**Siguiente paso:** fusionar la entrega 3 con el visto del PO, release y ver los siete VIN en prod.
+**Te toca:** tu visto en el PR de la entrega 3: la migración 0107 escribe `vehiculos.vin` en siete filas.
 
 ## Sin verificar
 
@@ -29,3 +29,5 @@ Actualizado: 2026-12-18
   los ocho son válidos; 4 Scania `9BS` → Scania y 3 Mack `1M1` → Mack, igual que la marca en prod.
   En los 4 Scania el carácter 9 es `0` y no cumple el dígito norteamericano (criterio 2).
 - `3HS` (International y Caterpillar en el registro) propone International por decisión del PO.
+- Entrega 3: la 0107 carga RCPC20, JLKT54, KZXB64, KZBB26, PLFL57, VFZH68 y JWTH77. KFKW23 queda fuera:
+  no hay vehículo con esa patente en prod.
