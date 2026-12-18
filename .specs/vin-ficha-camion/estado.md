@@ -3,8 +3,8 @@
 Actualizado: 2026-12-18
 
 **Objetivo:** la ficha del camión guarda el VIN y propone el fabricante a partir de él.
-**Nivel:** entregas 1 (guardar el VIN) y 2 (fabricante desde el VIN) en código.
-**Siguiente paso:** fusionar las dos entregas y verlas en staging.
+**Nivel:** entrega 1 (guardar el VIN) en main (#1354); entrega 2 (fabricante desde el VIN) en código.
+**Siguiente paso:** comprobar la tabla con VIN reales, fusionar la entrega 2 y ver las dos en staging.
 **Te toca:** pasar el VIN real de un camión por fabricante de la flota (criterios 2 y 7).
 
 ## Sin verificar
