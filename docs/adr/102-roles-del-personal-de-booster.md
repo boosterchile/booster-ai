@@ -65,7 +65,7 @@ Los criterios de aceptación 1 a 15 de la spec, cada uno con su test. Los que so
 
 ## Estado de la implementación
 
-Sin implementar al 2026-12-16. Hoy el código no tiene roles del personal, la columna no existe y `requirePlatformAdmin` no acepta un permiso. La spec divide el trabajo en dos PR: (1) el módulo de permisos, la resolución del rol, la opción del guard, la migración y `GET /me`; (2) la gestión de roles en «Personal de Booster». Hasta que el primero esté en producción, la regla que rige en el código es la de `.specs/acceso-panel-plataforma`. El PR de cada entrega actualiza esta sección.
+Entrega 1 de dos en el código al 2026-12-18 (PR #1360); sin desplegar a esa fecha. Existen el módulo de permisos (`packages/shared-schemas/src/domain/rol-personal-booster.ts`), la resolución del rol (`rolPersonalDe` en `apps/api/src/auth/acceso-plataforma.ts`), la opción `permiso` de `requirePlatformAdmin`, la migración `0105_rol_personal_booster.sql` (el tipo, la columna `usuarios.rol_personal_booster`, el rol en las confirmaciones y en las invitaciones, y `administrador` para las cuentas ya marcadas) y `rol_personal_booster` en `GET /me`. El rol se escribe al marcar una cuenta y se borra al quitarle el acceso. Ninguna ruta pide todavía un permiso: el panel responde igual que antes para todo el personal, y el panel no tiene cómo asignar ni cambiar un rol. Falta la entrega 2: `gestionar_personal` en las escrituras de «Personal de Booster», el rol en el alta, el cambio de rol y la regla del último administrador (puntos 6 a 9). El punto 11 llega con la entrega 3 de `.specs/informe-recorrido-descargable`. El PR de cada entrega actualiza esta sección.
 
 ## Consecuencias
 
