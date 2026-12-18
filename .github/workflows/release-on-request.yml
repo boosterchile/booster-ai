@@ -249,14 +249,7 @@ jobs:
             --region=${{ env.GCP_REGION }} \
             --substitutions=_COMMIT_SHA=${{ github.sha }}
       - name: Smoke test — API health
-        run: |
-          for i in 1 2 3; do
-            if curl -fsS "${{ vars.PRODUCTION_URL }}/health"; then
-              echo "✓ API healthy"
-              exit 0
-            fi
-            echo "Attempt $i failed, retrying in 30s..."
-            sleep 30
-          done
-          echo "::error::API health check failed after 3 attempts"
-          exit 1
+        # Contra el host del API (_PUBLIC_API_HOST del pipeline) y exigiendo su
+        # JSON. PRODUCTION_URL es la web, que responde 200 con su index.html en
+        # cualquier ruta: con ella este paso no podía fallar.
+        run: scripts/deploy/smoke_api_health.sh --cloudbuild cloudbuild.production.yaml
