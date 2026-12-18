@@ -1,4 +1,4 @@
-import type { FuenteDetectada } from '@booster-ai/shared-schemas';
+import { type FuenteDetectada, rolTienePermiso } from '@booster-ai/shared-schemas';
 import { Button, FootprintSeal, PressableArea } from '@booster-ai/ui-components';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Download, Loader2, Search } from 'lucide-react';
@@ -566,11 +566,10 @@ const fechaConHora = (iso: string) =>
  */
 export function BloqueRecorrido({ vehiculoId, patente }: { vehiculoId: string; patente: string }) {
   const { data: me } = useMe({ enabled: true });
-  // Solo el rol `administrador` tiene el permiso `descargar_informe_recorrido`
-  // (tabla de D1 de `.specs/roles-personal-booster`). El api decide; esto solo
-  // evita mostrar un botón que respondería 403.
-  const puedeDescargar =
-    me !== undefined && 'user' in me && me.user.rol_personal_booster === 'administrador';
+  // El api decide; esto solo evita mostrar un botón que respondería 403. La
+  // tabla de permisos es la misma que usa el api (`@booster-ai/shared-schemas`).
+  const rol = me !== undefined && 'user' in me ? (me.user.rol_personal_booster ?? null) : null;
+  const puedeDescargar = rol !== null && rolTienePermiso(rol, 'descargar_informe_recorrido');
   const queryClient = useQueryClient();
   const clave = ['platform-admin', 'flota', vehiculoId, 'descargas-recorrido'];
   const descargasQ = useQuery({
@@ -622,7 +621,7 @@ export function BloqueRecorrido({ vehiculoId, patente }: { vehiculoId: string; p
       <h2 id="ficha-recorrido-titulo" className="font-semibold text-neutral-900 text-sm">
         Recorrido
       </h2>
-      {puedeDescargar ? (
+      {me === undefined ? null : puedeDescargar ? (
         <>
           <div className="mt-2 flex flex-wrap items-end gap-3">
             <label className="flex flex-col text-neutral-600 text-xs">

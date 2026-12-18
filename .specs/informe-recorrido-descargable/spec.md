@@ -201,6 +201,7 @@ D8 pide roles para el personal de Booster. Hoy no existen: el acceso al panel es
 - `apps/web/src/routes/vehiculo-historial.tsx` y su test: la frase para el 403 de D11.
 - `apps/api/src/routes/admin-flota-plataforma.ts` y su test: la ruta nueva.
 - `apps/api/test/integration/flota-plataforma.integration.test.ts`: el caso contra Postgres.
+- `apps/api/src/jobs/merge-duplicate-users.ts`: la tabla nueva en su lista de referencias a `usuarios`.
 - `apps/api/src/db/schema.ts` y una migración nueva en `apps/api/drizzle/` (SQL a mano y su entrada en `meta/_journal.json`; el número se fija al poner la rama al día).
 - Entrega 4: una ruta `admin-descargas-recorrido.ts` y una página `platform-admin-descargas-recorrido.tsx`, con sus tests, su registro en `server.ts` y `router.tsx` y su entrada en el panel. Nombres por confirmar al implementar.
 - `apps/web/src/lib/informe-recorrido.ts` (nuevo): el tope de 7 días, sus frases y la descarga, que hoy están en `vehiculo-historial.tsx`.
@@ -217,6 +218,25 @@ D8 pide roles para el personal de Booster. Hoy no existen: el acceso al panel es
 3. **Frase sin permiso.** «Tu rol no permite descargar el informe de recorrido.», en el bloque de la ficha y en la pantalla «Recorrido» dentro de «Entrar como un usuario». Propuesta por el agente; por confirmar con el PO.
 4. **La web decide el botón por el rol.** El bloque muestra el botón si `GET /me` trae `rol_personal_booster: 'administrador'`, que es el único rol con el permiso. El api es quien decide: si la tabla de permisos cambia, la web se ajusta con ella.
 5. **Lista de la ficha.** Las 10 descargas más recientes del camión, con el nombre de quien descargó, la fecha y el rango.
+
+### Revisión independiente de la entrega 3 (2026-12-18)
+
+Un subagente que no escribió el código la revisó contra esta spec. Sin hallazgos bloqueantes.
+
+Corregido:
+
+- La lista de descargas de un camión no tenía span, métrica ni línea de log. Ahora los tiene, con el correo de quien consulta.
+- En la ruta del panel, la query se validaba antes que el acceso: con las fechas mal escritas, quien no tenía el permiso recibía 400 y no su 401 o 403. Ahora el acceso se decide primero.
+- La web comparaba el rol con su nombre. Ahora usa la tabla de permisos de `@booster-ai/shared-schemas`, la misma del api. Mientras no se sabe el rol, el bloque no muestra ni el botón ni la frase.
+- Faltaba comprobar la etiqueta `origen` de la métrica en la ruta de la empresa y el resultado `permiso_requerido`.
+- `apps/api/src/jobs/merge-duplicate-users.ts` no conocía la tabla nueva: fusionar una cuenta con descargas habría fallado al borrarla.
+
+Respondido sin cambio:
+
+- La ruta de la empresa sigue validando la query antes de mirar la sesión, como desde la entrega 1.
+- Dentro de «Entrar como un usuario», la pantalla «Recorrido» sigue mostrando el mapa del camión a todo el personal. D11 reserva la descarga, no la pantalla.
+- `vehiculo_id` y `empresa_id` también llevan `ON DELETE RESTRICT`: el registro no se pierde al borrar un camión o una empresa.
+- Un punto anterior a esta entrega, sobre a qué cuentas se puede entrar como un usuario, se informó al PO fuera del repo.
 
 ### Verificación en staging y en prod
 

@@ -616,6 +616,15 @@ describe('GET /:id/informe-recorrido — descarga desde el panel', () => {
     expect(t.select).not.toHaveBeenCalled();
     const sinSesion = await armar({ usuario: null });
     expect((await sinSesion.a.request(RUTA)).status).toBe(401);
+    // Con las fechas mal escritas el acceso se decide igual, antes de validarlas.
+    const malEscrita = `/${VEHICULO}/informe-recorrido?desde=ayer`;
+    expect((await sinSesion.a.request(malEscrita)).status).toBe(401);
+    const ajeno = await armar({ usuario: { email: 'dueno@transportes.cl' } });
+    expect((await ajeno.a.request(malEscrita)).status).toBe(403);
+    const ops = await armar({ usuario: OPERACIONES });
+    expect((await ops.a.request(malEscrita)).status).toBe(403);
+    const conPermiso = await armar({});
+    expect((await conPermiso.a.request(malEscrita)).status).toBe(400);
   });
 
   it.each([
@@ -672,6 +681,11 @@ describe('GET /:id/descargas-recorrido — las últimas descargas del camión', 
     };
     const res = await (await app(db, operaciones)).request(`/${VEHICULO}/descargas-recorrido`);
     expect(res.status).toBe(200);
+    expect(logger.info).toHaveBeenCalledWith(
+      { adminEmail: 'ops@boosterchile.invalid', vehiculoId: VEHICULO, filas: 1 },
+      'panel de plataforma: descargas del informe de recorrido consultadas',
+    );
+    expect(counterAdd).toHaveBeenCalledWith(1, { vista: 'descargas_recorrido' });
     expect(await res.json()).toEqual({
       descargas: [
         {

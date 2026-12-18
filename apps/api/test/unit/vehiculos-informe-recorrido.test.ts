@@ -19,6 +19,13 @@ vi.mock('@booster-ai/fuel-report', async (original) => {
   };
 });
 
+/** El contador de descargas, para ver con qué etiquetas se cuenta cada resultado. */
+const contador = vi.hoisted(() => ({ add: vi.fn() }));
+vi.mock('../../src/observability/business-metrics.js', async (original) => ({
+  ...(await original<typeof import('../../src/observability/business-metrics.js')>()),
+  getBusinessCounter: () => contador,
+}));
+
 type Entrada = Parameters<FuelReport['informeRecorridoPdf']>[0];
 function ultimaEntrada(): Entrada {
   return entradas.vistas[entradas.vistas.length - 1] as Entrada;
@@ -188,6 +195,10 @@ describe('GET /vehiculos/:id/informe-recorrido', () => {
     expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe('%PDF-');
     expect(ultimaEntrada().puntos).toEqual([]);
     expect(ultimaEntrada().distanciaKm).toBe(0);
+    expect(contador.add).toHaveBeenLastCalledWith(1, {
+      resultado: 'sin_reportes',
+      origen: 'empresa',
+    });
   }, 30_000);
 
   it('más de 7 días → 400 rango_muy_amplio, sin leer nada', async () => {
@@ -297,6 +308,10 @@ describe('GET /vehiculos/:id/informe-recorrido', () => {
       });
       expect(tablas).toEqual([users]);
       expect(filtros[0]).toEqual([ADMIN_ID]);
+      expect(contador.add).toHaveBeenLastCalledWith(1, {
+        resultado: 'permiso_requerido',
+        origen: 'empresa',
+      });
     });
 
     it('quien entró con rol administrador → el PDF', async () => {

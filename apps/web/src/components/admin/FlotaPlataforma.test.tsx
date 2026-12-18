@@ -20,9 +20,11 @@ const entregarAlNavegador = vi.fn();
 vi.mock('../../lib/subir-documento.js', () => ({
   entregarAlNavegador: (blob: Blob, nombre: string) => entregarAlNavegador(blob, nombre),
 }));
-const me = vi.hoisted(() => ({ rol: 'administrador' as string | null }));
+const me = vi.hoisted(() => ({ rol: 'administrador' as string | null, cargando: false }));
 vi.mock('../../hooks/use-me.js', () => ({
-  useMe: () => ({ data: { user: { rol_personal_booster: me.rol } } }),
+  useMe: () => ({
+    data: me.cargando ? undefined : { user: { rol_personal_booster: me.rol } },
+  }),
 }));
 
 const { BloqueRecorrido } = await import('./FlotaPlataforma.js');
@@ -57,6 +59,7 @@ function ponerRango(desde: string, hasta: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   me.rol = 'administrador';
+  me.cargando = false;
   get.mockResolvedValue({ descargas: [] });
 });
 
@@ -111,6 +114,13 @@ describe('bloque «Recorrido» de la ficha de Flota', () => {
     );
     expect(screen.queryByTestId('descargar-informe-recorrido')).toBeNull();
     expect(screen.queryByLabelText('Desde')).toBeNull();
+  });
+
+  it('mientras no se sabe el rol, no muestra ni el botón ni la frase', () => {
+    me.cargando = true;
+    montar();
+    expect(screen.queryByTestId('sin-permiso-informe')).toBeNull();
+    expect(screen.queryByTestId('descargar-informe-recorrido')).toBeNull();
   });
 
   it('lista las últimas descargas con quién y cuándo, también sin el rol', async () => {
