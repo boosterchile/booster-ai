@@ -6,6 +6,8 @@ Desde `.specs/acceso-panel-plataforma/spec.md` (2026-11-09), el acceso al panel 
 
 Tiene acceso al panel la cuenta marcada como personal de Booster y activa, o un correo de la lista de respaldo de Terraform (`booster_platform_admin_emails`). **La lista queda solo para el primer admin**, cuando todavía no hay nadie que pueda usar el panel.
 
+El personal tiene además un rol (ADR-102): Administrador u Operaciones. Un correo de la lista de respaldo es siempre Administrador, y el script de este runbook deja la cuenta con `rol_personal_booster = administrador`. Un alta desde el panel queda como Operaciones.
+
 El orden normal para sumar a una persona es:
 
 1. **Alta en el panel.** Un platform-admin abre `/app/platform-admin/personal`, ingresa correo, nombre completo y RUT, y confirma. La cuenta queda marcada como personal de Booster.

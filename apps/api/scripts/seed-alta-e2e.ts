@@ -109,6 +109,8 @@ async function main(): Promise<void> {
       fullName: 'Admin Alta E2E',
       status: 'activo' as const,
       isPlatformAdmin: true,
+      // ADR-102: el admin del E2E gestiona al personal.
+      rolPersonalBooster: 'administrador' as const,
     };
     const found = await db
       .select({ id: users.id })

@@ -1,4 +1,4 @@
--- Migration 0105 — vehiculos.vin: el VIN en la ficha del camión.
+-- Migration 0106 — vehiculos.vin: el VIN en la ficha del camión.
 -- Spec: .specs/vin-ficha-camion/spec.md (entrega 1; D1 a D5 aceptadas por el
 -- PO el 2026-12-16).
 --
@@ -9,7 +9,7 @@
 -- empresa (D2) y deja convivir a todos los que no lo tienen.
 --
 -- Expand-only (ADR-066): columna nueva nula, ningún dato existente cambia.
--- Reverse manual en drizzle/down/0105_vehiculos_vin.down.sql.
+-- Reverse manual en drizzle/down/0106_vehiculos_vin.down.sql.
 
 ALTER TABLE vehiculos ADD COLUMN IF NOT EXISTS vin varchar(17);
 --> statement-breakpoint

@@ -71,6 +71,15 @@ export const userStatusEnum = pgEnum('estado_usuario', [
   'eliminado',
 ]);
 
+/**
+ * Rol del personal de Booster (ADR-102, migración 0105). Los valores son los
+ * de `rolPersonalBoosterSchema` en shared-schemas.
+ */
+export const rolPersonalBoosterEnum = pgEnum('rol_personal_booster', [
+  'administrador',
+  'operaciones',
+]);
+
 export const membershipRoleEnum = pgEnum('rol_membresia', [
   'dueno',
   'admin',
@@ -748,6 +757,13 @@ export const users = pgTable(
     status: userStatusEnum('estado').notNull().default('pendiente_verificacion'),
     isPlatformAdmin: boolean('es_admin_plataforma').notNull().default(false),
     /**
+     * Rol del personal de Booster (ADR-102). NULL en toda cuenta que no es del
+     * personal. Quién es del personal lo sigue diciendo `es_admin_plataforma`:
+     * una cuenta marcada sin rol entra al panel como `operaciones`. Se escribe
+     * al marcar la cuenta y se borra al desmarcarla.
+     */
+    rolPersonalBooster: rolPersonalBoosterEnum('rol_personal_booster'),
+    /**
      * D9 — Hash scrypt del PIN de activación emitido por el carrier al
      * crear el conductor. Solo presente mientras el `firebase_uid` es
      * placeholder `pending-rut:...`. Se borra al completar el flujo
@@ -984,7 +1000,7 @@ export const vehicles = pgTable(
     model: varchar('modelo', { length: 100 }),
     fuelType: fuelTypeEnum('tipo_combustible'),
     /**
-     * VIN (migración 0105). NULL = no declarado. Se guarda normalizado: 17
+     * VIN (migración 0106). NULL = no declarado. Se guarda normalizado: 17
      * caracteres en mayúsculas, sin I, O ni Q. Único entre los no nulos.
      */
     vin: varchar('vin', { length: 17 }),
@@ -3701,6 +3717,11 @@ export const confirmacionesAccesoBooster = pgTable(
       .references(() => users.id, { onDelete: 'restrict' }),
     creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
     consumidoEn: timestamp('consumido_en', { withTimezone: true }),
+    /**
+     * Rol que la cuenta recibe al confirmar (ADR-102). NULL: `operaciones`.
+     * La confirmación lo lee; el alta todavía no lo escribe.
+     */
+    rol: rolPersonalBoosterEnum('rol'),
   },
   (table) => ({
     pendienteUnica: uniqueIndex('uq_confirmaciones_acceso_booster_pendiente')
@@ -3736,6 +3757,12 @@ export const invitacionesCorreoCuenta = pgTable(
       { onDelete: 'restrict' },
     ),
     creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * Rol con que nace la cuenta de una invitación del personal (ADR-102).
+     * NULL: `operaciones`. Siempre NULL en las invitaciones de otro tipo. La
+     * creación de la cuenta lo lee; la invitación todavía no lo escribe.
+     */
+    rol: rolPersonalBoosterEnum('rol'),
   },
   (table) => ({
     tokenHashUq: uniqueIndex('uq_invitaciones_correo_cuenta_token_hash').on(table.tokenHash),

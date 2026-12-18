@@ -2,7 +2,7 @@ import type { Logger } from '@booster-ai/logger';
 import { mismoRut, profileUpdateInputSchema } from '@booster-ai/shared-schemas';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { correoEnListaRespaldo, tieneAccesoPlataforma } from '../auth/acceso-plataforma.js';
+import { accesoParaRespuesta, correoEnListaRespaldo } from '../auth/acceso-plataforma.js';
 import { config as appConfig } from '../config.js';
 import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
 import type { Db } from '../db/client.js';
@@ -137,6 +137,8 @@ export function createMeRoutes(opts: { db: Db; logger: Logger }) {
             email: claims.email,
             fullName,
             isPlatformAdmin: true,
+            // ADR-102: la lista de respaldo es siempre administrador.
+            rolPersonalBooster: 'administrador',
             status: 'activo',
           })
           .returning();
@@ -296,8 +298,9 @@ export function createMeRoutes(opts: { db: Db; logger: Logger }) {
     }
 
     // La misma regla que `requirePlatformAdmin` (`.specs/acceso-panel-plataforma`
-    // SC1): la web muestra el panel solo a quien el API deja entrar.
-    const isPlatformAdmin = tieneAccesoPlataforma(user, appConfig.BOOSTER_PLATFORM_ADMIN_EMAILS);
+    // SC1): la web muestra el panel solo a quien el API deja entrar. Con el
+    // rol del personal (ADR-102) decide además qué acciones reservadas mostrar.
+    const acceso = accesoParaRespuesta(user, appConfig.BOOSTER_PLATFORM_ADMIN_EMAILS);
 
     return c.json({
       needs_onboarding: false,
@@ -308,7 +311,7 @@ export function createMeRoutes(opts: { db: Db; logger: Logger }) {
         phone: user.phone,
         whatsapp_e164: user.whatsappE164,
         rut: user.rut,
-        is_platform_admin: isPlatformAdmin,
+        ...acceso,
         status: user.status,
         // ADR-035 Wave 4 PR 3 — flag para que el frontend detecte que
         // necesita forzar rotación de clave en el próximo login legacy.
@@ -621,7 +624,7 @@ export function createMeRoutes(opts: { db: Db; logger: Logger }) {
         phone: updated.phone,
         whatsapp_e164: updated.whatsappE164,
         rut: updated.rut,
-        is_platform_admin: tieneAccesoPlataforma(updated, appConfig.BOOSTER_PLATFORM_ADMIN_EMAILS),
+        ...accesoParaRespuesta(updated, appConfig.BOOSTER_PLATFORM_ADMIN_EMAILS),
         status: updated.status,
       },
     });

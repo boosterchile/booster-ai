@@ -740,8 +740,15 @@
     {
       "idx": 105,
       "version": "7",
+      "when": 1782864000450,
+      "tag": "0105_rol_personal_booster",
+      "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
       "when": 1782950400440,
-      "tag": "0105_vehiculos_vin",
+      "tag": "0106_vehiculos_vin",
       "breakpoints": true
     }
   ]

@@ -1,3 +1,4 @@
+import type { RolPersonalBooster } from '@booster-ai/shared-schemas';
 import { useQuery } from '@tanstack/react-query';
 import { ApiError, api, getActiveEmpresaId, setActiveEmpresaId } from '../lib/api-client.js';
 
@@ -73,6 +74,11 @@ export interface MeUser {
   whatsapp_e164: string | null;
   rut: string | null;
   is_platform_admin: boolean;
+  /**
+   * Rol del personal de Booster (ADR-102): `null` si la cuenta no entra al
+   * panel. Opcional para tolerar la respuesta del API anterior a este campo.
+   */
+  rol_personal_booster?: RolPersonalBooster | null;
   status: 'pendiente_verificacion' | 'activo' | 'suspendido' | 'eliminado';
   /**
    * ADR-035 Wave 4 PR 3 — true si el usuario ya seteó su clave numérica

@@ -31,7 +31,7 @@ export function esRutDuplicado(err: unknown): boolean {
   return pgErrorCode(err) === '23505' && pgConstraintName(err) === 'uq_usuarios_rut';
 }
 
-/** Choque contra `uq_vehiculos_vin` (migración 0105). Varios NULL no disparan esto. */
+/** Choque contra `uq_vehiculos_vin` (migración 0106). Varios NULL no disparan esto. */
 export function esVinDuplicado(err: unknown): boolean {
   return pgErrorCode(err) === '23505' && pgConstraintName(err) === 'uq_vehiculos_vin';
 }

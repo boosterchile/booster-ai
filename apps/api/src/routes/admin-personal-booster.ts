@@ -3,6 +3,7 @@ import {
   CONFIRMACION_ACCESO_BOOSTER_MAX_INTENTOS,
   type PersonalBooster,
   type PersonalBoosterErrorCode,
+  ROL_PERSONAL_BOOSTER_SIN_ROL,
   type VinculoPersonalBooster,
   altaPersonalBoosterResponseSchema,
   altaPersonalBoosterSchema,
@@ -370,6 +371,11 @@ export function createAdminPersonalBoosterRoutes(opts: {
                 .update(users)
                 .set({
                   isPlatformAdmin: true,
+                  // ADR-102: el rol se escribe solo cuando el alta otorga el
+                  // acceso. Quien ya es del personal conserva el suyo.
+                  ...(existente.isPlatformAdmin === true
+                    ? {}
+                    : { rolPersonalBooster: ROL_PERSONAL_BOOSTER_SIN_ROL }),
                   ...(codigo === null
                     ? {}
                     : {
@@ -419,6 +425,7 @@ export function createAdminPersonalBoosterRoutes(opts: {
                 activacionVenceEn: venceEn,
                 status: 'pendiente_verificacion',
                 isPlatformAdmin: true,
+                rolPersonalBooster: ROL_PERSONAL_BOOSTER_SIN_ROL,
               })
               .returning({ id: users.id });
             const creado = insertados[0];
@@ -846,6 +853,8 @@ export function createAdminPersonalBoosterRoutes(opts: {
             .update(users)
             .set({
               isPlatformAdmin: false,
+              // ADR-102: sin la marca, la cuenta queda sin rol.
+              rolPersonalBooster: null,
               ...(invalidarCodigo ? { activationPinHash: null, activacionVenceEn: null } : {}),
               updatedAt: new Date(),
             })

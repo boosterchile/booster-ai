@@ -201,6 +201,7 @@ describe('bootstrapPlatformAdmin — reconciliación de la fila usuarios', () =>
     rut: '11111111-1',
     claveNumericaHash: 'hash-existente',
     isPlatformAdmin: true,
+    rolPersonalBooster: 'administrador',
     status: 'activo',
   };
 
@@ -212,6 +213,8 @@ describe('bootstrapPlatformAdmin — reconciliación de la fila usuarios', () =>
     const insertedValues = spies.values.mock.calls[0]?.[0] as Row;
     expect(insertedValues.rut).toBe('11111111-1');
     expect(insertedValues.isPlatformAdmin).toBe(true);
+    // ADR-102: el primer admin es administrador.
+    expect(insertedValues.rolPersonalBooster).toBe('administrador');
     expect(insertedValues.status).toBe('activo');
     expect(verifyClaveNumerica(INPUT.clave, insertedValues.claveNumericaHash as string)).toBe(true);
   });
@@ -231,6 +234,7 @@ describe('bootstrapPlatformAdmin — reconciliación de la fila usuarios', () =>
           rut: null,
           claveNumericaHash: null,
           isPlatformAdmin: false,
+          rolPersonalBooster: null,
           status: 'pendiente_verificacion',
         },
       ],
@@ -238,11 +242,26 @@ describe('bootstrapPlatformAdmin — reconciliación de la fila usuarios', () =>
     const result = await bootstrapPlatformAdmin(baseOpts({ db }));
     expect(result.user).toBe('reconciled');
     const patch = spies.set.mock.calls[0]?.[0] as Row;
+    expect(patch.rolPersonalBooster).toBe('administrador');
     expect(patch.rut).toBe('11111111-1');
     expect(verifyClaveNumerica(INPUT.clave, patch.claveNumericaHash as string)).toBe(true);
     expect(patch.isPlatformAdmin).toBe(true);
     expect(patch.status).toBe('activo');
   });
+
+  it.each([null, 'operaciones'])(
+    'cuenta ya marcada con rol %s → reconcilia el rol a administrador (ADR-102)',
+    async (rol) => {
+      const { db, spies } = makeDbStub({
+        existing: [{ ...EXISTING_BASE, rolPersonalBooster: rol }],
+      });
+      const result = await bootstrapPlatformAdmin(baseOpts({ db }));
+      expect(result.user).toBe('reconciled');
+      const patch = spies.set.mock.calls[0]?.[0] as Row;
+      expect(patch).toEqual(expect.objectContaining({ rolPersonalBooster: 'administrador' }));
+      expect(patch).not.toHaveProperty('isPlatformAdmin');
+    },
+  );
 
   it('clave existente se conserva sin rotateClave y se rota con rotateClave', async () => {
     const noRotate = makeDbStub({ existing: [EXISTING_BASE] });

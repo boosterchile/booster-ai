@@ -17,7 +17,7 @@ Actualizado: 2026-12-16
 ## Detalle
 
 - Spec aceptada por el PO el 2026-12-16, con D1 a D5 como se recomendaban.
-- Entrega 1: migración 0105 (`vehiculos.vin`, `chk_vehiculos_vin`, `uq_vehiculos_vin`), `vin` en alta,
+- Entrega 1: migración 0106 (`vehiculos.vin`, `chk_vehiculos_vin`, `uq_vehiculos_vin`), `vin` en alta,
   edición y lecturas de `/vehiculos`, 409 `vin_duplicado`, campo «VIN (número de chasis)» en el formulario.
 - La validación es solo de forma: el dígito verificador no aplica a camiones europeos.
 - El VIN no trae la capacidad del estanque; 13 de 19 vehículos siguen sin declararla.

@@ -1,4 +1,4 @@
--- REVERSE-SQL MANUAL — 0105_vehiculos_vin
+-- REVERSE-SQL MANUAL — 0106_vehiculos_vin
 -- Expand-only: columna nueva nula. Bajarla PIERDE los VIN guardados. Antes de
 -- aplicarlo, respaldar `id` y `vin` de `vehiculos`. Nada más depende de ella.
 
