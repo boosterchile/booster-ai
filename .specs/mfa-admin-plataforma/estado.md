@@ -1,12 +1,12 @@
 # MFA (TOTP) para admins de plataforma: estado
 
-Actualizado: 2026-12-16
+Actualizado: 2026-12-17
 
 **Objetivo:** segundo factor TOTP para los admins del panel; opcional, y exigible con un flag apagado por defecto.
-**Nivel:** prod (#1329); TOTP habilitado el 2026-12-14. El PO encendió el flag el 12-16 y lo vuelve a apagar.
+**Nivel:** prod (#1329); TOTP habilitado el 2026-12-14. Flag en `false` en el api de prod (leído por el PO con gcloud el 12-16 22:02).
 **Decisión del PO (2026-12-16):** opcional. El flag `mfa_admin_plataforma_obligatorio` queda apagado.
-**Siguiente paso:** release de la pantalla «Mi perfil» del panel (SC16); después, cada admin se enrola si quiere.
-**Te toca (PO):** apagar el flag en prod. Para exigirlo algún día: runbook, pasos 4 a 6.
+**Siguiente paso:** ninguno; cada admin enciende el interruptor si quiere.
+**Te toca (PO):** nada. Para exigirlo algún día: runbook, pasos 4 a 6.
 
 ## Hecho
 
@@ -18,7 +18,8 @@ Actualizado: 2026-12-16
 - web: la sección de dos pasos es solo para admins; cambiar o vincular contraseña pide el código si hay TOTP.
 - Revisión independiente hecha; hallazgos aplicados (ver decision log de la spec).
 - `pnpm run ci` completo: rc=0.
-- web: «Mi perfil» en la cabecera del panel abre una pantalla del panel con datos y dos pasos (SC15-16, 2026-12-16; en main, sin release).
+- web: «Mi perfil» en la cabecera del panel abre una pantalla del panel con datos y dos pasos (SC15-16; en prod desde el 2026-12-16 20:59, solicitud #1348).
+- web: la verificación en dos pasos es un interruptor; apagarlo confirma y avisa que reactivarla pide QR nuevo (SC17; en prod desde el 2026-12-17 09:05, solicitud #1357).
 - runbook: `docs/runbooks/mfa-admin-plataforma.md` (orden de activación y recuperación).
 
 ## Aplicado (2026-12-14)

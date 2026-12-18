@@ -531,6 +531,8 @@ describe('POST /admin/personal-booster — alta (SC2)', () => {
     expect(u.fullName).toBe('Ana Soto');
     expect(u.rut).toBe(RUT);
     expect(u.isPlatformAdmin).toBe(true);
+    // ADR-102: el alta escribe el rol al marcar; sin rol pedido, operaciones.
+    expect(u.rolPersonalBooster).toBe('operaciones');
     expect(u.status).toBe('pendiente_verificacion');
     expect(u.claveNumericaHash).toBeUndefined();
     // Solo el hash: el código en claro no se guarda.
@@ -594,6 +596,8 @@ describe('POST /admin/personal-booster — persona que ya existe (SC3)', () => {
     expect(d.updates).toHaveLength(1);
     const cambios = d.updates[0] as Record<string, unknown>;
     expect(cambios.isPlatformAdmin).toBe(true);
+    // ADR-102: la cuenta no era del personal; al marcarla recibe operaciones.
+    expect(cambios.rolPersonalBooster).toBe('operaciones');
     for (const campo of [
       'activationPinHash',
       'activacionVenceEn',
@@ -721,6 +725,8 @@ describe('POST /admin/personal-booster — persona que ya existe (SC3)', () => {
     expect(cambios.isPlatformAdmin).toBe(true);
     expect(cambios).not.toHaveProperty('activationPinHash');
     expect(cambios).not.toHaveProperty('activacionVenceEn');
+    // ADR-102: repetir el alta de quien ya es del personal no toca su rol.
+    expect(cambios).not.toHaveProperty('rolPersonalBooster');
   });
 
   it('provisoria sin código: emite el primero con su plazo de 7 días', async () => {
@@ -1648,6 +1654,8 @@ describe('POST /admin/personal-booster/:userId/quitar-acceso (SC4)', () => {
     expect(d.updates).toHaveLength(1);
     const cambios = d.updates[0] as Record<string, unknown>;
     expect(cambios.isPlatformAdmin).toBe(false);
+    // ADR-102: al desmarcar, la cuenta queda sin rol.
+    expect(cambios.rolPersonalBooster).toBeNull();
     // Una cuenta activa conserva su clave: solo pierde el acceso al panel.
     for (const campo of ['activationPinHash', 'activacionVenceEn', 'claveNumericaHash', 'status']) {
       expect(cambios).not.toHaveProperty(campo);

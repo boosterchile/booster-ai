@@ -4,9 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FactorEnrolado } from '../../lib/two-factor.js';
 
 /**
- * `.specs/mfa-admin-plataforma` SC10–SC11 — sección «Verificación en dos
- * pasos» de `/app/perfil`: enrolamiento TOTP con QR y clave, y el aviso cuando
- * el api pidió el segundo factor (`?mfa=requerido`).
+ * `.specs/mfa-admin-plataforma` SC10, SC11 y SC17 — sección «Verificación en
+ * dos pasos»: un interruptor que, al encenderse, enrola la app TOTP con QR y
+ * clave, y al apagarse (tras confirmar) quita el factor; y el aviso cuando el
+ * api pidió el segundo factor (`?mfa=requerido`).
  */
 
 const listarFactoresMock = vi.fn((): FactorEnrolado[] => []);
@@ -37,6 +38,8 @@ const FAKE_AUTH = { __test__: 'override' } as unknown as Auth;
 const SECRETO = { secretKey: 'JBSWY3DPEHPK3PXP' } as unknown as TotpSecret;
 const URL_QR = 'otpauth://totp/Booster:ana@boosterchile.com?secret=JBSWY3DPEHPK3PXP&issuer=Booster';
 const TOTP: FactorEnrolado = { uid: 'f1', displayName: 'App autenticadora', factorId: 'totp' };
+const TOTP_2: FactorEnrolado = { uid: 'f2', displayName: 'Otra app', factorId: 'totp' };
+const SMS: FactorEnrolado = { uid: 's1', displayName: null, factorId: 'phone' };
 
 const cerrarSesion = vi.fn(async () => undefined);
 
@@ -54,8 +57,12 @@ async function abrirEnrolamiento() {
     urlQr: URL_QR,
   });
   renderSeccion();
-  fireEvent.click(screen.getByRole('button', { name: 'Configurar app autenticadora' }));
+  fireEvent.click(interruptor());
   await screen.findByText('JBSWY3DPEHPK3PXP');
+}
+
+function interruptor() {
+  return screen.getByRole('switch', { name: 'Verificación en dos pasos' });
 }
 
 beforeEach(() => {
@@ -63,28 +70,47 @@ beforeEach(() => {
   listarFactoresMock.mockReturnValue([]);
 });
 
-describe('TwoFactorSection — estado', () => {
-  it('sin factores: explica y ofrece configurar la app; no hay SMS', () => {
+describe('TwoFactorSection — interruptor (SC17)', () => {
+  it('sin factores: interruptor apagado, «Desactivada»; no hay SMS ni botón aparte', () => {
     renderSeccion();
     expect(screen.getByRole('heading', { name: 'Verificación en dos pasos' })).toBeInTheDocument();
-    expect(screen.getByText(/Todavía no tienes una app autenticadora/)).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'Configurar app autenticadora' }),
-    ).toBeInTheDocument();
+    expect(interruptor()).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByText('Desactivada')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Configurar app autenticadora' })).toBeNull();
     expect(screen.queryByText(/SMS/)).toBeNull();
   });
 
-  it('con factor TOTP: lo lista con «Quitar» y no ofrece configurar otro', () => {
+  it('con factor TOTP: interruptor encendido, «Activada», sin lista ni «Quitar»', () => {
     listarFactoresMock.mockReturnValue([TOTP]);
     renderSeccion();
-    expect(screen.getByText('App autenticadora')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Quitar' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Configurar app autenticadora' })).toBeNull();
+    expect(interruptor()).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByText('Activada')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Quitar' })).toBeNull();
   });
 
   it('lee los factores del Auth recibido', () => {
     renderSeccion();
     expect(listarFactoresMock).toHaveBeenCalledWith(FAKE_AUTH);
+  });
+
+  it('mientras se configura, el interruptor queda deshabilitado y el foco va al código', async () => {
+    await abrirEnrolamiento();
+    expect(interruptor()).toBeDisabled();
+    expect(screen.getByLabelText('Código de 6 dígitos')).toHaveFocus();
+  });
+
+  it('mientras se genera el secreto, el interruptor queda deshabilitado y ocupado', () => {
+    iniciarEnrolamientoTotpMock.mockReturnValueOnce(new Promise(() => undefined));
+    renderSeccion();
+    fireEvent.click(interruptor());
+    expect(interruptor()).toBeDisabled();
+    expect(interruptor()).toHaveAttribute('aria-busy', 'true');
+  });
+
+  it('un factor SMS de antes también cuenta como activada', () => {
+    listarFactoresMock.mockReturnValue([SMS]);
+    renderSeccion();
+    expect(interruptor()).toHaveAttribute('aria-checked', 'true');
   });
 });
 
@@ -128,7 +154,7 @@ describe('TwoFactorSection — enrolamiento (SC10)', () => {
       secreto: SECRETO,
       codigo: '123456',
     });
-    expect(screen.getByText('App autenticadora')).toBeInTheDocument();
+    expect(interruptor()).toHaveAttribute('aria-checked', 'true');
     expect(screen.queryByText('JBSWY3DPEHPK3PXP')).toBeNull();
   });
 
@@ -147,9 +173,8 @@ describe('TwoFactorSection — enrolamiento (SC10)', () => {
     await abrirEnrolamiento();
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
     expect(screen.queryByText('JBSWY3DPEHPK3PXP')).toBeNull();
-    expect(
-      screen.getByRole('button', { name: 'Configurar app autenticadora' }),
-    ).toBeInTheDocument();
+    expect(interruptor()).toHaveAttribute('aria-checked', 'false');
+    expect(interruptor()).toBeEnabled();
   });
 
   it('correo sin verificar → ofrece enviar el correo de verificación', async () => {
@@ -159,7 +184,7 @@ describe('TwoFactorSection — enrolamiento (SC10)', () => {
     });
     enviarVerificacionCorreoMock.mockResolvedValueOnce({ ok: true });
     renderSeccion();
-    fireEvent.click(screen.getByRole('button', { name: 'Configurar app autenticadora' }));
+    fireEvent.click(interruptor());
     expect(await screen.findByRole('alert')).toHaveTextContent(/verifica tu correo/);
     fireEvent.click(screen.getByRole('button', { name: 'Enviar correo de verificación' }));
     expect(await screen.findByText(/Te enviamos el enlace/)).toBeInTheDocument();
@@ -169,30 +194,93 @@ describe('TwoFactorSection — enrolamiento (SC10)', () => {
   it('sesión antigua → ofrece cerrar sesión', async () => {
     iniciarEnrolamientoTotpMock.mockResolvedValueOnce({ ok: false, motivo: 'sesion_antigua' });
     renderSeccion();
-    fireEvent.click(screen.getByRole('button', { name: 'Configurar app autenticadora' }));
+    fireEvent.click(interruptor());
     expect(await screen.findByRole('alert')).toHaveTextContent(/cierra sesión/);
     fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }));
     await waitFor(() => expect(cerrarSesion).toHaveBeenCalledTimes(1));
   });
 });
 
-describe('TwoFactorSection — quitar', () => {
-  it('quita el factor y refresca', async () => {
+describe('TwoFactorSection — apagar (SC17)', () => {
+  it('apagar pide confirmar y avisa que habrá que escanear un QR nuevo', () => {
+    listarFactoresMock.mockReturnValue([TOTP]);
+    renderSeccion();
+    fireEvent.click(interruptor());
+    expect(screen.getByText(/escanear un código QR nuevo/)).toBeInTheDocument();
+    expect(quitarFactorMock).not.toHaveBeenCalled();
+    expect(interruptor()).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('la confirmación toma el foco y el interruptor sigue usable', () => {
+    listarFactoresMock.mockReturnValue([TOTP]);
+    renderSeccion();
+    fireEvent.click(interruptor());
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mantener activada' })).toHaveFocus();
+    expect(interruptor()).toBeEnabled();
+    fireEvent.click(interruptor());
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('«Mantener activada» cierra la confirmación sin quitar nada', () => {
+    listarFactoresMock.mockReturnValue([TOTP]);
+    renderSeccion();
+    fireEvent.click(interruptor());
+    fireEvent.click(screen.getByRole('button', { name: 'Mantener activada' }));
+    expect(screen.queryByText(/escanear un código QR nuevo/)).toBeNull();
+    expect(quitarFactorMock).not.toHaveBeenCalled();
+    expect(interruptor()).toBeEnabled();
+  });
+
+  it('con dos factores (TOTP y SMS) los quita todos', async () => {
+    listarFactoresMock.mockReturnValue([TOTP, SMS]);
+    quitarFactorMock.mockResolvedValue({ ok: true });
+    renderSeccion();
+    fireEvent.click(interruptor());
+    listarFactoresMock.mockReturnValue([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Desactivar' }));
+    expect(
+      await screen.findByText(/Desactivaste la verificación en dos pasos/),
+    ).toBeInTheDocument();
+    expect(quitarFactorMock).toHaveBeenCalledTimes(2);
+    expect(quitarFactorMock).toHaveBeenCalledWith({ auth: FAKE_AUTH, factorUid: 's1' });
+  });
+
+  it('falla a medias → dice que quitó una parte y sigue encendido', async () => {
+    listarFactoresMock.mockReturnValue([TOTP, TOTP_2]);
+    quitarFactorMock
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({ ok: false, motivo: 'desconocido' });
+    renderSeccion();
+    fireEvent.click(interruptor());
+    listarFactoresMock.mockReturnValue([TOTP_2]);
+    fireEvent.click(screen.getByRole('button', { name: 'Desactivar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Quitamos parte/);
+    expect(interruptor()).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('«Desactivar» quita el factor, apaga el interruptor y lo confirma', async () => {
     listarFactoresMock.mockReturnValue([TOTP]);
     quitarFactorMock.mockResolvedValueOnce({ ok: true });
     renderSeccion();
+    fireEvent.click(interruptor());
     listarFactoresMock.mockReturnValue([]);
-    fireEvent.click(screen.getByRole('button', { name: 'Quitar' }));
-    expect(await screen.findByText('Quitaste la app autenticadora.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Desactivar' }));
+    expect(
+      await screen.findByText(/Desactivaste la verificación en dos pasos/),
+    ).toBeInTheDocument();
     expect(quitarFactorMock).toHaveBeenCalledWith({ auth: FAKE_AUTH, factorUid: 'f1' });
+    expect(interruptor()).toHaveAttribute('aria-checked', 'false');
   });
 
-  it('falla al quitar → mensaje', async () => {
+  it('falla al desactivar → mensaje y el interruptor sigue encendido', async () => {
     listarFactoresMock.mockReturnValue([TOTP]);
     quitarFactorMock.mockResolvedValueOnce({ ok: false, motivo: 'sesion_antigua' });
     renderSeccion();
-    fireEvent.click(screen.getByRole('button', { name: 'Quitar' }));
+    fireEvent.click(interruptor());
+    fireEvent.click(screen.getByRole('button', { name: 'Desactivar' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/cierra sesión/);
+    expect(interruptor()).toHaveAttribute('aria-checked', 'true');
   });
 });
 

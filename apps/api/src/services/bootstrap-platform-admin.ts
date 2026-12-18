@@ -238,7 +238,7 @@ export async function bootstrapPlatformAdmin(opts: {
 
     if (!existing) {
       note(
-        `fila usuarios creada: rut=${rut}, is_platform_admin=true, status=activo, clave seteada`,
+        `fila usuarios creada: rut=${rut}, is_platform_admin=true, rol_personal_booster=administrador, status=activo, clave seteada`,
       );
       if (dryRun) {
         return { user: 'created' as const, userId: null };
@@ -252,6 +252,8 @@ export async function bootstrapPlatformAdmin(opts: {
           rut,
           claveNumericaHash: hashClaveNumerica(input.clave),
           isPlatformAdmin: true,
+          // ADR-102: el primer admin es administrador.
+          rolPersonalBooster: 'administrador',
           status: 'activo',
         })
         .returning({ id: users.id });
@@ -288,6 +290,12 @@ export async function bootstrapPlatformAdmin(opts: {
     if (!existing.isPlatformAdmin) {
       patch.isPlatformAdmin = true;
       note('is_platform_admin corregido a true');
+    }
+    if (existing.rolPersonalBooster !== 'administrador') {
+      patch.rolPersonalBooster = 'administrador';
+      note(
+        `rol_personal_booster corregido ${existing.rolPersonalBooster ?? 'NULL'} → administrador`,
+      );
     }
     if (existing.status !== 'activo') {
       patch.status = 'activo';

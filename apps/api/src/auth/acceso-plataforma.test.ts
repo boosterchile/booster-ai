@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  accesoParaRespuesta,
   correoEnListaRespaldo,
   cuentaGestionadaPorBooster,
+  cuentaTienePermiso,
+  rolPersonalDe,
   tieneAccesoPlataforma,
 } from './acceso-plataforma.js';
 
@@ -111,5 +114,178 @@ describe('cuentaGestionadaPorBooster (SC7)', () => {
       }),
     ).toBe(false);
     expect(cuentaGestionadaPorBooster({ cuenta: null, lista: LISTA })).toBe(false);
+  });
+});
+
+/**
+ * `.specs/roles-personal-booster/spec.md`, criterios 2 y 12 (ADR-102). La
+ * referencia es la regla escrita en D3 y D5: la lista de respaldo es siempre
+ * administrador; la cuenta marcada y activa tiene su rol, u operaciones si no
+ * tiene; cualquier otra no es del personal.
+ */
+describe('rolPersonalDe (roles-personal-booster, criterio 2)', () => {
+  it.each([
+    {
+      caso: 'marcada y activa con rol administrador',
+      cuenta: { isPlatformAdmin: true, status: 'activo', rolPersonalBooster: 'administrador' },
+      rol: 'administrador',
+    },
+    {
+      caso: 'marcada y activa con rol operaciones',
+      cuenta: { isPlatformAdmin: true, status: 'activo', rolPersonalBooster: 'operaciones' },
+      rol: 'operaciones',
+    },
+    {
+      caso: 'marcada y activa sin rol (la marcó la revisión anterior)',
+      cuenta: { isPlatformAdmin: true, status: 'activo', rolPersonalBooster: null },
+      rol: 'operaciones',
+    },
+    {
+      caso: 'marcada y activa, rol ausente',
+      cuenta: { isPlatformAdmin: true, status: 'activo' },
+      rol: 'operaciones',
+    },
+    {
+      caso: 'marcada y suspendida con rol administrador',
+      cuenta: { isPlatformAdmin: true, status: 'suspendido', rolPersonalBooster: 'administrador' },
+      rol: null,
+    },
+    {
+      caso: 'sin marca, con un rol guardado',
+      cuenta: { isPlatformAdmin: false, status: 'activo', rolPersonalBooster: 'administrador' },
+      rol: null,
+    },
+    {
+      caso: 'sin marca y sin rol',
+      cuenta: { isPlatformAdmin: false, status: 'activo', rolPersonalBooster: null },
+      rol: null,
+    },
+  ] as const)('$caso → $rol', ({ cuenta, rol }) => {
+    expect(rolPersonalDe({ ...cuenta, email: 'ana@boosterchile.com' }, LISTA)).toBe(rol);
+  });
+
+  it.each([
+    { caso: 'sin marca', cuenta: { isPlatformAdmin: false, status: 'activo' } },
+    {
+      caso: 'marcada con rol operaciones',
+      cuenta: { isPlatformAdmin: true, status: 'activo', rolPersonalBooster: 'operaciones' },
+    },
+    {
+      caso: 'marcada y suspendida',
+      cuenta: { isPlatformAdmin: true, status: 'suspendido', rolPersonalBooster: 'operaciones' },
+    },
+  ] as const)('correo de la lista de respaldo, $caso → administrador', ({ cuenta }) => {
+    expect(rolPersonalDe({ ...cuenta, email: ' DEV@boosterchile.com' }, LISTA)).toBe(
+      'administrador',
+    );
+  });
+
+  it('un rol guardado que no existe no da permisos: cuenta como operaciones', () => {
+    expect(
+      rolPersonalDe(
+        {
+          isPlatformAdmin: true,
+          status: 'activo',
+          email: 'ana@boosterchile.com',
+          rolPersonalBooster: 'superadmin',
+        },
+        LISTA,
+      ),
+    ).toBe('operaciones');
+  });
+
+  it('tieneAccesoPlataforma es «tiene un rol» para toda la tabla de marca, estado y lista', () => {
+    for (const marca of [true, false, null, undefined]) {
+      for (const estado of ['activo', 'suspendido', 'eliminado', 'pendiente_verificacion', null]) {
+        for (const email of ['ana@boosterchile.com', 'dev@boosterchile.com', null]) {
+          for (const rol of ['administrador', 'operaciones', null]) {
+            const cuenta = {
+              isPlatformAdmin: marca,
+              status: estado,
+              email,
+              rolPersonalBooster: rol,
+            };
+            const esperado = (marca === true && estado === 'activo') || email === LISTA[0];
+            expect(tieneAccesoPlataforma(cuenta, LISTA)).toBe(esperado);
+            expect(rolPersonalDe(cuenta, LISTA) !== null).toBe(esperado);
+          }
+        }
+      }
+    }
+  });
+});
+
+describe('cuentaTienePermiso', () => {
+  const admin = { isPlatformAdmin: true, status: 'activo', rolPersonalBooster: 'administrador' };
+  const operaciones = {
+    isPlatformAdmin: true,
+    status: 'activo',
+    rolPersonalBooster: 'operaciones',
+  };
+
+  it('un administrador tiene los dos permisos; operaciones, ninguno', () => {
+    for (const permiso of ['gestionar_personal', 'descargar_informe_recorrido'] as const) {
+      expect(cuentaTienePermiso({ ...admin, email: 'a@boosterchile.com' }, LISTA, permiso)).toBe(
+        true,
+      );
+      expect(
+        cuentaTienePermiso({ ...operaciones, email: 'o@boosterchile.com' }, LISTA, permiso),
+      ).toBe(false);
+    }
+  });
+
+  it('quien no es del personal no tiene permisos, aunque guarde un rol', () => {
+    expect(
+      cuentaTienePermiso(
+        { ...admin, isPlatformAdmin: false, email: 'x@empresa.cl' },
+        LISTA,
+        'descargar_informe_recorrido',
+      ),
+    ).toBe(false);
+    expect(
+      cuentaTienePermiso(
+        { ...admin, status: 'suspendido', email: 'x@boosterchile.com' },
+        LISTA,
+        'descargar_informe_recorrido',
+      ),
+    ).toBe(false);
+  });
+
+  it('un correo de la lista de respaldo tiene todos los permisos', () => {
+    expect(
+      cuentaTienePermiso(
+        { ...operaciones, email: 'dev@boosterchile.com' },
+        LISTA,
+        'gestionar_personal',
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('accesoParaRespuesta (campos de `user` en GET /me)', () => {
+  it('entrega is_platform_admin y rol_personal_booster con la misma regla', () => {
+    expect(
+      accesoParaRespuesta(
+        {
+          isPlatformAdmin: true,
+          status: 'activo',
+          email: 'ana@boosterchile.com',
+          rolPersonalBooster: 'administrador',
+        },
+        LISTA,
+      ),
+    ).toEqual({ is_platform_admin: true, rol_personal_booster: 'administrador' });
+    expect(
+      accesoParaRespuesta(
+        { isPlatformAdmin: true, status: 'activo', email: 'ana@boosterchile.com' },
+        LISTA,
+      ),
+    ).toEqual({ is_platform_admin: true, rol_personal_booster: 'operaciones' });
+    expect(
+      accesoParaRespuesta(
+        { isPlatformAdmin: false, status: 'activo', email: 'juan@empresa.cl' },
+        LISTA,
+      ),
+    ).toEqual({ is_platform_admin: false, rol_personal_booster: null });
   });
 });
