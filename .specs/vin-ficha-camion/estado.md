@@ -5,12 +5,11 @@ Actualizado: 2026-12-18
 **Objetivo:** la ficha del camión guarda el VIN y propone el fabricante a partir de él.
 **Nivel:** entrega 1 (guardar el VIN) en main (#1354); entrega 2 (fabricante desde el VIN) en código.
 **Siguiente paso:** comprobar la tabla con VIN reales, fusionar la entrega 2 y ver las dos en staging.
-**Te toca:** pasar el VIN real de un camión por fabricante de la flota (criterios 2 y 7).
+**Te toca:** decidir si `3HS` propone International, y si los VIN reales se escriben en los tests (repo público).
 
 ## Sin verificar
 
-- Criterio 2 con un VIN real: el test usa uno sintético cuyo noveno carácter no cumple el dígito norteamericano.
-- Criterio 7 con VIN reales: la tabla de fabricantes sale del registro público, sin comprobar contra la flota.
+- Criterio 7 para Volvo, Freightliner, Hino, Hyundai y Chevrolet: sin VIN real; esos códigos salen solo del registro.
 - Las entregas 1 y 2 en staging (§9 de la spec) y el formulario visto en un navegador.
 - Los números de elemento del VIN en Teltonika (256 y 325 son de memoria del agente).
 - ISO 3779 y 3780: lo dicho en §3 de la spec es conocimiento general, sin la norma abierta.
@@ -26,3 +25,7 @@ Actualizado: 2026-12-18
   marca con el botón «Usar <fabricante>» o avisa si no coincide. El servidor no cambia la marca.
 - Códigos que nombran varias marcas quedan fuera de la tabla (`JAL`, `1HS`, `1HT`, `3HS`, `3HT`, `KMF`,
   `VG6`): con ellos no hay propuesta. Los Chevrolet hechos por Isuzu desde 2016 usan `JAL`.
+- 2026-12-18, ocho VIN reales que pasó el PO, corridos a mano contra el código (no quedan en el repo):
+  los ocho son válidos; 4 Scania `9BS` → Scania y 3 Mack `1M1` → Mack, igual que la marca en prod.
+  En los 4 Scania el carácter 9 es `0` y no cumple el dígito norteamericano (criterio 2).
+- El International (`3HS`) da `null`: la fila del registro nombra también a Caterpillar.
