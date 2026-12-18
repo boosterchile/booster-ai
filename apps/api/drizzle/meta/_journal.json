@@ -750,6 +750,13 @@
       "when": 1782950400440,
       "tag": "0106_vehiculos_vin",
       "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1783036800440,
+      "tag": "0107_vehiculos_vin_flota",
+      "breakpoints": true
     }
   ]
 }
