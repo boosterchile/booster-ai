@@ -754,8 +754,15 @@
     {
       "idx": 107,
       "version": "7",
-      "when": 1783036800460,
-      "tag": "0107_descargas_informe_recorrido",
+      "when": 1783036800440,
+      "tag": "0107_vehiculos_vin_flota",
+      "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1783123200460,
+      "tag": "0108_descargas_informe_recorrido",
       "breakpoints": true
     }
   ]

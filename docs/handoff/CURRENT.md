@@ -9,6 +9,7 @@ Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`opera
 
 | Frente | Nivel | Te toca | Detalle |
 |---|---|---|---|
+| Alerta de choque sin ruido | main (#1365), release pedido | aprobar el release; `apply` después | [estado](../../.specs/alerta-choque-sin-ruido/estado.md) |
 | Combustible | prod (v12) | resolver 3 desviaciones (D3) | [estado](../../.specs/combustible/estado.md) |
 | Cambio de cuenta (#1296) | main, desplegado sin ver | nada | [estado](../../.specs/cambio-de-cuenta-mismo-navegador/estado.md) |
 | Despliegue endurecido (#1327) | prod, runbook completo | — | [estado](../../.specs/despliegue-endurecido/estado.md) |
@@ -32,7 +33,7 @@ Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`opera
 | Alta desde el panel | main, condición 1 sin cumplir | nada | [estado](../../.specs/alta-desde-panel-admin/estado.md) |
 | Ruta, parada y servicio | spec aceptada, sin código | nada | [estado](../../.specs/ruta-parada-servicio/estado.md) |
 | Informe de recorrido (#1338, #1340) | 1–2 en prod sin ver; entrega 3 en código | entrega 4 | [estado](../../.specs/informe-recorrido-descargable/estado.md) |
-| VIN en la ficha del camión | entrega 1 en código | pasar el VIN de un Scania | [estado](../../.specs/vin-ficha-camion/estado.md) |
+| VIN en la ficha del camión | entregas 1 y 2 en main; carga de 7 VIN en código | visto en el PR | [estado](../../.specs/vin-ficha-camion/estado.md) |
 | Roles del personal de Booster | entrega 1 en PR (regla, guard, migración 0105) | entrega 2 | [estado](../../.specs/roles-personal-booster/estado.md) |
 | Programa TRL 10 | 11 de 30 criterios | E2 a E8 | [estado](../../.specs/trl10/estado.md) |
 

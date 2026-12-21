@@ -5,6 +5,8 @@ import {
   MENSAJE_VIN,
   bodyTypeSchema,
   chileanPlateSchema,
+  fabricanteDesdeVin,
+  marcaCoincideConFabricante,
   normalizarVin,
   normalizePlate,
   teltonikaImeiSchema,
@@ -1033,6 +1035,8 @@ function VehicleForm({
     register,
     handleSubmit,
     setError,
+    setFocus,
+    setValue,
     watch,
     formState: { errors, submitCount },
   } = useForm<VehicleFormValues>({
@@ -1043,6 +1047,16 @@ function VehicleForm({
   useScrollToFirstError(errors, submitCount);
 
   const vehicleStatus = watch('vehicle_status');
+
+  // `.specs/vin-ficha-camion` entrega 2: el VIN propone la marca; no la cambia solo.
+  const marcaEscrita = watch('brand').trim();
+  const fabricanteVin = fabricanteDesdeVin(watch('vin'));
+  const proponerMarca = !disabled && fabricanteVin !== null && marcaEscrita === '';
+  const avisoMarca =
+    !disabled &&
+    fabricanteVin !== null &&
+    marcaEscrita !== '' &&
+    !marcaCoincideConFabricante(marcaEscrita, fabricanteVin);
 
   /**
    * Validación cliente completa: patente (schema compartido) + rangos
@@ -1278,6 +1292,28 @@ function VehicleForm({
               />
             )}
           />
+
+          {proponerMarca && (
+            <output className="flex flex-wrap items-center gap-2 text-neutral-700 text-sm sm:col-span-2">
+              <span>El VIN corresponde a {fabricanteVin}.</span>
+              <Button
+                variant="secondary"
+                type="button"
+                onClick={() => {
+                  setValue('brand', fabricanteVin, { shouldDirty: true });
+                  // El botón se desmonta al aceptar: el foco pasa a «Marca».
+                  setFocus('brand');
+                }}
+              >
+                Usar {fabricanteVin}
+              </Button>
+            </output>
+          )}
+          {avisoMarca && (
+            <output className="text-amber-800 text-sm sm:col-span-2">
+              El VIN corresponde a {fabricanteVin}. Revisa la marca.
+            </output>
+          )}
         </div>
 
         <label className="flex items-start gap-3 rounded-md border border-neutral-200 bg-neutral-50 p-3 text-sm">

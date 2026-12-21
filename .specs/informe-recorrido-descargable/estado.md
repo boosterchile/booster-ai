@@ -11,7 +11,7 @@ Actualizado: 2026-12-18.
 - Entrega 1 (#1338): función de tramos, modelo y PDF en `packages/fuel-report`; ruta `GET /vehiculos/:id/informe-recorrido` (hasta 7 días) con span y métrica.
 - Entrega 2 (#1340): botón «Descargar informe» en la pantalla «Recorrido», desactivado con su frase sobre 7 días.
 - Release (#1342): los 8 servicios de prod en `0a57db13`, `/health` y `/ready` en 200, sin ERROR nuevo en el api.
-- Entrega 3 (#1350): descarga desde la ficha de «Flota» para quien tiene el permiso `descargar_informe_recorrido` (ADR-102), tabla `descargas_informe_recorrido` (migración 0107), lista de las últimas descargas en la ficha, y el permiso dentro de «Entrar como un usuario» (D11).
+- Entrega 3 (#1350): descarga desde la ficha de «Flota» para quien tiene el permiso `descargar_informe_recorrido` (ADR-102), tabla `descargas_informe_recorrido` (migración 0108), lista de las últimas descargas en la ficha, y el permiso dentro de «Entrar como un usuario» (D11).
 
 ## Falta
 

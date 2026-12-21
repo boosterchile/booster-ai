@@ -4,7 +4,7 @@
 - **Servicio Cloud Run**: `booster-ai-telemetry-processor` · región `southamerica-west1` · project `booster-ai-494222` · `ingress = INTERNAL_ONLY`, `public = false`.
 - **Naturaleza**: **consumer Pub/Sub pull** (StreamingPull dentro del container, NO request-driven). Entrypoint `apps/telemetry-processor/src/main.ts`. Expone sólo un health probe HTTP en `/health` (puerto 8080) para la liveness de Cloud Run. Consume **dos** subscriptions:
   1. `telemetry-events-processor-sub` → records AVL individuales → `persistRecord()` → Postgres `telemetria_puntos` (dedup natural por `UNIQUE(imei, timestamp_device)`). De paso emite eventos panic (`Unplug`/`GnssJamming`) y green-driving.
-  2. `crash-traces-processor-sub` → packet de crash completo → `persistCrashTrace()` → GCS (`{project}-crash-traces-{env}`) + BigQuery (`telemetry.crash_events`).
+  2. `crash-traces-processor-sub` → packet de crash completo → `procesarChoque()`: guarda la traza con `persistCrashTrace()` en GCS (`{project}-crash-traces-{env}`) + BigQuery (`telemetry.crash_events`), relee `telemetria_puntos` hasta 120 s para clasificar el choque, deja el log `choque clasificado` que alimenta las alertas y publica el aviso al transportista solo si vale P0.
 
 > ⚠️ **Config crítica (incidente 2026-06-07, ~26 h sin ingesta)**: por ser pull consumer requiere **`min-instances >= 1` Y `cpu-throttling = false` (CPU always-on)**. Con `min=0` escala a cero (nadie tira de la cola); con CPU throttled, el StreamingPull se starvea entre requests. Esto debe vivir en IaC (`compute.tf`), no aplicado a mano.
 

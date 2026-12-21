@@ -1,4 +1,4 @@
--- REVERSE-SQL MANUAL — 0107_descargas_informe_recorrido
+-- REVERSE-SQL MANUAL — 0108_descargas_informe_recorrido
 -- Expand-only: tabla nueva. Bajarla PIERDE el registro de quién descargó el
 -- informe de recorrido de cada camión desde el panel; no se puede volver a
 -- calcular. Antes de aplicarlo, respaldar la tabla. Ninguna otra tabla

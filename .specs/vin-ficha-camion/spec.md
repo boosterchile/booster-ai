@@ -77,12 +77,19 @@ Sin Terraform, sin variables nuevas, sin dependencias nuevas.
 ### Entrega 2 — fabricante desde el VIN
 
 - `fabricanteDesdeVin(vin)` en el mismo archivo: devuelve el fabricante según los caracteres 1 a 3, o
-  `null` si el código no está en la tabla. La tabla cubre los fabricantes de la flota (§2). Cada
-  código se toma del registro público de códigos de fabricante y se comprueba contra el VIN real de
-  un camión de la flota (§7); esta spec no escribe ninguno porque no se abrió la fuente.
-- En el formulario, al escribir un VIN válido: si «Marca» está vacía, se propone el fabricante y el
-  usuario lo acepta o lo cambia; si «Marca» dice otra cosa, se muestra un aviso que no bloquea:
-  «El VIN corresponde a <fabricante>. Revisa la marca.»
+  `null` si el VIN no es válido o el código no está en la tabla.
+- La tabla sale de Wikibooks, «World Manufacturer Identifier (WMI)», leída el 2026-12-18. Entran solo
+  las filas que nombran una sola marca de las ocho de la flota (§2). Quedan fuera las que nombran
+  varias: `JAL` (Isuzu, Chevrolet e Hino), `1HS` y `3HT` (International y Caterpillar), `1HT` (esas dos y
+  Chevrolet),
+  `KMF` (Hyundai y Bering), `VG6` (Renault y Mack). Con esos códigos no se propone ni se avisa nada.
+- Excepción decidida por el PO el 2026-12-18: `3HS` (International y Caterpillar) entra como
+  International, porque es el código del International de la flota.
+- Comprobados contra VIN reales de la flota el 2026-12-18: `9BS`, `1M1` y `3HS`. El resto, no (§7).
+- En el formulario, con un VIN de fabricante conocido: si «Marca» está vacía, se muestra «El VIN
+  corresponde a <fabricante>.» y el botón «Usar <fabricante>», que la escribe; si «Marca» no nombra a
+  ese fabricante, se muestra un aviso que no bloquea: «El VIN corresponde a <fabricante>. Revisa la
+  marca.» La comparación es por palabras, sin mayúsculas ni tildes.
 - El servidor no cambia la marca por su cuenta.
 
 ## 5. Criterios de aceptación
@@ -153,3 +160,31 @@ Tras `release-staging` en verde: en la web de staging, editar un vehículo de pr
 recargar y verlo; guardar el mismo VIN en un segundo vehículo y ver «Ese VIN ya está en otro
 vehículo.»; borrar el VIN y ver el campo vacío. La consulta directa a la base de staging queda por
 confirmar: `scripts/db/agent-query.sh` apunta a prod por defecto.
+
+## 10. Entrega 3 — carga de los VIN de la flota (pedida por el PO el 2026-12-18)
+
+El PO pasó el VIN de ocho camiones y pidió cargarlos con una migración. Sabe que el repo es público.
+
+- Migración `0107_vehiculos_vin_flota`: un `UPDATE vehiculos` por camión, que escribe el VIN en la
+  fila de esa patente. **Toca datos**: necesita el visto del PO en el PR.
+- Siete camiones: RCPC20, JLKT54, KZXB64, KZBB26, PLFL57, VFZH68 y JWTH77. El PO dio el séptimo como
+  «Jwth71», patente que no existe en prod, y confirmó que es JWTH77.
+- KFKW23 queda fuera por decisión del PO: no hay un vehículo con esa patente en prod.
+- Cada sentencia escribe solo si la fila no tiene VIN y si ese VIN no está en otra fila. Así no pisa
+  un VIN cargado a mano, no choca con `uq_vehiculos_vin` y repetirla no cambia nada. Donde la
+  patente no existe (staging, bases de prueba) no hace nada.
+- El reverso borra el VIN solo donde la patente y el VIN son los de esta carga.
+
+Criterios:
+
+9. **Dado** un vehículo con una de las siete patentes y sin VIN, **cuando** corren las sentencias de
+   la migración, **entonces** queda con su VIN; un vehículo de otra patente no cambia. **Dado** que
+   corren otra vez, **entonces** no cambian ninguna fila.
+10. **Dado** un vehículo de esas patentes que ya tiene otro VIN, **entonces** lo conserva. **Dado**
+    que el VIN de la carga ya está en otro vehículo, **entonces** la sentencia no falla y no escribe.
+11. **Dado** el reverso, **cuando** corre, **entonces** borra los VIN de la carga y no uno distinto
+    escrito después en esas patentes.
+    `pnpm --filter @booster-ai/api exec vitest run --config vitest.integration.config.ts test/integration/vehiculos-vin-flota.integration.test.ts`
+
+Verificación en prod, tras el release: `SELECT patente, vin FROM vehiculos WHERE vin IS NOT NULL`
+devuelve las siete patentes con su VIN.
