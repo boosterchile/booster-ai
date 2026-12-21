@@ -5,9 +5,16 @@ import { ArrowLeft, Download, Fuel, Gauge, MapPin, Route as RouteIcon, Timer } f
 import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
 import { TrazaMapPreview } from '../components/map/TrazaMapPreview.js';
-import { ApiError, api } from '../lib/api-client.js';
+import { api } from '../lib/api-client.js';
+import {
+  AVISO_RANGO_INFORME,
+  descargarInformeRecorrido,
+  estadoDelRango,
+  localInputToIso,
+  mensajeDeErrorInforme,
+  toLocalInput,
+} from '../lib/informe-recorrido.js';
 import type { LatLng } from '../lib/polyline.js';
-import { entregarAlNavegador } from '../lib/subir-documento.js';
 
 /**
  * /app/vehiculos/:id/historial — recorrido real del vehículo en una ventana.
@@ -34,41 +41,6 @@ interface TrazaResponse {
     litros_consumidos: number | null;
     km_can: number | null;
   };
-}
-
-/**
- * `YYYY-MM-DDTHH:mm` en hora LOCAL del navegador, para los
- * `<input type="datetime-local">`. El operador (en Chile) ve/edita su hora
- * local; la conversión a UTC la hace `localInputToIso`.
- */
-function toLocalInput(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-/**
- * Interpreta el valor del `datetime-local` (hora local del navegador → zona
- * del SO, DST incluido) y lo convierte a ISO UTC para la query. Devuelve `null`
- * si el valor es inválido (input vacío), para no romper el render.
- */
-function localInputToIso(local: string): string | null {
-  const ms = new Date(local).getTime();
-  return Number.isNaN(ms) ? null : new Date(ms).toISOString();
-}
-
-/**
- * Rango máximo del informe descargable (`.specs/informe-recorrido-descargable`,
- * D2). Espejo MANUAL de `MAX_RANGO_INFORME_RECORRIDO_MS` en
- * apps/api/src/routes/vehiculos.ts: 7 días, más la hora del día en que Chile
- * atrasa el reloj.
- */
-const MAX_DIAS_INFORME = 7;
-const MAX_RANGO_INFORME_MS = (MAX_DIAS_INFORME * 24 + 1) * 60 * 60 * 1000;
-const AVISO_RANGO_INFORME = `El informe cubre hasta ${MAX_DIAS_INFORME} días. Acorta el rango para descargarlo.`;
-
-/** El día (`YYYY-MM-DD`) de un instante en hora de Chile, como lo nombra el api. */
-function diaEnChile(iso: string): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date(iso));
 }
 
 function formatDuracion(min: number): string {
@@ -137,12 +109,10 @@ function VehiculoHistorialPage() {
   }
 
   // El api exige `hasta` posterior a `desde`; el máximo es el de D2.
-  const duracionMs =
-    desdeIso !== null && hastaIso !== null
-      ? new Date(hastaIso).getTime() - new Date(desdeIso).getTime()
-      : null;
-  const rangoMuyAmplio = duracionMs !== null && duracionMs > MAX_RANGO_INFORME_MS;
-  const rangoDeInforme = duracionMs !== null && duracionMs > 0 && !rangoMuyAmplio;
+  const { descargable: rangoDeInforme, muyAmplio: rangoMuyAmplio } = estadoDelRango(
+    desdeIso,
+    hastaIso,
+  );
   const rangoActual = `${desdeIso}|${hastaIso}`;
   const [descargando, setDescargando] = useState(false);
   /** El error de la última descarga, con el rango en que ocurrió. */
@@ -159,19 +129,14 @@ function VehiculoHistorialPage() {
     setFallo(null);
     setDescargando(true);
     try {
-      const pdf = await api.getBlob(
-        `/vehiculos/${id}/informe-recorrido?desde=${encodeURIComponent(desdeIso)}&hasta=${encodeURIComponent(hastaIso)}`,
-      );
-      const patente = patenteRef.current ?? 'camion';
-      entregarAlNavegador(pdf, `informe-recorrido-${patente}-${diaEnChile(desdeIso)}.pdf`);
-    } catch (error) {
-      setFallo({
-        rango: rangoActual,
-        mensaje:
-          error instanceof ApiError && error.code === 'rango_muy_amplio'
-            ? AVISO_RANGO_INFORME
-            : 'No se pudo descargar el informe. Inténtalo de nuevo.',
+      await descargarInformeRecorrido({
+        ruta: `/vehiculos/${id}/informe-recorrido`,
+        patente: patenteRef.current ?? 'camion',
+        desdeIso,
+        hastaIso,
       });
+    } catch (error) {
+      setFallo({ rango: rangoActual, mensaje: mensajeDeErrorInforme(error) });
     } finally {
       setDescargando(false);
     }

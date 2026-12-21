@@ -2,7 +2,7 @@ import recorridoUnDia from '@booster-ai/fuel-report/fixture-recorrido-un-dia';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { Hono } from 'hono';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { telemetryPoints, vehicles } from '../../src/db/schema.js';
+import { telemetryPoints, users, vehicles } from '../../src/db/schema.js';
 
 type FuelReport = typeof import('@booster-ai/fuel-report');
 
@@ -18,6 +18,13 @@ vi.mock('@booster-ai/fuel-report', async (original) => {
     },
   };
 });
+
+/** El contador de descargas, para ver con qué etiquetas se cuenta cada resultado. */
+const contador = vi.hoisted(() => ({ add: vi.fn() }));
+vi.mock('../../src/observability/business-metrics.js', async (original) => ({
+  ...(await original<typeof import('../../src/observability/business-metrics.js')>()),
+  getBusinessCounter: () => contador,
+}));
 
 type Entrada = Parameters<FuelReport['informeRecorridoPdf']>[0];
 function ultimaEntrada(): Entrada {
@@ -55,6 +62,7 @@ const noopLogger = {
 
 const EMPRESA_ID = '11111111-1111-4111-8111-111111111111';
 const VEHICLE_ID = '22222222-2222-4222-8222-222222222222';
+const ADMIN_ID = '33333333-3333-4333-8333-333333333333';
 const BASE = `/vehiculos/${VEHICLE_ID}`;
 /** El día del fixture, de medianoche a medianoche en Chile. */
 const DIA = 'desde=2026-09-09T03:00:00.000Z&hasta=2026-09-10T03:00:00.000Z';
@@ -71,7 +79,7 @@ function filasDelDia() {
 }
 
 /** Responde por tabla: el vehículo de la empresa y sus puntos. Otra tabla hace fallar el test. */
-function dbDe(opts: { vehiculo: boolean; puntos?: unknown[] }) {
+function dbDe(opts: { vehiculo: boolean; puntos?: unknown[]; impersonador?: unknown }) {
   const tablas: unknown[] = [];
   /** Los valores con que se filtró cada consulta, en orden. */
   const filtros: unknown[][] = [];
@@ -98,13 +106,25 @@ function dbDe(opts: { vehiculo: boolean; puntos?: unknown[] }) {
           },
         };
       }
+      if (tabla === users) {
+        return {
+          where: (condicion: unknown) => {
+            anotar(condicion);
+            return { limit: async () => (opts.impersonador ? [opts.impersonador] : []) };
+          },
+        };
+      }
       throw new Error('El informe leyó una tabla que no debe leer.');
     },
   }));
   return { db: { select } as unknown as RoutesOpts['db'], tablas, filtros };
 }
 
-async function buildApp(db: RoutesOpts['db'], conSesion = true) {
+async function buildApp(
+  db: RoutesOpts['db'],
+  conSesion = true,
+  impersonatedBy: string | null = null,
+) {
   const { createVehiculosRoutes } = await import('../../src/routes/vehiculos.js');
   const app = new Hono();
   app.use('*', async (c, next) => {
@@ -112,6 +132,7 @@ async function buildApp(db: RoutesOpts['db'], conSesion = true) {
       c.set('userContext', {
         user: { id: 'u-1', firebaseUid: 'fb-1', email: 'test@x.com' },
         memberships: [],
+        impersonatedBy,
         activeMembership: {
           membership: { id: 'm-1', role: 'visualizador' },
           empresa: {
@@ -174,6 +195,10 @@ describe('GET /vehiculos/:id/informe-recorrido', () => {
     expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe('%PDF-');
     expect(ultimaEntrada().puntos).toEqual([]);
     expect(ultimaEntrada().distanciaKm).toBe(0);
+    expect(contador.add).toHaveBeenLastCalledWith(1, {
+      resultado: 'sin_reportes',
+      origen: 'empresa',
+    });
   }, 30_000);
 
   it('más de 7 días → 400 rango_muy_amplio, sin leer nada', async () => {
@@ -248,5 +273,77 @@ describe('GET /vehiculos/:id/informe-recorrido', () => {
     const res = await (await buildApp(db, false)).request(`${BASE}/informe-recorrido?${DIA}`);
     expect(res.status).toBe(401);
     expect(tablas).toEqual([]);
+  });
+
+  /**
+   * D11 (ADR-102, punto 11): dentro de «Entrar como un usuario», la descarga
+   * pide el permiso a la persona del personal que entró.
+   */
+  describe('dentro de «Entrar como un usuario»', () => {
+    const personal = (rolPersonalBooster: string | null) => ({
+      email: 'persona@boosterchile.invalid',
+      isPlatformAdmin: true,
+      status: 'activo',
+      rolPersonalBooster,
+    });
+
+    it.each([
+      ['con rol operaciones', personal('operaciones')],
+      ['sin rol guardado', personal(null)],
+      ['que ya no existe', undefined],
+    ])('quien entró %s → 403 permiso_requerido, sin leer el camión', async (_caso, fila) => {
+      const { db, tablas, filtros } = dbDe({
+        vehiculo: true,
+        puntos: filasDelDia(),
+        impersonador: fila,
+      });
+      const res = await (await buildApp(db, true, ADMIN_ID)).request(
+        `${BASE}/informe-recorrido?${DIA}`,
+      );
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({
+        error: 'permiso_requerido',
+        code: 'permiso_requerido',
+        permiso: 'descargar_informe_recorrido',
+      });
+      expect(tablas).toEqual([users]);
+      expect(filtros[0]).toEqual([ADMIN_ID]);
+      expect(contador.add).toHaveBeenLastCalledWith(1, {
+        resultado: 'permiso_requerido',
+        origen: 'empresa',
+      });
+    });
+
+    it('quien entró con rol administrador → el PDF', async () => {
+      const { db, tablas } = dbDe({
+        vehiculo: true,
+        puntos: [],
+        impersonador: personal('administrador'),
+      });
+      const res = await (await buildApp(db, true, ADMIN_ID)).request(
+        `${BASE}/informe-recorrido?${DIA}`,
+      );
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toBe('application/pdf');
+      expect(tablas).toEqual([users, vehicles, telemetryPoints]);
+    }, 30_000);
+
+    it('un id de quien entró que no es uuid → 403, sin consultar', async () => {
+      const { db, tablas } = dbDe({ vehiculo: true, impersonador: personal('administrador') });
+      const res = await (await buildApp(db, true, 'no-es-uuid')).request(
+        `${BASE}/informe-recorrido?${DIA}`,
+      );
+      expect(res.status).toBe(403);
+      expect(tablas).toEqual([]);
+    });
+
+    it('un rango rechazado responde 400 antes de mirar el permiso', async () => {
+      const { db, tablas } = dbDe({ vehiculo: true, impersonador: personal('operaciones') });
+      const res = await (await buildApp(db, true, ADMIN_ID)).request(
+        `${BASE}/informe-recorrido?desde=2026-09-09T03:00:00.000Z&hasta=2026-09-09T03:00:00.000Z`,
+      );
+      expect(res.status).toBe(400);
+      expect(tablas).toEqual([]);
+    });
   });
 });

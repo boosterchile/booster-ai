@@ -1,8 +1,4 @@
-import {
-  informeDesviacionPdf,
-  informePeriodoPdf,
-  informeRecorridoPdf,
-} from '@booster-ai/fuel-report';
+import { informeDesviacionPdf, informePeriodoPdf } from '@booster-ai/fuel-report';
 import type { Logger } from '@booster-ai/logger';
 import {
   AVL_ID_CAN,
@@ -35,7 +31,9 @@ import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { z } from 'zod';
+import { cuentaTienePermiso } from '../auth/acceso-plataforma.js';
 import { ctxDeUserContext, puedeGestionarFlota, veSoloSuViaje } from '../auth/capacidades.js';
+import { config as appConfig } from '../config.js';
 import type { Db } from '../db/client.js';
 import {
   asignacionConConductor,
@@ -49,6 +47,7 @@ import {
   pendingDevices,
   posicionesMovilConductor,
   telemetryPoints,
+  users,
   vehicles,
 } from '../db/schema.js';
 import { zValidator } from '../lib/validation.js';
@@ -74,10 +73,13 @@ import {
   listarDesviacionesDeVehiculo,
 } from '../services/desviaciones-combustible.js';
 import {
-  cargarTrazaPoints,
-  construirResumen,
-  obtenerTrazaVehiculo,
-} from '../services/obtener-traza-vehiculo.js';
+  generarInformeRecorrido,
+  informeRecorridoQuerySchema,
+  rangoInformeRecorrido,
+  respuestaInformeRecorrido,
+  respuestaRangoRechazado,
+} from '../services/informe-recorrido-de-vehiculo.js';
+import { obtenerTrazaVehiculo } from '../services/obtener-traza-vehiculo.js';
 import { pedirABooster } from '../services/solicitudes-booster.js';
 import { queryUltimaPosicionGpsValida } from '../services/ultima-posicion-gps.js';
 import { ultimasPosicionesDeVehiculos } from '../services/ultimas-posiciones-vehiculos.js';
@@ -481,17 +483,6 @@ const trazaQuerySchema = z.object({
   maxPuntos: z.coerce.number().int().min(2).max(2000).optional().default(800),
 });
 
-/** Rango máximo de un informe de recorrido (`.specs/informe-recorrido-descargable`, D2). */
-const MAX_DIAS_INFORME_RECORRIDO = 7;
-/** La hora de más cubre los 7 días calendario en que Chile atrasa el reloj. */
-const MAX_RANGO_INFORME_RECORRIDO_MS = (MAX_DIAS_INFORME_RECORRIDO * 24 + 1) * 60 * 60 * 1000;
-
-/** Query de `GET /:id/informe-recorrido`: la ventana ISO que la pantalla tiene elegida. */
-const informeRecorridoQuerySchema = z.object({
-  desde: z.string().datetime({ offset: true }),
-  hasta: z.string().datetime({ offset: true }),
-});
-
 const informesRecorridoCounter = getBusinessCounter('informes_recorrido_descargados_total');
 
 export function createVehiculosRoutes(opts: {
@@ -539,6 +530,37 @@ export function createVehiculosRoutes(opts: {
       };
     }
     return { ok: true as const, userContext, activeMembership: active };
+  }
+
+  /**
+   * La persona del personal que entró como un usuario tiene el permiso de
+   * descargar el informe de recorrido. Sin fila, o con un id que no es uuid,
+   * no lo tiene.
+   */
+  async function quienEntroPuedeDescargar(adminId: string): Promise<boolean> {
+    const id = vehiculoIdSchema.safeParse(adminId);
+    if (!id.success) {
+      return false;
+    }
+    // rls-allowlist: lookup de quien impersona, por su id; no es dato de empresa.
+    const [cuenta] = await opts.db
+      .select({
+        email: users.email,
+        isPlatformAdmin: users.isPlatformAdmin,
+        status: users.status,
+        rolPersonalBooster: users.rolPersonalBooster,
+      })
+      .from(users)
+      .where(eq(users.id, id.data))
+      .limit(1);
+    return (
+      cuenta !== undefined &&
+      cuentaTienePermiso(
+        cuenta,
+        appConfig.BOOSTER_PLATFORM_ADMIN_EMAILS,
+        'descargar_informe_recorrido',
+      )
+    );
   }
 
   function requireWriteRole(c: Context) {
@@ -2207,22 +2229,25 @@ export function createVehiculosRoutes(opts: {
     if (!auth.ok) {
       return auth.response;
     }
-    const { desde, hasta } = c.req.valid('query');
-    const desdeDate = new Date(desde);
-    const hastaDate = new Date(hasta);
-    if (hastaDate.getTime() <= desdeDate.getTime()) {
-      informesRecorridoCounter.add(1, { resultado: 'rango_invalido' });
-      return c.json({ error: 'rango_invalido', code: 'rango_invalido' }, 400);
+    const query = c.req.valid('query');
+    const rango = rangoInformeRecorrido(query);
+    if (!rango.ok) {
+      informesRecorridoCounter.add(1, { resultado: rango.codigo, origen: 'empresa' });
+      return respuestaRangoRechazado(c, rango.codigo);
     }
-    if (hastaDate.getTime() - desdeDate.getTime() > MAX_RANGO_INFORME_RECORRIDO_MS) {
-      informesRecorridoCounter.add(1, { resultado: 'rango_muy_amplio' });
+    // Dentro de «Entrar como un usuario», la descarga es una acción reservada:
+    // el permiso se le pide a la persona del personal que entró (ADR-102,
+    // punto 11). Una sesión normal de la empresa no consulta nada.
+    const quienEntro = auth.userContext.impersonatedBy;
+    if (quienEntro !== null && !(await quienEntroPuedeDescargar(quienEntro))) {
+      informesRecorridoCounter.add(1, { resultado: 'permiso_requerido', origen: 'empresa' });
       return c.json(
         {
-          error: 'rango_muy_amplio',
-          code: 'rango_muy_amplio',
-          max_dias: MAX_DIAS_INFORME_RECORRIDO,
+          error: 'permiso_requerido',
+          code: 'permiso_requerido',
+          permiso: 'descargar_informe_recorrido',
         },
-        400,
+        403,
       );
     }
     const id = vehiculoIdSchema.safeParse(c.req.param('id'));
@@ -2235,51 +2260,40 @@ export function createVehiculosRoutes(opts: {
           .limit(1)
       : [];
     if (!vehiculo) {
-      informesRecorridoCounter.add(1, { resultado: 'no_encontrado' });
+      informesRecorridoCounter.add(1, { resultado: 'no_encontrado', origen: 'empresa' });
       return c.json({ error: 'vehicle_not_found' }, 404);
     }
 
     return await withBusinessSpan(
       { name: 'vehiculos.informe_recorrido', attributes: { 'booster.vehicle_id': vehiculo.id } },
       async (span) => {
-        const puntos = await cargarTrazaPoints({
+        const informe = await generarInformeRecorrido({
           db: opts.db,
-          vehicleId: vehiculo.id,
-          desde: desdeDate,
-          hasta: hastaDate,
-        });
-        const resumen = construirResumen(puntos);
-        const emitidoEn = new Date();
-        const pdf = await informeRecorridoPdf({
-          patente: vehiculo.patente,
+          vehiculo,
           empresa: empresa.legalName,
-          desde: desdeDate,
-          hasta: hastaDate,
-          emitidoEn,
-          puntos,
-          distanciaKm: resumen.distanciaKm,
-          movimientoMin: resumen.duracionMin,
+          desde: rango.desde,
+          hasta: rango.hasta,
         });
         informesRecorridoCounter.add(1, {
-          resultado: puntos.length > 0 ? 'descargado' : 'sin_reportes',
+          resultado: informe.puntos > 0 ? 'descargado' : 'sin_reportes',
+          origen: 'empresa',
         });
         setResultAttributes(span, {
-          'booster.informe_recorrido.puntos': puntos.length,
-          'booster.informe_recorrido.bytes': pdf.byteLength,
+          'booster.informe_recorrido.puntos': informe.puntos,
+          'booster.informe_recorrido.bytes': informe.pdf.byteLength,
         });
         opts.logger.info(
-          { vehicleId: vehiculo.id, desde, hasta, puntos: puntos.length, bytes: pdf.byteLength },
+          {
+            vehicleId: vehiculo.id,
+            desde: query.desde,
+            hasta: query.hasta,
+            puntos: informe.puntos,
+            bytes: informe.pdf.byteLength,
+            impersonatedBy: quienEntro,
+          },
           'informe de recorrido generado',
         );
-        const dia = desdeDate.toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
-        return c.body(new Uint8Array(pdf), 200, {
-          'Content-Type': 'application/pdf',
-          'Content-Disposition': disposicionAdjunto(
-            `informe-recorrido-${vehiculo.patente}-${dia}.pdf`,
-          ),
-          'X-Content-Type-Options': 'nosniff',
-          'Cache-Control': 'private, no-store',
-        });
+        return respuestaInformeRecorrido(c, informe);
       },
     );
   });

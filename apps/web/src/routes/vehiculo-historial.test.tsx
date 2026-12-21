@@ -302,6 +302,16 @@ describe('VehiculoHistorialRoute', () => {
       expect(entregarAlNavegador.mock.calls[0]?.[1]).toMatch(/^informe-recorrido-PLFL57-/);
     });
 
+    it('dentro de «Entrar como un usuario», sin el permiso de quien entró, lo dice', async () => {
+      vi.spyOn(api, 'getBlob').mockRejectedValueOnce(new ApiError(403, 'permiso_requerido', null));
+      montar();
+      fireEvent.click(await botonListo());
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Tu rol no permite descargar el informe de recorrido.',
+      );
+      expect(entregarAlNavegador).not.toHaveBeenCalled();
+    });
+
     it('el error de una descarga se va al cambiar el rango', async () => {
       vi.spyOn(api, 'getBlob').mockRejectedValueOnce(new ApiError(500, undefined, null));
       const { container } = montar();
