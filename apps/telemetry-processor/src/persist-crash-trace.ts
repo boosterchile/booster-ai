@@ -7,7 +7,9 @@ import { z } from 'zod';
  * Persistencia del Crash Trace forense (Wave 2 Track B3).
  *
  * Flujo:
- *   1. Gateway recibe AVL packet con eventIoId=247 priority=panic.
+ *   1. Gateway recibe AVL packet con el registro del impacto: priority
+ *      panic, eventIoId=247 y valor del IO 247 fuera de 2–5 (esos son
+ *      registros de traza y no abren un choque).
  *   2. Gateway publica el packet completo (serializado) al topic Pub/Sub
  *      `crash-traces`.
  *   3. Processor consume del topic, deserializa, llama

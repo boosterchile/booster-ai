@@ -241,8 +241,9 @@ async function processBuffer(opts: {
       // non-null assertion y para que TS lo trate como string.
       const imei = state.imei ?? '';
 
-      // Detección Crash Trace (Wave 2 B3): si el packet contiene un
-      // record con eventIoId=247 priority=panic, publicamos el packet
+      // Detección Crash Trace (Wave 2 B3): si el packet contiene el
+      // registro del impacto (eventIoId=247, priority=panic y valor del
+      // IO 247 fuera de 2–5, que son registros de traza), publicamos el packet
       // ENTERO al topic crash-traces para forensics. Independiente del
       // publish record-by-record (que sigue para que telemetria_puntos
       // tenga las ubicaciones individuales).

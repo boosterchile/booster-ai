@@ -15,9 +15,23 @@ Booster (gateway + processor + apps consumer de eventos AVL).
 
 **Métrica**: `telemetry/crash_events` incrementó.
 
-**Significado**: un vehículo Booster sufrió un impacto detectado por
-el acelerómetro del FMC150. El device envió un Crash Trace y el
-processor lo guardó en GCS + BigQuery.
+**Significado**: el equipo marcó un choque (registro de impacto, IO 247 = 1
+o 6) y el camión venía andando y quedó detenido (`choque_probable`) o dejó
+de reportar (`sin_datos_posteriores`). El processor publicó el aviso al
+transportista (push y WhatsApp); la entrega se confirma en el log
+`internal-safety-events: procesado` del api (`outcome`). El processor guardó la traza en GCS + BigQuery.
+
+La clasificación sale del log `choque clasificado` del telemetry-processor,
+que trae `clasificacion`, `io247`, `velocidadKmh`, `velocidadAntesKmh`,
+`velocidadMinDespuesKmh`, `patente` y `vehicleId`. Un choque con detención
+se avisa apenas llegan los puntos que la muestran; lo demás se decide 120 s
+después, porque los registros de la traza llegan con ese atraso.
+
+**Choque por revisar** (`telemetry/crash_por_revisar`, prioridad menor): el
+equipo marcó un choque pero el camión siguió su marcha o ya estaba detenido.
+No se avisa al transportista. Mirar el recorrido del camión alrededor de la
+hora; si se repite en el mismo punto, es el camino. Si el equipo está sin
+calibrar, ver la sección siguiente.
 
 ### Pasos
 
@@ -47,6 +61,20 @@ processor lo guardó en GCS + BigQuery.
    - Si `peak_g_force < 1.5G` → falso positivo (typical baches).
      Revisar config Crash Detection del device en
      `docs/research/teltonika-fmc150/CONFIGURACION-BOOSTER-DETALLADA.md`.
+
+---
+
+## Equipo sin calibrar
+
+**Métrica**: `telemetry/crash_equipo_sin_calibrar` (a lo más una alerta
+cada 23 h por equipo). El choque llegó con IO 247 = 6: el acelerómetro del equipo no está
+calibrado y sus avisos de choque son poco confiables.
+
+1. Identificar el camión con la patente y el IMEI de la alerta.
+2. Pedir la calibración a quien administra la configuración de los equipos
+   Teltonika. Esta alerta no cambia nada en el equipo.
+3. Comprobar después: el siguiente choque del equipo debe llegar con
+   `io247` 1 en el log `choque clasificado`.
 
 ---
 

@@ -4,7 +4,9 @@ import {
   ACCEL_AXIS_Y_AVL_ID,
   ACCEL_AXIS_Z_AVL_ID,
   CRASH_EVENT_AVL_ID,
+  crashEventValue,
   extractCrashTrace,
+  isCrashImpactRecord,
   isCrashTracePacket,
 } from '../src/crash-trace.js';
 import type { AvlPacket, AvlRecord, IoEntry } from '../src/tipos.js';
@@ -408,5 +410,71 @@ describe('extractCrashTrace — robustez', () => {
     expect(trace?.crashTimestampMs).toBe(crashTs);
     expect(trace?.accelerometer).toHaveLength(1);
     expect(trace?.durationMs).toBe(0);
+  });
+});
+
+describe('registro de impacto vs registros de traza (IO 247)', () => {
+  const ts = 1700000000000n;
+  const evento247 = (valor: number, offsetMs = 0n, extra: IoEntry[] = []) =>
+    record({
+      timestampMs: ts + offsetMs,
+      priority: 2,
+      eventIoId: CRASH_EVENT_AVL_ID,
+      entries: [ioEntry(CRASH_EVENT_AVL_ID, valor, 1), ...extra],
+    });
+
+  it.each([1, 6])('IO 247 = %i es un impacto', (valor) => {
+    expect(isCrashImpactRecord(evento247(valor))).toBe(true);
+    expect(isCrashTracePacket(packet([evento247(valor)]))).toBe(true);
+  });
+
+  it.each([2, 3, 4, 5])('IO 247 = %i es traza: no crea un choque', (valor) => {
+    expect(isCrashImpactRecord(evento247(valor))).toBe(false);
+    expect(isCrashTracePacket(packet([evento247(valor)]))).toBe(false);
+    expect(extractCrashTrace(packet([evento247(valor)]))).toBeNull();
+  });
+
+  it.each([0, 7, 200])('un valor desconocido (%i) se trata como impacto', (valor) => {
+    expect(isCrashImpactRecord(evento247(valor))).toBe(true);
+  });
+
+  it('evento 247 sin la entrada del IO 247 se trata como impacto', () => {
+    const r = record({ timestampMs: ts, priority: 2, eventIoId: CRASH_EVENT_AVL_ID });
+    expect(isCrashImpactRecord(r)).toBe(true);
+    expect(crashEventValue(r)).toBeNull();
+  });
+
+  it('el impacto es el registro con 1 o 6 aunque la traza venga antes en el packet', () => {
+    const p = packet([
+      evento247(5, -2000n),
+      evento247(5, -1000n),
+      record({
+        timestampMs: ts,
+        priority: 2,
+        eventIoId: CRASH_EVENT_AVL_ID,
+        gps: { speedKmh: 30 },
+        entries: [ioEntry(CRASH_EVENT_AVL_ID, 1, 1), ...accelEntries(100, 200, 300)],
+      }),
+      evento247(5, 1000n),
+    ]);
+    const trace = extractCrashTrace(p);
+    expect(trace?.crashTimestampMs).toBe(ts);
+    expect(trace?.crashEventValue).toBe(1);
+    expect(trace?.impactSpeedKmh).toBe(30);
+  });
+
+  it('expone el valor 6 (equipo sin calibrar) y la velocidad del impacto', () => {
+    const p = packet([
+      record({
+        timestampMs: ts,
+        priority: 2,
+        eventIoId: CRASH_EVENT_AVL_ID,
+        gps: { speedKmh: 92 },
+        entries: [ioEntry(CRASH_EVENT_AVL_ID, 6, 1)],
+      }),
+    ]);
+    const trace = extractCrashTrace(p);
+    expect(trace?.crashEventValue).toBe(6);
+    expect(trace?.impactSpeedKmh).toBe(92);
   });
 });

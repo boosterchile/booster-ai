@@ -9,6 +9,7 @@ Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`opera
 
 | Frente | Nivel | Te toca | Detalle |
 |---|---|---|---|
+| Alerta de choque sin ruido | código, PR en borrador | revisar el PR; `apply` tras el release | [estado](../../.specs/alerta-choque-sin-ruido/estado.md) |
 | Combustible | prod (v12) | resolver 3 desviaciones (D3) | [estado](../../.specs/combustible/estado.md) |
 | Cambio de cuenta (#1296) | main, desplegado sin ver | nada | [estado](../../.specs/cambio-de-cuenta-mismo-navegador/estado.md) |
 | Despliegue endurecido (#1327) | prod, runbook completo | — | [estado](../../.specs/despliegue-endurecido/estado.md) |

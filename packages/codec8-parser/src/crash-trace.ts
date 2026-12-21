@@ -23,8 +23,8 @@ import type { AvlPacket, AvlRecord, IoEntry } from './tipos.js';
  * El parser binario `parseAvlPacket` ya entrega los `AvlRecord[]` con
  * sus IO entries crudos. Este módulo NO re-implementa el parsing
  * binario — toma el `AvlPacket` ya parseado y aplica una capa
- * **semántica** que detecta si es un Crash Trace (un record con
- * `eventIoId === 247` y priority panic) y extrae los campos forenses.
+ * **semántica** que detecta si trae el registro de impacto de un choque
+ * (`isCrashImpactRecord`) y extrae los campos forenses.
  *
  * La interpretación del layout se basa en la convención FMC-series
  * (acelerómetro en AVL IDs 17/18/19, valores en mG signed). Si el
@@ -38,6 +38,23 @@ import type { AvlPacket, AvlRecord, IoEntry } from './tipos.js';
 
 /** AVL ID 247 — Crash Detection event marker. Priority Panic. */
 export const CRASH_EVENT_AVL_ID = 247;
+
+/**
+ * Valores del IO 247 que marcan un registro de TRAZA, no el impacto.
+ * El equipo envía un registro de impacto (valor 1 con el acelerómetro
+ * calibrado, 6 sin calibrar) y además un registro por segundo de traza
+ * (2 y 3 traza limitada, 4 y 5 traza completa), todos con eventIoId 247
+ * y prioridad panic. Solo el impacto es un choque.
+ *
+ * Fuente: tabla que entregó el PO de la wiki de Teltonika, contrastada
+ * con la telemetría de producción (.specs/alerta-choque-sin-ruido).
+ */
+const CRASH_TRACE_VALUES: ReadonlySet<number> = new Set([2, 3, 4, 5]);
+
+/** Valor del IO 247 cuando el equipo detecta el choque sin estar calibrado. */
+/** IO 247 = 1: choque detectado por un equipo calibrado. */
+export const CRASH_VALUE_CALIBRATED = 1;
+export const CRASH_VALUE_NOT_CALIBRATED = 6;
 
 /** AVL ID 17 — Axis X del acelerómetro (mG, signed int16). */
 export const ACCEL_AXIS_X_AVL_ID = 17;
@@ -88,8 +105,12 @@ export interface IoSnapshot {
  * `extractCrashTrace` retorna `null`.
  */
 export interface CrashTrace {
-  /** Timestamp epoch ms del impacto (record con eventIoId === 247). */
+  /** Timestamp epoch ms del impacto (registro de impacto, ver `isCrashImpactRecord`). */
   crashTimestampMs: bigint;
+  /** Valor del IO 247 en el registro del impacto; null si el registro no lo trae. */
+  crashEventValue: number | null;
+  /** Velocidad GPS del registro del impacto, km/h. */
+  impactSpeedKmh: number;
   /**
    * Peak G-force detectado en cualquier muestra del acelerómetro,
    * en G (1G = 9.81 m/s²). Calculado como sqrt(x² + y² + z²) sobre
@@ -113,24 +134,50 @@ export interface CrashTrace {
 // API
 // =============================================================================
 
+/** Valor numérico del IO 247 de un registro; null si no lo trae. */
+export function crashEventValue(record: AvlRecord): number | null {
+  for (const entry of record.io.entries) {
+    if (entry.id !== CRASH_EVENT_AVL_ID) {
+      continue;
+    }
+    const value = typeof entry.value === 'number' ? entry.value : Number(entry.value);
+    return Number.isFinite(value) ? value : null;
+  }
+  return null;
+}
+
 /**
- * Detecta si un AVL packet contiene un Crash event (record con
- * `eventIoId === 247` y `priority === 2`). Útil para fast-path en el
- * gateway antes de invocar `extractCrashTrace` (que es más caro).
+ * True si el registro es el del impacto: prioridad panic, eventIoId 247
+ * y un valor del IO 247 que no sea de traza. Un valor desconocido o
+ * ausente cuenta como impacto: ante un firmware distinto es preferible
+ * una alerta de más que un choque sin registrar.
+ */
+export function isCrashImpactRecord(record: AvlRecord): boolean {
+  if (record.priority !== 2 || record.io.eventIoId !== CRASH_EVENT_AVL_ID) {
+    return false;
+  }
+  const value = crashEventValue(record);
+  return value === null || !CRASH_TRACE_VALUES.has(value);
+}
+
+/**
+ * Detecta si un AVL packet contiene el registro de impacto de un choque.
+ * Lo usa el gateway para decidir si publica el packet a `crash-traces`.
+ * Un packet que solo trae registros de traza devuelve false.
  */
 export function isCrashTracePacket(packet: AvlPacket): boolean {
-  return packet.records.some((r) => r.priority === 2 && r.io.eventIoId === CRASH_EVENT_AVL_ID);
+  return packet.records.some(isCrashImpactRecord);
 }
 
 /**
  * Extrae el Crash Trace de un AVL packet ya parseado. Retorna `null` si
- * el packet no contiene un Crash event.
+ * el packet no contiene un registro de impacto.
  *
  * **Diseño**:
  *   - Pure function. No I/O.
  *   - Asume que el packet completo es el Crash Trace (un solo packet
  *     contiene los ~1000 acelerómetros + GNSS + IO snapshots).
- *   - El timestamp del impacto = timestamp del record con eventIoId 247.
+ *   - El timestamp del impacto = timestamp del registro de impacto.
  *   - Acelerómetro: cualquier record con IO entries para AVL 17/18/19.
  *     Cada record con los 3 ejes presentes genera UNA `AccelSample`.
  *   - GNSS: cada record genera UNA `GnssSample` con su posición.
@@ -142,13 +189,7 @@ export function isCrashTracePacket(packet: AvlPacket): boolean {
  *   sample. Validar contra fixture real en QA.
  */
 export function extractCrashTrace(packet: AvlPacket): CrashTrace | null {
-  if (!isCrashTracePacket(packet)) {
-    return null;
-  }
-
-  const crashRecord = packet.records.find(
-    (r) => r.priority === 2 && r.io.eventIoId === CRASH_EVENT_AVL_ID,
-  );
+  const crashRecord = packet.records.find(isCrashImpactRecord);
   if (!crashRecord) {
     return null;
   }
@@ -203,6 +244,8 @@ export function extractCrashTrace(packet: AvlPacket): CrashTrace | null {
 
   return {
     crashTimestampMs,
+    crashEventValue: crashEventValue(crashRecord),
+    impactSpeedKmh: crashRecord.gps.speedKmh,
     peakGForce,
     durationMs,
     accelerometer,
