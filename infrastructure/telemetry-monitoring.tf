@@ -96,18 +96,22 @@ resource "google_logging_metric" "parser_errors" {
   }
 }
 
-# Crash events — el processor logea "crash-trace persistido". Cada uno
-# es un crash detectado (por device).
+# Choques que valen P0 — el processor logea "choque clasificado" una vez
+# por choque, con su clasificación. Esta métrica cuenta los que valen P0.
 resource "google_logging_metric" "crash_events" {
   name    = "telemetry/crash_events"
   project = google_project.booster_ai.project_id
 
-  description = "Crashes detectados (AVL 247). Cada incremento dispara alerta P0."
+  description = "Choques que valen P0 (el camión quedó detenido o dejó de reportar). Cada incremento dispara alerta P0."
 
+  # Los literales son CONTRATO con apps/telemetry-processor/src/procesar-choque.ts.
+  # Un log "choque clasificado" por choque (registro de impacto, IO 247 = 1 o 6);
+  # los registros de traza (2 a 5) ya no cuentan. Spec: .specs/alerta-choque-sin-ruido.
   filter = <<-EOT
     resource.type="cloud_run_revision"
     resource.labels.service_name="booster-ai-telemetry-processor"
-    jsonPayload.message="crash-trace persistido"
+    jsonPayload.message="choque clasificado"
+    (jsonPayload.clasificacion="choque_probable" OR jsonPayload.clasificacion="sin_datos_posteriores")
   EOT
 
   metric_descriptor {
@@ -125,11 +129,117 @@ resource "google_logging_metric" "crash_events" {
       value_type  = "STRING"
       description = "UUID del vehículo (puede ser empty si device pendiente)"
     }
+    labels {
+      key         = "patente"
+      value_type  = "STRING"
+      description = "Patente del vehículo (vacía si no se pudo resolver)"
+    }
+    labels {
+      key         = "io247"
+      value_type  = "STRING"
+      description = "Valor del IO 247 en el registro del impacto (1 calibrado, 6 sin calibrar)"
+    }
+    labels {
+      key         = "clasificacion"
+      value_type  = "STRING"
+      description = "choque_probable o sin_datos_posteriores"
+    }
+  }
+
+  label_extractors = {
+    "imei"          = "EXTRACT(jsonPayload.imei)"
+    "vehicle_id"    = "EXTRACT(jsonPayload.vehicleId)"
+    "patente"       = "EXTRACT(jsonPayload.patente)"
+    "io247"         = "EXTRACT(jsonPayload.io247)"
+    "clasificacion" = "EXTRACT(jsonPayload.clasificacion)"
+  }
+}
+
+# Choques por revisar: el equipo marcó un choque pero el camión siguió su
+# marcha o ya estaba detenido. Alerta de menor prioridad, sin aviso al cliente.
+resource "google_logging_metric" "crash_por_revisar" {
+  name    = "telemetry/crash_por_revisar"
+  project = google_project.booster_ai.project_id
+
+  description = "Choques marcados por el equipo que no valen P0 (el camión siguió andando o estaba detenido)."
+
+  filter = <<-EOT
+    resource.type="cloud_run_revision"
+    resource.labels.service_name="booster-ai-telemetry-processor"
+    jsonPayload.message="choque clasificado"
+    jsonPayload.clasificacion="por_revisar"
+  EOT
+
+  metric_descriptor {
+    metric_kind  = "DELTA"
+    value_type   = "INT64"
+    unit         = "1"
+    display_name = "Choques por revisar"
+    labels {
+      key         = "imei"
+      value_type  = "STRING"
+      description = "IMEI del device origen"
+    }
+    labels {
+      key         = "vehicle_id"
+      value_type  = "STRING"
+      description = "UUID del vehículo (puede ser empty si device pendiente)"
+    }
+    labels {
+      key         = "patente"
+      value_type  = "STRING"
+      description = "Patente del vehículo (vacía si no se pudo resolver)"
+    }
+    labels {
+      key         = "io247"
+      value_type  = "STRING"
+      description = "Valor del IO 247 en el registro del impacto (1 calibrado, 6 sin calibrar)"
+    }
   }
 
   label_extractors = {
     "imei"       = "EXTRACT(jsonPayload.imei)"
     "vehicle_id" = "EXTRACT(jsonPayload.vehicleId)"
+    "patente"    = "EXTRACT(jsonPayload.patente)"
+    "io247"      = "EXTRACT(jsonPayload.io247)"
+  }
+}
+
+# Equipo sin calibrar: el choque llegó con IO 247 = 6. Sirve para que alguien
+# calibre el equipo; no dice nada sobre el choque. Literal "equipo sin
+# calibrar" = CONTRATO con procesar-choque.ts.
+resource "google_logging_metric" "crash_equipo_sin_calibrar" {
+  name    = "telemetry/crash_equipo_sin_calibrar"
+  project = google_project.booster_ai.project_id
+
+  description = "Choques reportados por un equipo con el acelerómetro sin calibrar (IO 247 = 6)."
+
+  filter = <<-EOT
+    resource.type="cloud_run_revision"
+    resource.labels.service_name="booster-ai-telemetry-processor"
+    jsonPayload.message="equipo sin calibrar"
+  EOT
+
+  metric_descriptor {
+    metric_kind  = "DELTA"
+    value_type   = "INT64"
+    unit         = "1"
+    display_name = "Equipos sin calibrar"
+    labels {
+      key         = "imei"
+      value_type  = "STRING"
+      description = "IMEI del equipo sin calibrar"
+    }
+    labels {
+      key         = "patente"
+      value_type  = "STRING"
+      description = "Patente del vehículo (vacía si no se pudo resolver)"
+    }
+  }
+
+  label_extractors = {
+    "imei"    = "EXTRACT(jsonPayload.imei)"
+    "patente" = "EXTRACT(jsonPayload.patente)"
   }
 }
 
@@ -207,7 +317,8 @@ resource "google_logging_metric" "sms_fallback_received" {
 # ALERT POLICIES
 # =============================================================================
 
-# P0 — Crash detectado (cualquiera).
+# P0 — Choque que vale P0 (quedó detenido o dejó de reportar). Los demás van
+# a `crash_por_revisar`.
 resource "google_monitoring_alert_policy" "crash_event_p0" {
   display_name = "Crash event detectado (P0)"
   project      = google_project.booster_ai.project_id
@@ -232,7 +343,78 @@ resource "google_monitoring_alert_policy" "crash_event_p0" {
   notification_channels = local.alert_channel_ids
 
   documentation {
-    content   = "Vehículo Booster sufrió un crash. Investigación: docs/runbooks/oncall-telemetry-incidents.md#crash-event"
+    content   = "Choque probable: el camión venía andando y quedó detenido o dejó de reportar. La patente, el IMEI, el valor del IO 247 y la clasificación van en las etiquetas de la métrica. El aviso al transportista ya se publicó. Investigación: docs/runbooks/oncall-telemetry-incidents.md#crash-event-p0"
+    mime_type = "text/markdown"
+  }
+}
+
+# Prioridad menor — el equipo marcó un choque pero el camión siguió su marcha
+# o ya estaba detenido. Sin aviso al cliente.
+resource "google_monitoring_alert_policy" "crash_por_revisar" {
+  display_name = "Choque por revisar (sin aviso al cliente)"
+  project      = google_project.booster_ai.project_id
+  combiner     = "OR"
+  severity     = "WARNING"
+
+  conditions {
+    display_name = "choque por revisar en ventana de 1 min"
+    condition_threshold {
+      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.crash_por_revisar.name}\" AND resource.type=\"cloud_run_revision\""
+      duration        = "0s"
+      comparison      = "COMPARISON_GT"
+      threshold_value = 0
+
+      aggregations {
+        alignment_period   = "60s"
+        per_series_aligner = "ALIGN_DELTA"
+      }
+    }
+  }
+
+  notification_channels = local.alert_channel_ids
+
+  alert_strategy {
+    auto_close = "3600s"
+  }
+
+  documentation {
+    content   = "El equipo marcó un choque, pero el camión siguió su marcha o ya estaba detenido. No se avisó al transportista. La patente, el IMEI y el valor del IO 247 van en las etiquetas de la métrica. Revisar: docs/runbooks/oncall-telemetry-incidents.md#crash-event-p0"
+    mime_type = "text/markdown"
+  }
+}
+
+# Prioridad menor — equipo sin calibrar. La ventana de 23 h mantiene el
+# incidente abierto por equipo (imei + patente) mientras haya habido un
+# choque sin calibrar en ese lapso: a lo más un aviso cada 23 h por equipo.
+resource "google_monitoring_alert_policy" "crash_equipo_sin_calibrar" {
+  display_name = "Equipo Teltonika sin calibrar"
+  project      = google_project.booster_ai.project_id
+  combiner     = "OR"
+  severity     = "WARNING"
+
+  conditions {
+    display_name = "choque reportado por equipo sin calibrar"
+    condition_threshold {
+      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.crash_equipo_sin_calibrar.name}\" AND resource.type=\"cloud_run_revision\""
+      duration        = "0s"
+      comparison      = "COMPARISON_GT"
+      threshold_value = 0
+
+      aggregations {
+        alignment_period   = "82800s"
+        per_series_aligner = "ALIGN_DELTA"
+      }
+    }
+  }
+
+  notification_channels = local.alert_channel_ids
+
+  alert_strategy {
+    auto_close = "86400s"
+  }
+
+  documentation {
+    content   = "Un equipo reportó un choque con el acelerómetro sin calibrar (IO 247 = 6); la patente y el IMEI van en las etiquetas de la métrica. Mientras no se calibre, sus avisos de choque son poco confiables. Pasos: docs/runbooks/oncall-telemetry-incidents.md#equipo-sin-calibrar"
     mime_type = "text/markdown"
   }
 }

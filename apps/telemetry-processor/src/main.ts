@@ -10,16 +10,17 @@ import { type Message, PubSub, type Subscription } from '@google-cloud/pubsub';
 import { Storage } from '@google-cloud/storage';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
-import { buildCrashSafetyEvent, shouldNotifyCustomerCrash } from './build-crash-safety-event.js';
 import { loadConfig } from './config.js';
 import {
   createBigQueryCrashTraceIndexer,
   createGcsCrashTraceUploader,
 } from './crash-trace-adapters.js';
+import { leerPatente, leerPuntosAlrededor } from './leer-contexto-choque.js';
 import { logPanicEvents, publishPanicEvents } from './panic-events.js';
 import { crashTraceMessageSchema, persistCrashTrace } from './persist-crash-trace.js';
 import { persistGreenDrivingFromRecord } from './persist-green-driving.js';
 import { persistRecord, recordMessageSchema } from './persist.js';
+import { procesarChoque } from './procesar-choque.js';
 import { publishSafetyEvent } from './publish-safety-events.js';
 
 /**
@@ -29,7 +30,8 @@ import { publishSafetyEvent } from './publish-safety-events.js';
  *      persistRecord en `telemetria_puntos`.
  *
  *   2. `crash-traces-processor-sub` (Wave 2 B3) → packet completo de
- *      Crash → extractCrashTrace + persistCrashTrace (GCS + BigQuery).
+ *      Crash → extractCrashTrace + procesarChoque (traza a GCS + BigQuery,
+ *      clasificación, log de alertas y aviso al cliente).
  *
  * Diseño:
  *   - Cada subscription corre con su propio flow control y ack policy.
@@ -40,6 +42,26 @@ import { publishSafetyEvent } from './publish-safety-events.js';
  *
  * Health probe HTTP en /health para Cloud Run liveness.
  */
+
+/** Tope de cada lectura de puntos durante la espera de un choque. */
+const TOPE_LECTURA_CHOQUE_MS = 10_000;
+
+/** Rechaza si la promesa no termina dentro de `ms`. */
+function conTope<T>(promesa: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`lectura sin respuesta en ${ms} ms`)), ms);
+    promesa.then(
+      (valor) => {
+        clearTimeout(timer);
+        resolve(valor);
+      },
+      (err: unknown) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -211,55 +233,63 @@ async function main(): Promise<void> {
         const packet = deserializeAvlPacket(parsed.data.packet);
         const trace = extractCrashTrace(packet);
         if (!trace) {
-          // Defensa en depth: el gateway debería filtrar pero si llega un
-          // packet sin Crash event, ack y log warn.
+          // El gateway solo publica packets con el registro del impacto.
+          // Uno que solo trae registros de traza (IO 247 de 2 a 5) no es
+          // un choque nuevo: se descarta. Sus puntos ya están en
+          // telemetria_puntos por el camino de records.
           logger.warn(
             { messageId: message.id, imei: parsed.data.imei },
-            'crash-trace sin event marker 247, descartando',
+            'crash-trace sin registro de impacto, descartando',
           );
           message.ack();
           return;
         }
 
-        const result = await persistCrashTrace({
+        const { imei, vehicleId } = parsed.data;
+        const impactoMs = Number(trace.crashTimestampMs);
+        // Guarda la traza, espera los puntos posteriores, clasifica, deja
+        // el log de las alertas y avisa al cliente si vale P0. El mensaje
+        // se confirma al final: si el proceso muere en la espera, Pub/Sub
+        // lo reentrega y el choque no se pierde.
+        const result = await procesarChoque({
           trace,
-          vehicleId: parsed.data.vehicleId,
-          imei: parsed.data.imei,
-          uploader,
-          indexer,
-          bucketName: config.GCS_CRASH_TRACES_BUCKET,
-          bigQueryDatasetId: config.BIGQUERY_CRASH_DATASET,
-          bigQueryTableId: config.BIGQUERY_CRASH_TABLE,
+          imei,
+          vehicleId,
+          messageId: message.id,
+          persistir: () =>
+            persistCrashTrace({
+              trace,
+              vehicleId,
+              imei,
+              uploader,
+              indexer,
+              bucketName: config.GCS_CRASH_TRACES_BUCKET,
+              bigQueryDatasetId: config.BIGQUERY_CRASH_DATASET,
+              bigQueryTableId: config.BIGQUERY_CRASH_TABLE,
+              logger,
+            }),
+          // Con tope: una consulta colgada no debe frenar la espera, que
+          // solo se evalúa entre lecturas.
+          leerPuntos: () =>
+            conTope(leerPuntosAlrededor({ db, imei, impactoMs }), TOPE_LECTURA_CHOQUE_MS),
+          leerPatente: () => leerPatente({ db, vehicleId, imei }),
+          publicarAviso: (event) =>
+            publishSafetyEvent({ topicName: config.SAFETY_EVENTS_TOPIC, event, logger }),
+          esperar: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+          ahora: () => Date.now(),
           logger,
         });
-
-        if (shouldNotifyCustomerCrash(trace.peakGForce)) {
-          void publishSafetyEvent({
-            topicName: config.SAFETY_EVENTS_TOPIC,
-            event: buildCrashSafetyEvent({
-              imei: parsed.data.imei,
-              vehicleId: parsed.data.vehicleId,
-              occurredAtMs: Number(trace.crashTimestampMs),
-            }),
-            logger,
-          });
-        } else {
-          logger.info(
-            { imei: parsed.data.imei, peakGForce: trace.peakGForce, messageId: message.id },
-            'crash bajo 3 G: traza archivada, sin aviso al cliente',
-          );
-        }
 
         message.ack();
         logger.info(
           {
             messageId: message.id,
             crashId: result.crashId,
-            gcsPath: result.gcsPath,
-            imei: parsed.data.imei,
+            clasificacion: result.clasificacion,
+            imei,
             latencyMs: Date.now() - start,
           },
-          'crash-trace persistido',
+          'choque procesado',
         );
       } catch (err) {
         // Aborta el ack — Pub/Sub reintenta. Tras N fallos va al DLQ y
