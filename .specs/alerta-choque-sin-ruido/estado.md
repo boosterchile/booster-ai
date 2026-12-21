@@ -3,9 +3,9 @@
 Actualizado: 2026-12-21
 
 **Objetivo:** que la alerta de choque y el aviso al transportista salgan una vez por choque y solo cuando el camión quedó detenido o dejó de reportar.
-**Nivel:** código, en PR en borrador. Sin merge, sin release y sin `terraform apply`.
-**Siguiente paso:** revisión del PO, merge, release y después el `apply`.
-**Te toca:** revisar el PR; tras el release, correr `terraform apply` (métricas y alertas nuevas).
+**Nivel:** main (#1365, `e345c46c`). Release pedido el 2026-12-21; sin `terraform apply`.
+**Siguiente paso:** aprobar el release, comprobar prod y después el `apply`.
+**Te toca:** aprobar el Environment production; tras el release, correr `terraform apply` (métricas y alertas nuevas).
 
 ## Sin verificar
 
