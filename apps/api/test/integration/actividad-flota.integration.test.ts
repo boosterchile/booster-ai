@@ -222,4 +222,138 @@ describe('integration: actividad de la flota', () => {
     expect(andando).toBeGreaterThan(50);
     expect(andando).toBeLessThan(casos.length);
   });
+
+  describe('manejo', () => {
+    type Tipo = (typeof schema.greenDrivingEvents.$inferInsert)['type'];
+    const evento = async (vehicleId: string, min: number, type: Tipo, severity: number) => {
+      await handle.db.insert(schema.greenDrivingEvents).values({
+        vehicleId,
+        imei: 'x',
+        timestampDevice: new Date(T0 + min * 60_000),
+        type,
+        severity: String(severity),
+        unit: type === 'exceso_velocidad' ? 'km/h' : 'mG',
+      });
+    };
+    const conductor = async (fullName: string) =>
+      uno(
+        await handle.db
+          .insert(schema.users)
+          .values({
+            firebaseUid: randomUUID(),
+            email: `${randomUUID()}@conductor.invalid`,
+            fullName,
+          })
+          .returning({ id: schema.users.id }),
+      ).id;
+    const viaje = async (
+      empresaId: string,
+      vehicleId: string,
+      driverUserId: string,
+      desdeMin: number | null,
+      hastaMin: number | null,
+      status: 'recogido' | 'entregado' | 'cancelado' = 'entregado',
+    ) => {
+      const trip = uno(
+        await handle.db
+          .insert(schema.trips)
+          .values({
+            trackingCode: `T-${randomUUID().slice(0, 8)}`,
+            originAddressRaw: 'A',
+            destinationAddressRaw: 'B',
+            cargoType: 'carga_seca',
+            pickupDateRaw: 'hoy',
+          })
+          .returning({ id: schema.trips.id }),
+      );
+      await handle.db.insert(schema.assignments).values({
+        tripId: trip.id,
+        empresaId,
+        vehicleId,
+        driverUserId,
+        status,
+        agreedPriceClp: 1,
+        pickedUpAt: desdeMin === null ? null : new Date(T0 + desdeMin * 60_000),
+        deliveredAt: hastaMin === null ? null : new Date(T0 + hastaMin * 60_000),
+      });
+    };
+    const leer = async (empresaId: string) =>
+      uno((await leerActividadFlota({ db: handle.db, empresaId, ahora: AHORA })).vehiculos);
+
+    test('cuenta los eventos por cada 100 km y cada exceso una vez', async () => {
+      const empresaId = await crearEmpresa();
+      // 120 minutos a 60 km/h: 120 km.
+      const id = await crearCamion(empresaId, tramo(0, 120, RALENTI, 60));
+      await evento(id, 10, 'exceso_velocidad', 93);
+      await evento(id, 12, 'exceso_velocidad', 87); // aviso de término
+      await evento(id, 20, 'frenado_brusco', 33);
+      await evento(id, 21, 'aceleracion_brusca', 40);
+      await evento(id, 22, 'curva_brusca', 40);
+      await evento(id, 23, 'curva_brusca', 40);
+      await evento(id, 24, 'curva_brusca', 40);
+      await evento(id, -8 * 24 * 60, 'curva_brusca', 40); // fuera de la ventana
+      expect((await leer(empresaId)).manejo).toEqual({
+        km: 120,
+        aceleraciones_bruscas: 1,
+        frenados_bruscos: 1,
+        curvas_bruscas: 3,
+        excesos_velocidad: 1,
+        eventos_100_km: 5,
+      });
+    });
+
+    test('un silencio largo no suma kilómetros, y bajo 50 km no hay tasa', async () => {
+      const empresaId = await crearEmpresa();
+      const id = await crearCamion(empresaId, [
+        ...tramo(0, 20, RALENTI, 60),
+        ...tramo(120, 130, RALENTI, 60),
+      ]);
+      await evento(id, 5, 'frenado_brusco', 33);
+      const { manejo } = await leer(empresaId);
+      expect(manejo).toMatchObject({ km: 30, frenados_bruscos: 1, eventos_100_km: null });
+    });
+
+    test('un camión que no se movió no tiene manejo', async () => {
+      const empresaId = await crearEmpresa();
+      await crearCamion(empresaId, tramo(0, 30, RALENTI));
+      const camion = await leer(empresaId);
+      expect(camion.manejo).toBeNull();
+      expect(camion.manejo_por_conductor).toEqual([]);
+    });
+
+    test('al conductor le cuenta solo su viaje, y una vez con dos cargas en la ruta', async () => {
+      const empresaId = await crearEmpresa();
+      const id = await crearCamion(empresaId, tramo(0, 300, RALENTI, 60));
+      const ana = await conductor('Ana');
+      const beto = await conductor('Beto');
+      await viaje(empresaId, id, ana, 0, 100);
+      await viaje(empresaId, id, ana, 40, 100);
+      await viaje(empresaId, id, beto, 200, null, 'recogido');
+      await viaje(empresaId, id, beto, 100, 200, 'cancelado');
+      await viaje(empresaId, id, beto, null, null);
+      await evento(id, 50, 'frenado_brusco', 33); // Ana
+      await evento(id, 150, 'frenado_brusco', 33); // sin viaje
+      await evento(id, 250, 'exceso_velocidad', 93); // Beto
+      const camion = await leer(empresaId);
+      expect(camion.manejo).toMatchObject({ km: 300, frenados_bruscos: 2, eventos_100_km: 1 });
+      expect(camion.manejo_por_conductor).toEqual([
+        expect.objectContaining({
+          conductor_id: ana,
+          nombre: 'Ana',
+          km: 100,
+          frenados_bruscos: 1,
+          excesos_velocidad: 0,
+          eventos_100_km: 1,
+        }),
+        expect.objectContaining({
+          conductor_id: beto,
+          nombre: 'Beto',
+          km: 100,
+          frenados_bruscos: 0,
+          excesos_velocidad: 1,
+          eventos_100_km: 1,
+        }),
+      ]);
+    });
+  });
 });
