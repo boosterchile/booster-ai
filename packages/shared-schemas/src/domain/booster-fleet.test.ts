@@ -434,6 +434,49 @@ describe('mantenciones', () => {
     expect(rota?.estado).toBe('vencida');
   });
 
+  const LEJOS = '2027-06-01';
+  it.each([
+    // [caso, objetivo km, odómetro, objetivo h, horas, estado, faltan km, faltan h]
+    ['faltan 1.001 km', 100_000, 98_999, null, null, 'programada', 1001, null],
+    ['faltan 1.000 km', 100_000, 99_000, null, null, 'proxima', 1000, null],
+    ['falta 1 km', 100_000, 99_999, null, null, 'proxima', 1, null],
+    ['llegó al kilometraje', 100_000, 100_000, null, null, 'vencida', 0, null],
+    ['se pasó', 100_000, 100_300, null, null, 'vencida', -300, null],
+    ['sin lectura de kilómetros', 100_000, null, null, null, 'programada', null, null],
+    ['faltan 50,1 h', null, null, 250, 199.9, 'programada', null, 50.1],
+    ['faltan 50 h', null, null, 250, 200, 'proxima', null, 50],
+    ['llegó a las horas', null, null, 250, 250, 'vencida', null, 0],
+    ['sin lectura de horas', null, null, 250, null, 'programada', null, null],
+    ['manda lo primero: km', 100_000, 100_000, 250, 10, 'vencida', 0, 240],
+    ['manda lo primero: horas', 100_000, 50_000, 250, 210, 'proxima', 50_000, 40],
+    ['odómetro sin objetivo', null, 98_000, null, 12, 'programada', null, null],
+  ] as const)('%s', (_caso, kmObjetivo, odometroKm, hObjetivo, horasMotor, estado, km, h) => {
+    const m = clasificarMantencion(
+      mantencion({
+        programadaPara: LEJOS,
+        kilometrajeObjetivo: kmObjetivo,
+        odometroKm,
+        horasMotorObjetivo: hObjetivo,
+        horasMotor,
+      }),
+      HOY,
+    );
+    expect(m).toMatchObject({ estado, faltan_km: km, faltan_horas_motor: h });
+  });
+
+  it('la fecha vencida manda aunque falten kilómetros; realizada no cuenta lo que falta', () => {
+    const base = { kilometrajeObjetivo: 100_000, odometroKm: 10_000 };
+    expect(
+      clasificarMantencion(mantencion({ ...base, programadaPara: '2026-11-16' }), HOY)?.estado,
+    ).toBe('vencida');
+    expect(
+      clasificarMantencion(
+        mantencion({ ...base, odometroKm: 200_000, realizadaEn: '2026-11-10T15:00:00.000Z' }),
+        HOY,
+      ),
+    ).toMatchObject({ estado: 'realizada', faltan_km: null });
+  });
+
   it('ordena el panel y marca el camión que está en taller', () => {
     const panel = componerPanelBoosterFleet(
       entrada({
