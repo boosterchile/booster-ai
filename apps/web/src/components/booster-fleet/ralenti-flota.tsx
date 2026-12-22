@@ -54,11 +54,11 @@ function SinLeer() {
 
 /**
  * El ralentí de la flota, de mayor a menor. Mientras carga, o si ningún
- * camión envió puntos en la ventana, el bloque no existe.
+ * camión dice si su motor andaba, el bloque no existe.
  */
 export function RalentiFlota() {
   const { data, isError } = useActividadFlota();
-  if (isError) {
+  if (isError && !data) {
     return (
       <Marco id="ralenti-flota">
         <SinLeer />
@@ -95,7 +95,7 @@ export function RalentiFlota() {
                     {formatoNumero(ralenti.horas)} h
                   </span>{' '}
                   en {contar(ralenti.detenciones, 'detención', 'detenciones')}
-                  {pct !== null ? ` · ${pct} % del motor andando` : ''}
+                  {pct !== null ? ` · ${pct} % del tiempo de motor` : ''}
                 </span>
               )}
             </li>
@@ -109,7 +109,7 @@ export function RalentiFlota() {
 /** El ralentí de un camión, en su ficha. */
 export function RalentiVehiculoFicha({ vehiculoId }: { vehiculoId: string }) {
   const { data, isError } = useActividadFlota();
-  if (isError) {
+  if (isError && !data) {
     return (
       <Marco id="ralenti-vehiculo">
         <SinLeer />
@@ -125,8 +125,8 @@ export function RalentiVehiculoFicha({ vehiculoId }: { vehiculoId: string }) {
     ['Tiempo en ralentí', `${formatoNumero(ralenti.horas)} h`],
     ['Detenciones', String(ralenti.detenciones)],
     ['La más larga', ralenti.detenciones > 0 ? `${ralenti.mayor_minutos} min` : '—'],
-    ['Motor andando', `${formatoNumero(ralenti.horas_motor)} h`],
-    ['Ralentí sobre motor andando', pct !== null ? `${pct} %` : '—'],
+    ['Tiempo de motor', `${formatoNumero(ralenti.horas_motor)} h`],
+    ['Parte del tiempo de motor', pct !== null ? `${pct} %` : '—'],
   ];
   return (
     <Marco id="ralenti-vehiculo">

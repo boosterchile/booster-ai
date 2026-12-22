@@ -49,13 +49,22 @@ const actividad: ActividadFlota = {
   ],
 };
 
+let cliente: QueryClient;
+
 function montar(ui: ReactNode) {
-  return render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
-      {ui}
-    </QueryClientProvider>,
+  cliente = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={cliente}>{ui}</QueryClientProvider>);
+}
+
+/** Espera la respuesta: mientras carga, el bloque tampoco existe. */
+async function respondio() {
+  await waitFor(() =>
+    expect(
+      cliente
+        .getQueryCache()
+        .getAll()
+        .map((q) => q.state.status),
+    ).toEqual(['success']),
   );
 }
 
@@ -67,20 +76,20 @@ describe('RalentiFlota', () => {
     const { container } = montar(<RalentiFlota />);
     const filas = within(await screen.findByTestId('ralenti-flota')).getAllByRole('listitem');
     expect(filas.map((f) => f.textContent)).toEqual([
-      'BBBB228,2 h en 50 detenciones · 16 % del motor andando',
-      'AAAA111,1 h en 1 detención · 11 % del motor andando',
+      'BBBB228,2 h en 50 detenciones · 16 % del tiempo de motor',
+      'AAAA111,1 h en 1 detención · 11 % del tiempo de motor',
       'CCCC33Sin ralentí largo',
     ]);
     expect((await axe(container)).violations).toEqual([]);
   });
 
   it('sin ninguna lectura el bloque no existe', async () => {
-    const get = vi.spyOn(api, 'get').mockResolvedValue({
+    vi.spyOn(api, 'get').mockResolvedValue({
       ...actividad,
       vehiculos: [{ vehiculo_id: D, patente: 'DDDD44', ralenti: null }],
     });
     montar(<RalentiFlota />);
-    await waitFor(() => expect(get).toHaveBeenCalled());
+    await respondio();
     expect(screen.queryByTestId('ralenti-flota')).toBeNull();
   });
 
@@ -88,6 +97,20 @@ describe('RalentiFlota', () => {
     vi.spyOn(api, 'get').mockRejectedValue(new Error('500'));
     montar(<RalentiFlota />);
     expect(await screen.findByText(/No se pudo leer el ralentí/)).toBeTruthy();
+  });
+});
+
+describe('una relectura que falla', () => {
+  it('conserva las cifras que ya se ven', async () => {
+    const get = vi.spyOn(api, 'get').mockResolvedValue(actividad);
+    montar(<RalentiFlota />);
+    await screen.findByText('8,2 h');
+    get.mockRejectedValue(new Error('500'));
+    await cliente.invalidateQueries();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    expect(cliente.getQueryCache().getAll()[0]?.state.status).toBe('error');
+    expect(screen.getByText('8,2 h')).toBeTruthy();
+    expect(screen.queryByText(/No se pudo leer/)).toBeNull();
   });
 });
 
@@ -99,13 +122,13 @@ describe('RalentiVehiculoFicha', () => {
     expect(texto).toContain('Tiempo en ralentí8,2 h');
     expect(texto).toContain('Detenciones50');
     expect(texto).toContain('La más larga34 min');
-    expect(texto).toContain('Ralentí sobre motor andando16 %');
+    expect(texto).toContain('Parte del tiempo de motor16 %');
   });
 
   it('un camión sin lectura no muestra el bloque', async () => {
-    const get = vi.spyOn(api, 'get').mockResolvedValue(actividad);
+    vi.spyOn(api, 'get').mockResolvedValue(actividad);
     montar(<RalentiVehiculoFicha vehiculoId={D} />);
-    await waitFor(() => expect(get).toHaveBeenCalled());
+    await respondio();
     expect(screen.queryByTestId('ralenti-vehiculo')).toBeNull();
   });
 });

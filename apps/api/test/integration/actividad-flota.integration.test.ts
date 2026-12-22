@@ -138,6 +138,14 @@ describe('integration: actividad de la flota', () => {
     expect(r?.mayor_minutos).toBe(5);
   });
 
+  test('5 minutos justos cuentan también con puntos cada 20 segundos', async () => {
+    const r = await ralentiDe([
+      ...Array.from({ length: 15 }, (_, i) => ({ min: i / 3, io: RALENTI })),
+      { min: 5, io: APAGADO },
+    ]);
+    expect(r?.detenciones).toBe(1);
+  });
+
   test('un silencio de más de 5 minutos corta la detención y no suma', async () => {
     const r = await ralentiDe([
       ...tramo(0, 3, RALENTI),
@@ -194,14 +202,22 @@ describe('integration: actividad de la flota', () => {
     const momento = new Date(T0);
     let andando = 0;
     for (const { id, kmh, io } of casos) {
-      const enMarcha =
-        resolverEstadoMotor({ io, velocidadKmh: kmh, timestampDevice: momento, ahora: momento })
-          .estado === 'en_marcha';
+      const { estado } = resolverEstadoMotor({
+        io,
+        velocidadKmh: kmh,
+        timestampDevice: momento,
+        ahora: momento,
+      });
+      const enMarcha = estado === 'en_marcha';
       andando += enMarcha ? 1 : 0;
       const quieto = kmh !== null && kmh <= MOTOR_VELOCIDAD_MOVIMIENTO_KMH;
       const caso = JSON.stringify({ kmh, io });
       expect((porId.get(id)?.horas_motor ?? 0) > 0, caso).toBe(enMarcha);
-      expect(porId.get(id)?.detenciones, caso).toBe(enMarcha && quieto ? 1 : 0);
+      if (estado === 'sin_dato') {
+        expect(porId.get(id), caso).toBeNull();
+      } else {
+        expect(porId.get(id)?.detenciones, caso).toBe(enMarcha && quieto ? 1 : 0);
+      }
     }
     expect(andando).toBeGreaterThan(50);
     expect(andando).toBeLessThan(casos.length);

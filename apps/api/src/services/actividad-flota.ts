@@ -24,11 +24,12 @@ const MS_DIA = 86_400_000;
 const filaSchema = z.object({
   vehiculo_id: z.string().uuid(),
   patente: z.string(),
+  /** Puntos que dicen si el motor andaba o no. */
   puntos: z.coerce.number(),
-  minutos_motor: z.coerce.number(),
-  minutos_ralenti: z.coerce.number(),
+  segundos_motor: z.coerce.number(),
+  segundos_ralenti: z.coerce.number(),
   detenciones: z.coerce.number(),
-  mayor_minutos: z.coerce.number(),
+  segundos_mayor: z.coerce.number(),
 });
 
 /** Un IO numérico de `io_data`, o null si falta o no es un número. */
@@ -79,7 +80,7 @@ export async function leerActividadFlota(opts: {
       ) AS cargando
       FROM crudos
     ), motor AS (
-      SELECT vehiculo_id, id, ts, velocidad, ${motorAndando} AS andando,
+      SELECT vehiculo_id, id, ts, velocidad, ignicion, ${motorAndando} AS andando,
         lead(ts) OVER w AS siguiente
       FROM cargas
       WINDOW w AS (PARTITION BY vehiculo_id ORDER BY ts, id)
@@ -87,7 +88,7 @@ export async function leerActividadFlota(opts: {
       SELECT *,
         andando AND coalesce(velocidad <= ${MOTOR_VELOCIDAD_MOVIMIENTO_KMH}, false) AS ralenti,
         CASE WHEN siguiente - ts <= ${hueco}
-          THEN extract(epoch FROM siguiente - ts) / 60 ELSE 0 END AS minutos,
+          THEN extract(epoch FROM siguiente - ts) ELSE 0 END AS segundos,
         lag(ts) OVER w AS anterior
       FROM motor
       WINDOW w AS (PARTITION BY vehiculo_id ORDER BY ts, id)
@@ -100,23 +101,24 @@ export async function leerActividadFlota(opts: {
       ) OVER (PARTITION BY vehiculo_id ORDER BY ts, id ROWS UNBOUNDED PRECEDING) AS detencion
       FROM marcados
     ), detenciones AS (
-      SELECT vehiculo_id, sum(minutos) AS minutos
+      SELECT vehiculo_id, sum(segundos) AS segundos
       FROM numerados WHERE ralenti
       GROUP BY vehiculo_id, detencion
-      HAVING sum(minutos) >= ${RALENTI_MINUTOS_MINIMOS}
+      HAVING sum(segundos) >= ${RALENTI_MINUTOS_MINIMOS * 60}
     ), por_camion AS (
-      SELECT vehiculo_id, count(*) AS puntos, sum(minutos) FILTER (WHERE andando) AS minutos_motor
+      SELECT vehiculo_id, count(*) FILTER (WHERE andando OR ignicion IS NOT NULL) AS puntos,
+        sum(segundos) FILTER (WHERE andando) AS segundos_motor
       FROM duracion GROUP BY vehiculo_id
     ), por_detencion AS (
-      SELECT vehiculo_id, count(*) AS detenciones, sum(minutos) AS minutos, max(minutos) AS mayor
+      SELECT vehiculo_id, count(*) AS detenciones, sum(segundos) AS segundos, max(segundos) AS mayor
       FROM detenciones GROUP BY vehiculo_id
     )
     SELECT flota.id AS vehiculo_id, flota.patente,
       coalesce(c.puntos, 0) AS puntos,
-      coalesce(c.minutos_motor, 0) AS minutos_motor,
-      coalesce(d.minutos, 0) AS minutos_ralenti,
+      coalesce(c.segundos_motor, 0) AS segundos_motor,
+      coalesce(d.segundos, 0) AS segundos_ralenti,
       coalesce(d.detenciones, 0) AS detenciones,
-      coalesce(d.mayor, 0) AS mayor_minutos
+      coalesce(d.mayor, 0) AS segundos_mayor
     FROM flota
     LEFT JOIN por_camion c ON c.vehiculo_id = flota.id
     LEFT JOIN por_detencion d ON d.vehiculo_id = flota.id
@@ -136,15 +138,15 @@ export async function leerActividadFlota(opts: {
           fila.puntos === 0
             ? null
             : {
-                horas: horas(fila.minutos_ralenti),
+                horas: horas(fila.segundos_ralenti),
                 detenciones: fila.detenciones,
-                mayor_minutos: Math.round(fila.mayor_minutos),
-                horas_motor: horas(fila.minutos_motor),
+                mayor_minutos: Math.round(fila.segundos_mayor / 60),
+                horas_motor: horas(fila.segundos_motor),
               },
       })),
   };
 }
 
-function horas(minutos: number): number {
-  return Math.round(minutos / 6) / 10;
+function horas(segundos: number): number {
+  return Math.round(segundos / 360) / 10;
 }

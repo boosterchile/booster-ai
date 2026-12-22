@@ -26,7 +26,7 @@ export type RalentiVehiculo = z.infer<typeof ralentiVehiculoSchema>;
 export const actividadVehiculoSchema = z.object({
   vehiculo_id: z.string().uuid(),
   patente: z.string(),
-  /** Null si el camión no envió puntos en la ventana. */
+  /** Null si ningún punto de la ventana dice si el motor andaba. */
   ralenti: ralentiVehiculoSchema.nullable(),
 });
 export type ActividadVehiculo = z.infer<typeof actividadVehiculoSchema>;

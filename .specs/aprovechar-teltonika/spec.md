@@ -80,7 +80,7 @@ y en la ficha del camión.
   Prueba: `vitest run --config vitest.integration.config.ts test/integration/actividad-flota.integration.test.ts` en `apps/api`.
 - Dado un conductor o una empresa que no es transportista, entonces responde 403.
   Prueba: `vitest run src/routes/booster-fleet.test.ts` en `apps/api`.
-- Dado un camión sin puntos en la ventana, entonces no se muestra; si la lectura
+- Dado un camión sin puntos que digan si el motor andaba, entonces no se muestra; si la lectura
   falla, se dice. Prueba: `vitest run src/components/booster-fleet` en `apps/web`.
 
 **Fuera.** Litros o pesos gastados en ralentí, avisos y separar esperas de carga.
