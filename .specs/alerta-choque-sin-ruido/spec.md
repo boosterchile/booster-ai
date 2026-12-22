@@ -95,7 +95,7 @@ TDD con rojo exhibido para 1 a 7.
 
 - `packages/codec8-parser/src/crash-trace.ts` y su test.
 - `apps/telemetry-processor/src/`: `clasificar-choque.ts` (nuevo, puro), `build-crash-safety-event.ts`, `main.ts`, lectura de puntos posteriores y de la patente.
-- `infrastructure/telemetry-monitoring.tf`: la métrica `telemetry/crash_events` pasa a filtrar `choque clasificado` con clasificación P0; métrica y alerta nuevas de prioridad menor; métrica y alerta de equipo sin calibrar. No declara IAM, KMS ni cuentas de servicio. `crash-traces.tf` no se toca.
+- `infrastructure/telemetry-monitoring.tf`: la métrica P0 pasa a llamarse `telemetry/crash_events_p0` y filtra `choque clasificado` con clasificación P0 (nombre nuevo y `create_before_destroy`, porque GCP no deja borrar una métrica que una alerta usa); métrica y alerta nuevas de prioridad menor; métrica y alerta de equipo sin calibrar. No declara IAM, KMS ni cuentas de servicio. `crash-traces.tf` no se toca.
 - `docs/runbooks/oncall-telemetry-incidents.md`, `.specs/alerta-choque-sin-ruido/estado.md`, `docs/handoff/CURRENT.md`.
 
 ## Fuera de alcance

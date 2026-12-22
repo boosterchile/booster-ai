@@ -13,7 +13,7 @@ Booster (gateway + processor + apps consumer de eventos AVL).
 
 ## Crash event (P0)
 
-**Métrica**: `telemetry/crash_events` incrementó.
+**Métrica**: `telemetry/crash_events_p0` incrementó.
 
 **Significado**: el equipo marcó un choque (registro de impacto, IO 247 = 1
 o 6) y el camión venía andando y quedó detenido (`choque_probable`) o dejó

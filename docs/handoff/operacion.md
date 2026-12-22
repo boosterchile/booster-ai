@@ -4,6 +4,8 @@ Traspasado tal cual desde `docs/handoff/CURRENT.md` el 2026-12-11. Se actualiza 
 
 ## Releases recientes
 
+**2026-12-21**: prod en `814f082f` ([50917638258](https://github.com/boosterchile/booster-ai/actions/runs/50917638258), aprobado por el PO, 21:17, solicitud #1366): alerta de choque sin ruido (#1365), roles del personal (#1360, migración 0105) y VIN (#1354, #1363, #1364; migraciones 0106 y 0107). Verde. Comprobado: los 8 servicios de Cloud Run y el gateway en GKE en `814f082f` al 100 %, `/health` y `/ready` en 200, migraciones 0105–0107 aplicadas, telemetría entrando, ningún ERROR nuevo (solo el conocido del gateway SMS al arrancar). Sin comprobar: el primer choque con la regla nueva. Su Terraform quedó a medio aplicar: ver `.specs/alerta-choque-sin-ruido/estado.md`.
+
 **2026-12-17**: prod en `ccb6f891` ([49952597376](https://github.com/boosterchile/booster-ai/actions/runs/49952597376), aprobado por el PO, 09:05, solicitud #1357): interruptor de la verificación en dos pasos (#1356, SC17) y diagnóstico de respuestas inválidas a Sentry (#1346, ADR-101). Solo web. Verde.
 
 **2026-12-16**: prod en `a52b3338` ([49872303196](https://github.com/boosterchile/booster-ai/actions/runs/49872303196), aprobado por el PO, 20:59, solicitud #1348): pantalla «Mi perfil» del panel (#1343, #1345); #1347 trae Terraform de staging que el release no aplica. Verde. Después el PO leyó `MFA_ADMIN_PLATAFORMA_OBLIGATORIO=false` en el api con gcloud. Antes, ese día: `0a57db13` ([49702947760](https://github.com/boosterchile/booster-ai/actions/runs/49702947760), 15:15, solicitud #1342, informe de recorrido). Verde.

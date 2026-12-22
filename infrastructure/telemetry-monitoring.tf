@@ -98,9 +98,22 @@ resource "google_logging_metric" "parser_errors" {
 
 # Choques que valen P0 — el processor logea "choque clasificado" una vez
 # por choque, con su clasificación. Esta métrica cuenta los que valen P0.
+#
+# Cambiar las etiquetas obliga a reemplazar la métrica, y GCP no deja borrar
+# una métrica que una alerta todavía usa (Error 400). Por eso cada cambio de
+# etiquetas lleva un nombre nuevo y `create_before_destroy`: Terraform crea
+# la métrica nueva, mueve a ella la alerta P0 y después borra la anterior.
+# Monitoring tarda hasta 10 minutos en ver una métrica recién creada: si el
+# primer `apply` falla con 404 al mover la alerta, se repite. El panel
+# `telemetry_overview` ignora los cambios de su JSON: su gráfico de choques
+# se repunta a mano en la consola.
 resource "google_logging_metric" "crash_events" {
-  name    = "telemetry/crash_events"
+  name    = "telemetry/crash_events_p0"
   project = google_project.booster_ai.project_id
+
+  lifecycle {
+    create_before_destroy = true
+  }
 
   description = "Choques que valen P0 (el camión quedó detenido o dejó de reportar). Cada incremento dispara alerta P0."
 
