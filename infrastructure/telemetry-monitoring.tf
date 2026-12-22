@@ -100,8 +100,9 @@ resource "google_logging_metric" "parser_errors" {
 # por choque, con su clasificación. Esta métrica cuenta los que valen P0.
 #
 # Cambiar las etiquetas obliga a reemplazar la métrica, y GCP no deja borrar
-# una métrica que una alerta todavía usa (Error 400). Por eso cada cambio de
-# etiquetas lleva un nombre nuevo y `create_before_destroy`: Terraform crea
+# una métrica que una alerta todavía usa (Error 400). Por eso lleva
+# `create_before_destroy`, y un cambio de etiquetas exige además cambiarle el
+# nombre (con el mismo nombre la creación choca con la existente): Terraform crea
 # la métrica nueva, mueve a ella la alerta P0 y después borra la anterior.
 # Monitoring tarda hasta 10 minutos en ver una métrica recién creada: si el
 # primer `apply` falla con 404 al mover la alerta, se repite. El panel
