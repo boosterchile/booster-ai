@@ -17,6 +17,9 @@ vi.mock('../services/booster-fleet.js', () => ({
   cerrarMantencion: vi.fn(),
 }));
 
+const leerActividadFlota = vi.hoisted(() => vi.fn());
+vi.mock('../services/actividad-flota.js', () => ({ leerActividadFlota }));
+
 const { armarPanelBoosterFleet, programarMantencion, cerrarMantencion } = await import(
   '../services/booster-fleet.js'
 );
@@ -268,5 +271,42 @@ describe('mantenciones', () => {
       { method: 'POST' },
     );
     expect(prohibido.status).toBe(403);
+  });
+});
+
+describe('GET /booster-fleet/actividad', () => {
+  const actividad = {
+    desde: '2026-11-10T15:00:00.000Z',
+    hasta: '2026-11-17T15:00:00.000Z',
+    vehiculos: [
+      {
+        vehiculo_id: VEHICULO,
+        patente: 'AAAA11',
+        ralenti: { horas: 5.6, detenciones: 44, mayor_minutos: 22, horas_motor: 37.6 },
+      },
+    ],
+  };
+  beforeEach(() => {
+    leerActividadFlota.mockReset();
+    leerActividadFlota.mockResolvedValue(actividad);
+  });
+
+  it('responde la actividad de la empresa de la membresía', async () => {
+    const res = await appDe().request('/actividad');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(actividad);
+    expect(leerActividadFlota).toHaveBeenCalledWith(
+      expect.objectContaining({ empresaId: EMPRESA, ahora: new Date('2026-11-17T15:00:00.000Z') }),
+    );
+  });
+
+  it.each([
+    ['sin usuario', { noUser: true }, 401],
+    ['conductor', { rol: 'conductor' }, 403],
+    ['empresa que no es transportista', { transportista: false }, 403],
+  ])('%s no la ve', async (_nombre, ctx, estado) => {
+    const res = await appDe(ctx).request('/actividad');
+    expect(res.status).toBe(estado);
+    expect(leerActividadFlota).not.toHaveBeenCalled();
   });
 });

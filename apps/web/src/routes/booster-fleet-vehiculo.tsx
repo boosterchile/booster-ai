@@ -16,6 +16,7 @@ import {
   mensajeDe,
 } from '../components/booster-fleet/formulario-mantencion.js';
 import { MantencionesFlota } from '../components/booster-fleet/mantenciones-flota.js';
+import { RalentiVehiculoFicha } from '../components/booster-fleet/ralenti-flota.js';
 import {
   ETIQUETA_SENAL,
   TONO_DE_SENAL,
@@ -379,6 +380,7 @@ function Contenido({
               pendiente o espera con el motor encendido.
             </p>
           </section>
+          <RalentiVehiculoFicha vehiculoId={vehiculo.vehiculo_id} />
         </div>
         <div className="space-y-6">
           <section aria-labelledby="documentos-vehiculo" className={PANEL}>

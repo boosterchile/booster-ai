@@ -7,6 +7,7 @@ import { CombustibleFlota } from './combustible-flota.js';
 import { DocumentosFlota } from './documentos-flota.js';
 import { FormularioMantencion, mensajeDe } from './formulario-mantencion.js';
 import { MantencionesFlota } from './mantenciones-flota.js';
+import { RalentiFlota } from './ralenti-flota.js';
 import {
   formatoFecha,
   formatoFechaHora,
@@ -129,10 +130,13 @@ function Controles({
 
       {vista === 'combustible' && (
         <div className="mt-6 grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_23rem]">
-          <CombustibleFlota
-            combustible={panel.combustible}
-            solicitudesAbiertas={panel.solicitudes_booster_abiertas}
-          />
+          <div className="min-w-0 space-y-6">
+            <CombustibleFlota
+              combustible={panel.combustible}
+              solicitudesAbiertas={panel.solicitudes_booster_abiertas}
+            />
+            <RalentiFlota />
+          </div>
           <div className="space-y-6">
             {/* El panel es de dueño y administrador: los dos pueden subir documentos. */}
             <DocumentosFlota documental={panel.documental} hallazgos={hallazgos} puedeSubir />
