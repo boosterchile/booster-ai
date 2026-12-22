@@ -8,7 +8,7 @@ Actualizado: 2026-12-22.
 ## Falta
 
 - Entrega 1: comprobarla en staging y con el próximo viaje entregado en prod.
-- Entregas 2 a 5: decisiones de producto del PO.
+- Entregas 2 a 5: en ese orden, un PR por entrega.
 
 ## Sin decidir
 

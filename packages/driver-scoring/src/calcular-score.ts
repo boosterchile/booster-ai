@@ -39,7 +39,7 @@ import type { EventoConduccion, NivelScore, ParametrosScore, ResultadoScore } fr
  * `cuentaComoEvento`). Justificación:
  *
  *   - El device aplica un threshold a nivel hardware antes de emitir
- *     el evento. Por construcción ya pasó el filtro "severity > X".
+ *     el evento. Los de inicio ya pasaron el filtro "severity > X".
  *   - La distribución de severities post-threshold es aproximadamente
  *     log-normal con media cercana al threshold. Ponderar agrega
  *     complejidad sin ganancia clara para v1.
