@@ -168,3 +168,4 @@ export {
   type EstadoMotorResuelto,
   type EntradaEstadoMotor,
 } from './estado-motor.js';
+export { AVL_ID_SALUD_MOTOR } from './salud-motor.js';

@@ -223,6 +223,84 @@ describe('integration: actividad de la flota', () => {
     expect(andando).toBeLessThan(casos.length);
   });
 
+  describe('alertas de temperatura y AdBlue', () => {
+    const TEMP = (c: number) => ({ '115': Math.round(c * 10) });
+    const ADBLUE = (pct: number) => ({ '111': pct });
+    const de = async (puntos: Punto[]) => {
+      const empresaId = await crearEmpresa();
+      await crearCamion(empresaId, puntos);
+      return uno((await leerActividadFlota({ db: handle.db, empresaId, ahora: AHORA })).vehiculos);
+    };
+
+    test('cuenta los tramos sobre 105 °C de 5 minutos o más, con su máxima y su término', async () => {
+      const { temperatura_motor } = await de([
+        ...tramo(0, 9, TEMP(90)),
+        ...tramo(10, 15, TEMP(106)), // 5 minutos justos
+        ...tramo(16, 30, TEMP(95)),
+        ...tramo(31, 34, TEMP(112)), // 3 minutos
+        ...tramo(35, 40, TEMP(105)), // en el límite, no sobre él
+        ...tramo(41, 49, TEMP(107)),
+        { min: 50, io: TEMP(109.5) },
+        ...tramo(51, 60, TEMP(90)),
+      ]);
+      expect(temperatura_motor).toEqual({
+        episodios: 2,
+        maxima_c: 109.5,
+        ultimo_en: new Date(T0 + 50 * 60_000).toISOString(),
+        actual_c: 90,
+        leido_en: new Date(T0 + 60 * 60_000).toISOString(),
+      });
+    });
+
+    test('un silencio de más de 5 minutos no une dos lecturas altas', async () => {
+      const { temperatura_motor } = await de([
+        { min: 0, io: TEMP(108) },
+        { min: 6, io: TEMP(108) },
+        { min: 10, io: TEMP(108) },
+      ]);
+      expect(temperatura_motor).toMatchObject({ episodios: 0, maxima_c: null, ultimo_en: null });
+    });
+
+    test('un silencio de 5 minutos justos no corta', async () => {
+      const { temperatura_motor } = await de([
+        { min: 0, io: TEMP(108) },
+        { min: 5, io: TEMP(108) },
+      ]);
+      expect(temperatura_motor).toMatchObject({ episodios: 1, maxima_c: 108 });
+    });
+
+    test('los puntos sin temperatura no cortan el tramo, y una lectura imposible no cuenta', async () => {
+      const { temperatura_motor } = await de(
+        tramo(0, 8, TEMP(107)).map((p, i) =>
+          i === 3 ? { ...p, io: { '239': 1 } } : i === 5 ? { ...p, io: { '115': 65_535 } } : p,
+        ),
+      );
+      expect(temperatura_motor).toMatchObject({ episodios: 1, maxima_c: 107 });
+    });
+
+    test('un valor suelto errado de AdBlue no avisa; uno sostenido, sí', async () => {
+      const suelto = await de([...tramo(0, 20, ADBLUE(51)), { min: 21, io: ADBLUE(10) }]);
+      expect(suelto.adblue).toEqual({
+        pct: 51,
+        leido_en: new Date(T0 + 21 * 60_000).toISOString(),
+        bajo: false,
+      });
+      const sostenido = await de([...tramo(0, 20, ADBLUE(51)), ...tramo(21, 30, ADBLUE(14))]);
+      expect(sostenido.adblue).toMatchObject({ pct: 14, bajo: true });
+      expect((await de(tramo(0, 9, ADBLUE(15)))).adblue).toMatchObject({ pct: 15, bajo: false });
+    });
+
+    test('sin esas lecturas, o fuera de la ventana, es null', async () => {
+      const sinCan = await de(tramo(0, 5, RALENTI));
+      expect(sinCan).toMatchObject({ temperatura_motor: null, adblue: null });
+      const viejo = -60 * 24 * 8;
+      expect(await de(tramo(viejo, viejo + 9, { ...TEMP(110), ...ADBLUE(5) }))).toMatchObject({
+        temperatura_motor: null,
+        adblue: null,
+      });
+    });
+  });
+
   describe('manejo', () => {
     type Tipo = (typeof schema.greenDrivingEvents.$inferInsert)['type'];
     const evento = async (vehicleId: string, min: number, type: Tipo, severity: number) => {

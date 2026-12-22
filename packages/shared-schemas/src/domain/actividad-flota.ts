@@ -46,6 +46,34 @@ export const manejoConductorSchema = manejoSchema.extend({
 });
 export type ManejoConductor = z.infer<typeof manejoConductorSchema>;
 
+/** El motor se alerta sobre esta temperatura, sostenida los minutos de abajo (D4). */
+export const TEMPERATURA_MOTOR_ALERTA_C = 105;
+export const TEMPERATURA_MOTOR_ALERTA_MINUTOS = 5;
+/** El AdBlue se alerta bajo este porcentaje (D4). */
+export const ADBLUE_ALERTA_PCT = 15;
+
+export const temperaturaMotorSchema = z.object({
+  /** Veces que estuvo sobre 105 °C por 5 minutos seguidos o más. */
+  episodios: z.number().int().nonnegative(),
+  /** La más alta de esos episodios, en °C. Null sin episodios. */
+  maxima_c: z.number().nullable(),
+  /** Cuándo terminó el último. Null sin episodios. */
+  ultimo_en: z.string().nullable(),
+  /** La última lectura, en °C, para compararla con el tablero. */
+  actual_c: z.number(),
+  leido_en: z.string(),
+});
+export type TemperaturaMotor = z.infer<typeof temperaturaMotorSchema>;
+
+export const adblueSchema = z.object({
+  /** Mediana de las últimas lecturas: el equipo a veces manda un valor suelto errado. */
+  pct: z.number().min(0).max(100),
+  leido_en: z.string(),
+  /** Bajo `ADBLUE_ALERTA_PCT`. */
+  bajo: z.boolean(),
+});
+export type Adblue = z.infer<typeof adblueSchema>;
+
 export const actividadVehiculoSchema = z.object({
   vehiculo_id: z.string().uuid(),
   patente: z.string(),
@@ -55,6 +83,11 @@ export const actividadVehiculoSchema = z.object({
   manejo: manejoSchema.nullable(),
   /** Solo los tramos con viaje asignado: sin viaje no se sabe quién conduce. */
   manejo_por_conductor: z.array(manejoConductorSchema),
+  // Con default: durante un despliegue la web nueva lee del api anterior.
+  /** Null si el camión no envía la temperatura del motor. */
+  temperatura_motor: temperaturaMotorSchema.nullable().default(null),
+  /** Null si el camión no envía el nivel de AdBlue. */
+  adblue: adblueSchema.nullable().default(null),
 });
 export type ActividadVehiculo = z.infer<typeof actividadVehiculoSchema>;
 

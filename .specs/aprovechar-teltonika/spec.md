@@ -165,3 +165,35 @@ y partir de un horómetro ingresado a mano.
 
 **Staging y prod.** Programar una mantención con 1.000 km más que el odómetro del
 camión y ver «Próxima»; al día siguiente, comprobar que `motor_contado_hasta` avanza.
+
+## Entrega 5: alertas de temperatura del motor y AdBlue
+
+**Problema.** Cinco camiones envían la temperatura del motor (IO 115) y tres el nivel de
+AdBlue (IO 111). Booster los guarda y no los muestra.
+
+**Regla (D4).**
+
+- **Temperatura:** cada tramo sobre 105 °C de 5 minutos seguidos o más. Un silencio de más
+  de 5 minutos lo corta. Sobre 150 °C es una falla de lectura y no cuenta.
+- **AdBlue:** la mediana de las últimas 10 lecturas, bajo 15 %. No la última: JLKT54 mandó un
+  10 % suelto entre 26.257 lecturas de 51 % en 7 días.
+
+**Cambio.** `GET /booster-fleet/actividad` agrega `temperatura_motor` y `adblue` por camión.
+La web muestra las alertas en Booster Fleet y las últimas lecturas en la ficha. Sin mensajes ni
+migración. Un camión que no envía estas lecturas no aparece.
+Es una tercera consulta en paralelo sobre la misma ventana: 0,15 s para la flota de JLKT54.
+
+**Criterios.** `test/integration/actividad-flota.integration.test.ts` en `apps/api` y
+`src/components/booster-fleet/alertas-motor.test.tsx` en `apps/web`:
+
+- Dados 5 minutos justos sobre 105 °C, cuentan; dados 3, o 105 justos, no.
+- Dada una lectura de AdBlue errada y suelta, no avisa; dado 14 % sostenido, sí; 15, no.
+- Dado un camión sin esas lecturas en 7 días, entonces es null y no aparece.
+
+**Hoy en prod.** En 7 días nadie pasa de 101 °C y los tres AdBlue están entre 51 y 99 %:
+al publicar no habrá alertas.
+
+**Fuera.** Mensajes, umbrales por camión e historial. El significado de los IO 111 y 115 se
+dedujo de sus valores: falta compararlos con el tablero de un camión.
+
+**Staging y prod.** Comparar la temperatura y el AdBlue de la ficha de JWTH77 con su tablero.

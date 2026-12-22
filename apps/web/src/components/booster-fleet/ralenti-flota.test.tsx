@@ -36,6 +36,8 @@ const actividad: ActividadFlota = {
       ralenti: { horas: 1.1, detenciones: 1, mayor_minutos: 66, horas_motor: 10 },
       manejo: null,
       manejo_por_conductor: [],
+      temperatura_motor: null,
+      adblue: null,
     },
     {
       vehiculo_id: B,
@@ -43,6 +45,8 @@ const actividad: ActividadFlota = {
       ralenti: { horas: 8.2, detenciones: 50, mayor_minutos: 34, horas_motor: 50.3 },
       manejo: null,
       manejo_por_conductor: [],
+      temperatura_motor: null,
+      adblue: null,
     },
     {
       vehiculo_id: C,
@@ -50,8 +54,18 @@ const actividad: ActividadFlota = {
       ralenti: { horas: 0, detenciones: 0, mayor_minutos: 0, horas_motor: 0 },
       manejo: null,
       manejo_por_conductor: [],
+      temperatura_motor: null,
+      adblue: null,
     },
-    { vehiculo_id: D, patente: 'DDDD44', ralenti: null, manejo: null, manejo_por_conductor: [] },
+    {
+      vehiculo_id: D,
+      patente: 'DDDD44',
+      ralenti: null,
+      manejo: null,
+      manejo_por_conductor: [],
+      temperatura_motor: null,
+      adblue: null,
+    },
   ],
 };
 
@@ -99,6 +113,8 @@ describe('RalentiFlota', () => {
           ralenti: null,
           manejo: null,
           manejo_por_conductor: [],
+          temperatura_motor: null,
+          adblue: null,
         },
       ],
     });

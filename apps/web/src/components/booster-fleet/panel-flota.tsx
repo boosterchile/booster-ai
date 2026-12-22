@@ -3,6 +3,7 @@ import { Button, Modal } from '@booster-ai/ui-components';
 import { Plus } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { HuellaDelMes } from '../huella/HuellaDelMes.js';
+import { AlertasMotorFlota } from './alertas-motor.js';
 import { CombustibleFlota } from './combustible-flota.js';
 import { DocumentosFlota } from './documentos-flota.js';
 import { FormularioMantencion, mensajeDe } from './formulario-mantencion.js';
@@ -136,6 +137,7 @@ function Controles({
               combustible={panel.combustible}
               solicitudesAbiertas={panel.solicitudes_booster_abiertas}
             />
+            <AlertasMotorFlota />
             <RalentiFlota />
             <ManejoFlota />
           </div>
