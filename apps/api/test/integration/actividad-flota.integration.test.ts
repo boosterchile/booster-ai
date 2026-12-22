@@ -253,6 +253,7 @@ describe('integration: actividad de la flota', () => {
       desdeMin: number | null,
       hastaMin: number | null,
       status: 'recogido' | 'entregado' | 'cancelado' = 'entregado',
+      rutaId: string | null = null,
     ) => {
       const trip = uno(
         await handle.db
@@ -271,11 +272,13 @@ describe('integration: actividad de la flota', () => {
         empresaId,
         vehicleId,
         driverUserId,
+        rutaId,
         status,
         agreedPriceClp: 1,
         pickedUpAt: desdeMin === null ? null : new Date(T0 + desdeMin * 60_000),
         deliveredAt: hastaMin === null ? null : new Date(T0 + hastaMin * 60_000),
       });
+      return trip.id;
     };
     const leer = async (empresaId: string) =>
       uno((await leerActividadFlota({ db: handle.db, empresaId, ahora: AHORA })).vehiculos);
@@ -319,6 +322,61 @@ describe('integration: actividad de la flota', () => {
       const camion = await leer(empresaId);
       expect(camion.manejo).toBeNull();
       expect(camion.manejo_por_conductor).toEqual([]);
+    });
+
+    test('la deriva del GPS de un camión detenido no es manejo', async () => {
+      const empresaId = await crearEmpresa();
+      const id = await crearCamion(empresaId, tramo(0, 120, RALENTI, 2));
+      await evento(id, 5, 'curva_brusca', 40);
+      expect((await leer(empresaId)).manejo).toBeNull();
+    });
+
+    test('un viaje abierto hace más de 30 días no le suma a su conductor', async () => {
+      const empresaId = await crearEmpresa();
+      const id = await crearCamion(empresaId, tramo(0, 100, RALENTI, 60));
+      await viaje(empresaId, id, await conductor('Ana'), -31 * 24 * 60, null, 'recogido');
+      const camion = await leer(empresaId);
+      expect(camion.manejo?.km).toBe(100);
+      expect(camion.manejo_por_conductor).toEqual([]);
+    });
+
+    test('si cambia el conductor en ruta, al nuevo le cuenta desde el cambio', async () => {
+      const empresaId = await crearEmpresa();
+      const id = await crearCamion(empresaId, tramo(0, 200, RALENTI, 60));
+      const tripId = await viaje(empresaId, id, await conductor('Beto'), 0, 200);
+      await handle.db.insert(schema.tripEvents).values({
+        tripId,
+        eventType: 'conductor_asignado',
+        source: 'web',
+        recordedAt: new Date(T0 + 140 * 60_000),
+      });
+      expect((await leer(empresaId)).manejo_por_conductor).toMatchObject([
+        { nombre: 'Beto', km: 60 },
+      ]);
+    });
+
+    test('con dos conductores a la vez en el camión, no le cuenta a ninguno', async () => {
+      const empresaId = await crearEmpresa();
+      const id = await crearCamion(empresaId, tramo(0, 200, RALENTI, 60));
+      await viaje(empresaId, id, await conductor('Ana'), 0, 120);
+      await viaje(empresaId, id, await conductor('Beto'), 60, 200);
+      expect((await leer(empresaId)).manejo_por_conductor).toMatchObject([
+        { nombre: 'Ana', km: 60 },
+        { nombre: 'Beto', km: 80 },
+      ]);
+    });
+
+    test('vehículo y conductor salen de la ruta de la asignación', async () => {
+      const empresaId = await crearEmpresa();
+      const id = await crearCamion(empresaId, tramo(0, 100, RALENTI, 60));
+      const ruta = uno(
+        await handle.db
+          .insert(schema.rutas)
+          .values({ empresaId, vehicleId: id, driverUserId: await conductor('Carla') })
+          .returning({ id: schema.rutas.id }),
+      );
+      await viaje(empresaId, id, await conductor('Ana'), 0, 100, 'entregado', ruta.id);
+      expect((await leer(empresaId)).manejo_por_conductor).toMatchObject([{ nombre: 'Carla' }]);
     });
 
     test('al conductor le cuenta solo su viaje, y una vez con dos cargas en la ruta', async () => {

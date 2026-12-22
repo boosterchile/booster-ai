@@ -103,7 +103,10 @@ y en tres salta entre valores. Donde el odómetro es estable, la velocidad da en
 y 7 % menos.
 
 **Conductor.** Solo entre la recogida y la entrega de un viaje no cancelado con
-conductor. Dos cargas en la misma ruta cuentan una vez. Al 2026-12-22 no hay viajes
+conductor. Dos cargas en la misma ruta cuentan una vez. Lo que no se sabe no se le
+atribuye a nadie: si el conductor cambió en ruta, al actual le cuenta desde el cambio;
+con dos conductores a la vez en el camión, a ninguno; y un viaje recogido hace más de
+30 días sin entregar no cuenta (el mismo tope del enlace público de seguimiento). Al 2026-12-22 no hay viajes
 así en los últimos 7 días, de modo que el bloque aparecerá cuando los haya.
 
 **Cambio.** `GET /booster-fleet/actividad` agrega `manejo` y `manejo_por_conductor`.

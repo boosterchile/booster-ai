@@ -2,12 +2,17 @@ import { LIMITE_EXCESO_VELOCIDAD_KMH } from '@booster-ai/driver-scoring';
 import {
   ACTIVIDAD_HUECO_MAXIMO_MINUTOS,
   MANEJO_KM_MINIMOS,
+  MOTOR_VELOCIDAD_MOVIMIENTO_KMH,
   type Manejo,
   type ManejoConductor,
 } from '@booster-ai/shared-schemas';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
+import { conductorDeAsignacion, vehiculoDeAsignacion } from '../db/configuracion-de-asignacion.js';
+import { TOKEN_TTL_ABSOLUTE_DAYS } from './get-public-tracking.js';
+
+const MS_DIA = 86_400_000;
 
 /**
  * Manejo de cada camión de la empresa, y de cada conductor en los tramos con
@@ -42,6 +47,7 @@ export async function leerManejoFlota(opts: {
 }): Promise<ManejoFlota> {
   const desde = sql`${opts.desde.toISOString()}::timestamptz`;
   const hasta = sql`${opts.hasta.toISOString()}::timestamptz`;
+  const abiertoDesde = sql`${new Date(opts.hasta.getTime() - TOKEN_TTL_ABSOLUTE_DAYS * MS_DIA).toISOString()}::timestamptz`;
   const hueco = sql`make_interval(mins => ${ACTIVIDAD_HUECO_MAXIMO_MINUTOS}::int)`;
 
   const { rows }: { rows: unknown[] } = await opts.db.execute(sql`
@@ -63,7 +69,8 @@ export async function leerManejoFlota(opts: {
         (velocidad + velocidad_siguiente) / 2.0 * extract(epoch FROM siguiente - ts) / 3600 AS km,
         NULL::text AS tipo
       FROM puntos
-      WHERE siguiente - ts <= ${hueco} AND velocidad + velocidad_siguiente > 0
+      WHERE siguiente - ts <= ${hueco} -- Bajo esta velocidad es deriva del GPS, no recorrido.
+        AND greatest(velocidad, velocidad_siguiente) > ${MOTOR_VELOCIDAD_MOVIMIENTO_KMH}
       UNION ALL
       SELECT e.vehiculo_id, e.timestamp_device, 0, e.tipo::text
       FROM eventos_conduccion_verde e
@@ -71,31 +78,37 @@ export async function leerManejoFlota(opts: {
       WHERE e.timestamp_device >= ${desde} AND e.timestamp_device <= ${hasta}
         -- El equipo avisa también al bajar del límite: es el mismo exceso.
         AND (e.tipo <> 'exceso_velocidad' OR e.severidad > ${LIMITE_EXCESO_VELOCIDAD_KMH})
+    ), asignados AS (
+      SELECT ${vehiculoDeAsignacion} AS vehiculo_id, ${conductorDeAsignacion} AS conductor_id,
+        -- Si el conductor cambió en ruta, el actual responde desde el cambio.
+        greatest(asignaciones.recogido_en, (
+          SELECT max(ev.registrado_en) FROM eventos_viaje ev
+          WHERE ev.viaje_id = asignaciones.viaje_id AND ev.tipo_evento = 'conductor_asignado'
+        )) AS inicio,
+        coalesce(asignaciones.entregado_en, ${hasta}) AS fin
+      FROM asignaciones
+      WHERE asignaciones.empresa_id = ${opts.empresaId}
+        AND asignaciones.recogido_en <= ${hasta}
+        AND asignaciones.estado <> 'cancelado'
+        AND (
+          asignaciones.entregado_en >= ${desde}
+          OR (asignaciones.entregado_en IS NULL AND asignaciones.recogido_en >= ${abiertoDesde})
+        )
     ), viajes AS (
-      SELECT a.vehiculo_id, a.conductor_id, a.recogido_en AS inicio,
-        coalesce(a.entregado_en, ${hasta}) AS fin
-      FROM asignaciones a
-      JOIN flota ON flota.id = a.vehiculo_id
-      WHERE a.empresa_id = ${opts.empresaId}
-        AND a.conductor_id IS NOT NULL
-        AND a.recogido_en IS NOT NULL
-        AND a.estado <> 'cancelado'
-        AND a.recogido_en <= ${hasta}
-        AND coalesce(a.entregado_en, ${hasta}) >= ${desde}
-    ), conductores AS (
-      SELECT DISTINCT vehiculo_id, conductor_id FROM viajes
+      SELECT * FROM asignados WHERE vehiculo_id IS NOT NULL AND conductor_id IS NOT NULL
     ), asignadas AS (
       SELECT vehiculo_id, NULL::uuid AS conductor_id, km, tipo FROM medidas
       UNION ALL
-      -- EXISTS y no JOIN: dos cargas en la misma ruta no cuentan dos veces.
-      SELECT m.vehiculo_id, c.conductor_id, m.km, m.tipo
+      -- Dos cargas del mismo conductor cuentan una vez; con dos conductores a
+      -- la vez no se sabe quién maneja, y no le cuenta a ninguno.
+      SELECT m.vehiculo_id, q.conductor_id, m.km, m.tipo
       FROM medidas m
-      JOIN conductores c ON c.vehiculo_id = m.vehiculo_id
-      WHERE EXISTS (
-        SELECT 1 FROM viajes v
-        WHERE v.vehiculo_id = m.vehiculo_id AND v.conductor_id = c.conductor_id
-          AND m.ts >= v.inicio AND m.ts < v.fin
-      )
+      JOIN LATERAL (
+        SELECT min(v.conductor_id::text)::uuid AS conductor_id
+        FROM viajes v
+        WHERE v.vehiculo_id = m.vehiculo_id AND m.ts >= v.inicio AND m.ts < v.fin
+        HAVING count(DISTINCT v.conductor_id) = 1
+      ) q ON true
     )
     SELECT a.vehiculo_id, a.conductor_id, u.nombre_completo AS nombre,
       sum(a.km) AS km,
@@ -112,15 +125,18 @@ export async function leerManejoFlota(opts: {
   const porVehiculo = new Map<string, Manejo>();
   const porConductor = new Map<string, ManejoConductor[]>();
   for (const fila of z.array(filaSchema).parse(rows)) {
+    const km = Math.round(fila.km);
+    if (km === 0) {
+      continue;
+    }
     const total = fila.aceleraciones + fila.frenados + fila.curvas + fila.excesos;
     const manejo: Manejo = {
-      km: Math.round(fila.km),
+      km,
       aceleraciones_bruscas: fila.aceleraciones,
       frenados_bruscos: fila.frenados,
       curvas_bruscas: fila.curvas,
       excesos_velocidad: fila.excesos,
-      eventos_100_km:
-        fila.km >= MANEJO_KM_MINIMOS ? Math.round((total / fila.km) * 1000) / 10 : null,
+      eventos_100_km: km >= MANEJO_KM_MINIMOS ? Math.round((total / km) * 1000) / 10 : null,
     };
     if (fila.conductor_id === null) {
       porVehiculo.set(fila.vehiculo_id, manejo);
