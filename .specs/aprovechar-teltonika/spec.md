@@ -121,3 +121,43 @@ Sin migración.
 - Dado un camión que no se movió, entonces no se muestra.
 
 **Fuera.** Conductor habitual sin viaje, nota o ranking de conductores y avisos.
+
+## Entrega 4: mantenciones por kilómetros u horas de motor
+
+**Problema.** Una mantención solo vence por fecha. El kilometraje objetivo se guarda,
+pero nada lo compara con el camión, y no hay forma de programar por horas de motor.
+
+**Regla (D3).** Fecha, kilómetros y horas: manda lo que ocurra primero. «Próxima» al
+faltar 1.000 km o 50 h de motor, «Vencida» al llegar. Sin lectura del camión, ese
+objetivo no opina y la tarjeta lo dice.
+
+- **Kilómetros:** el último odómetro CAN (IO 87) de los últimos 7 días. Si en esa
+  ventana varía más de 10.000 km, está alternando entre valores y no se usa: pasa hoy
+  en KWKF23.
+- **Horas de motor:** desde que se programa, con la misma regla de motor andando del
+  ralentí. Sirve también sin CAN.
+
+**Cambio.** Migración 0109, aditiva: `horas_motor_objetivo`, `segundos_motor` y
+`motor_contado_hasta`. El trabajo horario `analizar-combustible` suma lo anterior a las
+últimas 24 h y el panel cuenta en vivo lo que sigue: así un punto que el equipo sube
+tarde alcanza a contar, y el panel no relee meses de telemetría. No hay cambios de
+infraestructura.
+
+**Criterios.**
+
+- Dado un objetivo de 100.000 km, entonces a 98.999 está programada, a 99.000 próxima y
+  a 100.000 vencida; con 250 h, lo mismo a 199,9, 200 y 250. La fecha vencida manda.
+  Prueba: `vitest run src/domain/booster-fleet.test.ts` en `packages/shared-schemas`.
+- Dadas horas de motor en tres días, entonces acumularlas por partes da lo mismo que
+  contarlas de una vez, y repetir el trabajo no suma dos veces.
+- Dado un punto que llega tarde dentro de las 24 h, entonces cuenta.
+- Dado un odómetro que salta, nulo o de hace más de 7 días, entonces no hay lectura.
+  Prueba: `test/integration/mantenciones-km-horas.integration.test.ts` en `apps/api`.
+- Dado un fallo al sumar horas, entonces el análisis de combustible corre igual.
+  Prueba: `vitest run test/unit/admin-jobs-route.test.ts` en `apps/api`.
+
+**Fuera.** Mantenciones que se repiten solas, avisos por mensaje, editar una mantención
+y partir de un horómetro ingresado a mano.
+
+**Staging y prod.** Programar una mantención con 1.000 km más que el odómetro del
+camión y ver «Próxima»; al día siguiente, comprobar que `motor_contado_hasta` avanza.

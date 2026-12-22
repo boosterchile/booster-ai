@@ -22,6 +22,7 @@ import {
   nivelesSinCalibrarDe,
 } from './analisis-combustible.js';
 import { leerEntradaDocumental, leerZonaEmpresa } from './documental-flota.js';
+import { type LecturaMantencion, leerLecturasMantencion } from './lecturas-mantencion.js';
 import { PRESUPUESTO_PUNTOS_PANEL, leerTrayectosDeLaFlota } from './listar-trayectos-teltonika.js';
 
 const MS_DIA = 86_400_000;
@@ -44,7 +45,11 @@ function aIso(valor: Date | null): string | null {
   return valor.toISOString();
 }
 
-function filaMantencion(fila: FilaMantencion, patente: string): MantencionEntrada {
+function filaMantencion(
+  fila: FilaMantencion,
+  patente: string,
+  lectura?: LecturaMantencion,
+): MantencionEntrada {
   return {
     id: fila.id,
     vehiculoId: fila.vehiculoId,
@@ -53,6 +58,9 @@ function filaMantencion(fila: FilaMantencion, patente: string): MantencionEntrad
     titulo: fila.titulo,
     programadaPara: fila.programadaPara,
     kilometrajeObjetivo: fila.kilometrajeObjetivo,
+    odometroKm: lectura?.odometroKm ?? null,
+    horasMotorObjetivo: fila.horasMotorObjetivo,
+    horasMotor: lectura?.horasMotor ?? null,
     realizadaEn: aIso(fila.realizadaEn),
     canceladaEn: aIso(fila.canceladaEn),
     notas: fila.notas,
@@ -122,9 +130,15 @@ export async function armarPanelBoosterFleet(opts: {
   const analisis = await (opts.leerAnalisis ?? leerAnalisisDeEmpresa)(opts.db, opts.empresaId);
   const balanceMes = balancesMesDe(analisis);
 
-  const mantenciones = filasMantencion
-    .slice(0, TOPE_MANTENCIONES)
-    .map((fila) => filaMantencion(fila.mantencion, fila.patente));
+  const visibles = filasMantencion.slice(0, TOPE_MANTENCIONES);
+  const lecturas = await leerLecturasMantencion({
+    db: opts.db,
+    mantenciones: visibles.map((fila) => fila.mantencion),
+    ahora,
+  });
+  const mantenciones = visibles.map((fila) =>
+    filaMantencion(fila.mantencion, fila.patente, lecturas.get(fila.mantencion.id)),
+  );
 
   return componerPanelBoosterFleet({
     ...documentos,
@@ -206,6 +220,7 @@ export async function programarMantencion(opts: {
       titulo: opts.input.titulo,
       programadaPara: opts.input.programada_para,
       kilometrajeObjetivo: opts.input.kilometraje_objetivo ?? null,
+      horasMotorObjetivo: opts.input.horas_motor_objetivo ?? null,
       notas: opts.input.notas ?? null,
     })
     .returning();
@@ -214,8 +229,9 @@ export async function programarMantencion(opts: {
     throw new Error('booster-fleet: la mantención no volvió después de insertarla');
   }
   const zona = await leerZonaEmpresa(opts.db, opts.empresaId);
+  const lecturas = await leerLecturasMantencion({ db: opts.db, mantenciones: [fila], ahora });
   const clasificada = clasificarMantencion(
-    filaMantencion(fila, vehiculo.plate),
+    filaMantencion(fila, vehiculo.plate, lecturas.get(fila.id)),
     fechaEnZona(ahora, zona),
   );
   if (!clasificada) {

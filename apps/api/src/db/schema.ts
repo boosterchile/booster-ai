@@ -1260,6 +1260,11 @@ export const mantencionesVehiculo = pgTable(
     titulo: varchar('titulo', { length: 160 }).notNull(),
     programadaPara: date('programada_para', { mode: 'string' }).notNull(),
     kilometrajeObjetivo: integer('kilometraje_objetivo'),
+    /** Horas de motor desde que se programa (migración 0109). */
+    horasMotorObjetivo: integer('horas_motor_objetivo'),
+    /** Lo ya contado desde la telemetría, y hasta cuándo (NULL: desde `creado_en`). */
+    segundosMotor: integer('segundos_motor').notNull().default(0),
+    motorContadoHasta: timestamp('motor_contado_hasta', { withTimezone: true }),
     realizadaEn: timestamp('realizada_en', { withTimezone: true }),
     kilometrajeRealizado: integer('kilometraje_realizado'),
     canceladaEn: timestamp('cancelada_en', { withTimezone: true }),
@@ -1281,6 +1286,10 @@ export const mantencionesVehiculo = pgTable(
     kmObjetivoCheck: check(
       'ck_mantenciones_km_objetivo',
       sql`${table.kilometrajeObjetivo} IS NULL OR ${table.kilometrajeObjetivo} >= 0`,
+    ),
+    horasMotorObjetivoCheck: check(
+      'ck_mantenciones_horas_motor_objetivo',
+      sql`${table.horasMotorObjetivo} IS NULL OR ${table.horasMotorObjetivo} >= 1`,
     ),
     kmRealizadoCheck: check(
       'ck_mantenciones_km_realizado',

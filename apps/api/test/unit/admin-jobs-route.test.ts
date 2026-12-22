@@ -40,6 +40,9 @@ vi.mock('../../src/services/purgar-posiciones-movil.js', () => ({
   purgarPosicionesMovil: vi.fn(),
 }));
 
+const acumularHorasMotor = vi.hoisted(() => vi.fn(async () => 2));
+vi.mock('../../src/services/lecturas-mantencion.js', () => ({ acumularHorasMotor }));
+
 vi.mock('../../src/services/analisis-combustible.js', () => ({
   analizarCombustibleFlota: vi.fn(),
   depsAnalisisDb: vi.fn(() => ({ marca: 'deps-db' })),
@@ -252,6 +255,26 @@ describe('POST /admin/jobs/purgar-posiciones-movil', () => {
 });
 
 describe('POST /admin/jobs/analizar-combustible', () => {
+  it('si falla la suma de horas de motor, el análisis corre igual', async () => {
+    acumularHorasMotor.mockRejectedValueOnce(new Error('base caída'));
+    vi.mocked(analizarCombustibleFlota).mockResolvedValueOnce({
+      analizados: 1,
+      fallidos: 0,
+      confirmadas: 0,
+      desviacionesGuardadas: 0,
+      desviacionesMarcadas: {
+        retirada_por_metodo: 0,
+        cerrada_por_antiguedad: 0,
+        confirmada_sin_deteccion: 0,
+      },
+      detectadas: { contador_y_nivel: 1, contador: 0, nivel: 0, ninguna: 0 },
+    });
+    const app = await buildApp();
+    const res = await app.request('/admin/jobs/analizar-combustible', { method: 'POST' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ analizados: 1, mantencionesContadas: null });
+  });
+
   it('analiza la flota con las dependencias de la base y devuelve los conteos', async () => {
     (analizarCombustibleFlota as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       analizados: 6,
@@ -280,6 +303,7 @@ describe('POST /admin/jobs/analizar-combustible', () => {
         confirmada_sin_deteccion: 0,
       },
       detectadas: { contador_y_nivel: 4, contador: 0, nivel: 2, ninguna: 1 },
+      mantencionesContadas: 2,
     });
     expect(depsAnalisisDb).toHaveBeenCalledOnce();
     expect(analizarCombustibleFlota).toHaveBeenCalledWith(

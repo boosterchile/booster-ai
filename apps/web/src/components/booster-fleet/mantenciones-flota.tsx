@@ -8,7 +8,13 @@ import { useEmpresaScope } from '../../lib/empresa-activa.js';
 import { EmptyState } from '../EmptyState.js';
 import { EtiquetaSeveridad, Patente } from './etiqueta-severidad.js';
 import { FormularioMantencion, mensajeDe } from './formulario-mantencion.js';
-import { ETIQUETA_MANTENCION, TONO_MANTENCION, contar, formatoFecha } from './reglas.js';
+import {
+  ETIQUETA_MANTENCION,
+  TONO_MANTENCION,
+  contar,
+  formatoFecha,
+  formatoNumero,
+} from './reglas.js';
 
 type Mantencion = PanelBoosterFleet['mantenciones']['items'][number];
 
@@ -17,6 +23,39 @@ const TIPO: Record<Mantencion['tipo'], string> = {
   correctiva: 'Correctiva',
   inspeccion: 'Inspección',
 };
+
+/** «Faltan 800 km · Se pasó por 12 h de motor». Null si solo vence por fecha. */
+export function loQueFalta(item: Mantencion): string | null {
+  const partes: string[] = [];
+  const parte = (falta: number, unidad: string, justo: string, formato: (n: number) => string) =>
+    falta > 0
+      ? `${falta === 1 ? 'Falta' : 'Faltan'} ${formato(falta)} ${unidad}`
+      : falta === 0
+        ? justo
+        : `Se pasó por ${formato(-falta)} ${unidad}`;
+  if (item.kilometraje_objetivo !== null) {
+    partes.push(
+      item.faltan_km === null
+        ? `A los ${item.kilometraje_objetivo.toLocaleString('es-CL')} km, sin lectura del camión`
+        : parte(item.faltan_km, 'km', 'Llegó al kilometraje previsto', (n) =>
+            n.toLocaleString('es-CL'),
+          ),
+    );
+  }
+  if (item.horas_motor_objetivo !== null) {
+    partes.push(
+      item.faltan_horas_motor === null
+        ? `A las ${item.horas_motor_objetivo.toLocaleString('es-CL')} h de motor, sin lectura del camión`
+        : parte(
+            item.faltan_horas_motor,
+            'h de motor',
+            'Llegó a las horas de motor previstas',
+            formatoNumero,
+          ),
+    );
+  }
+  return partes.length > 0 ? partes.join(' · ') : null;
+}
 
 /** Una mantención abierta: la fecha como ancla, el estado y sus dos acciones. */
 export function CardMantencion({
@@ -32,6 +71,7 @@ export function CardMantencion({
 }) {
   const [dia, mes] = (formatoFecha(item.programada_para) ?? item.programada_para).split(' ');
   const vencida = item.estado === 'vencida';
+  const falta = item.estado === 'realizada' ? null : loQueFalta(item);
   return (
     <li className="flex gap-3 border-neutral-200 border-t px-4 py-3">
       <div
@@ -59,6 +99,7 @@ export function CardMantencion({
             {item.notas ? ` · ${item.notas}` : ''}
           </span>
         </div>
+        {falta ? <p className="mt-1.5 text-neutral-700 text-xs tabular-nums">{falta}</p> : null}
         {item.estado !== 'realizada' ? (
           <div className="mt-2 flex gap-2">
             <Button

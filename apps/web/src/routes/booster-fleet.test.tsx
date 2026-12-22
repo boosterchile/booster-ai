@@ -175,6 +175,9 @@ function panel(): PanelBoosterFleet {
           titulo: 'Cambio de aceite',
           programada_para: '2026-11-01',
           kilometraje_objetivo: null,
+          horas_motor_objetivo: null,
+          faltan_km: null,
+          faltan_horas_motor: null,
           estado: 'vencida',
           realizada_en: null,
           notas: 'taller sur',
@@ -612,6 +615,7 @@ describe('BoosterFleetRoute', () => {
     expect(dialogo).toBeInTheDocument();
     await user.type(screen.getByLabelText('Qué hay que hacer'), 'Cambio de filtro');
     await user.type(screen.getByLabelText('Kilometraje objetivo (opcional)'), '120000');
+    await user.type(screen.getByLabelText('Horas de motor desde hoy (opcional)'), '250');
     await user.click(screen.getByRole('button', { name: 'Guardar mantención' }));
     await waitFor(() => expect(post).toHaveBeenCalled());
     expect(post.mock.calls[0]?.[0]).toBe('/booster-fleet/mantenciones');
@@ -620,6 +624,7 @@ describe('BoosterFleetRoute', () => {
       tipo: 'preventiva',
       titulo: 'Cambio de filtro',
       kilometraje_objetivo: 120000,
+      horas_motor_objetivo: 250,
     });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await user.click(
