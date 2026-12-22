@@ -31,8 +31,14 @@ const camion = (n: number, extra: Partial<ActividadVehiculo> = {}): ActividadVeh
   adblue: null,
   ...extra,
 });
-const FRIO = { episodios: 0, maxima_c: null, ultimo_en: null };
-const CALIENTE = { episodios: 2, maxima_c: 109.5, ultimo_en: '2026-12-19T15:30:00.000Z' };
+const LEIDA = { actual_c: 88.5, leido_en: '2026-12-20T11:00:00.000Z' };
+const FRIO = { episodios: 0, maxima_c: null, ultimo_en: null, ...LEIDA };
+const CALIENTE = {
+  episodios: 2,
+  maxima_c: 109.5,
+  ultimo_en: '2026-12-19T15:30:00.000Z',
+  ...LEIDA,
+};
 const LLENO = { pct: 51, leido_en: '2026-12-20T12:00:00.000Z', bajo: false };
 const VACIO = { pct: 14, leido_en: '2026-12-20T12:00:00.000Z', bajo: true };
 
@@ -117,6 +123,15 @@ describe('AlertasMotorFicha', () => {
     expect(within(bloque).queryByText('AdBlue bajo')).toBeNull();
     expect(within(bloque).getByText('109,5 °C')).toBeTruthy();
     expect(within(bloque).getByText('51 %')).toBeTruthy();
+  });
+
+  it('sin alertas muestra igual la última temperatura, para compararla con el tablero', async () => {
+    const c = camion(1, { temperatura_motor: FRIO });
+    montar(<AlertasMotorFicha vehiculoId={c.vehiculo_id} />, [c]);
+    const bloque = await screen.findByTestId('alertas-motor-vehiculo');
+    expect(within(bloque).getByText('88,5 °C')).toBeTruthy();
+    expect(within(bloque).getByText(/8:00/)).toBeTruthy();
+    expect(within(bloque).getByText('Veces sobre 105 °C por 5 minutos o más')).toBeTruthy();
   });
 
   it('sin esas lecturas no existe', async () => {

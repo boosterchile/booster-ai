@@ -24,7 +24,8 @@ const LECTURAS_ADBLUE = 10;
 
 const filaSchema = z.object({
   vehiculo_id: z.string().uuid(),
-  lecturas_temperatura: z.coerce.number(),
+  temperatura: z.coerce.number().nullable(),
+  temperatura_en: z.coerce.date().nullable(),
   episodios: z.coerce.number(),
   maxima: z.coerce.number().nullable(),
   ultimo_en: z.coerce.date().nullable(),
@@ -78,7 +79,8 @@ export async function leerAlertasMotor(opts: {
       GROUP BY vehiculo_id, tramo
       HAVING max(ts) - min(ts) >= make_interval(mins => ${TEMPERATURA_MOTOR_ALERTA_MINUTOS}::int)
     ), por_temperatura AS (
-      SELECT vehiculo_id, count(*) AS lecturas FROM temperaturas GROUP BY vehiculo_id
+      SELECT DISTINCT ON (vehiculo_id) vehiculo_id, temperatura, ts
+      FROM temperaturas ORDER BY vehiculo_id, ts DESC, id DESC
     ), por_episodio AS (
       SELECT vehiculo_id, count(*) AS episodios, max(maxima) AS maxima, max(termino) AS ultimo_en
       FROM episodios GROUP BY vehiculo_id
@@ -95,7 +97,7 @@ export async function leerAlertasMotor(opts: {
       GROUP BY vehiculo_id
     )
     SELECT flota.id AS vehiculo_id,
-      coalesce(t.lecturas, 0) AS lecturas_temperatura,
+      t.temperatura, t.ts AS temperatura_en,
       coalesce(e.episodios, 0) AS episodios, e.maxima, e.ultimo_en,
       a.adblue, a.adblue_en
     FROM flota
@@ -112,12 +114,14 @@ export async function leerAlertasMotor(opts: {
         fila.vehiculo_id,
         {
           temperaturaMotor:
-            fila.lecturas_temperatura === 0
+            fila.temperatura === null || fila.temperatura_en === null
               ? null
               : {
                   episodios: fila.episodios,
                   maxima_c: fila.maxima === null ? null : fila.maxima / 10,
                   ultimo_en: fila.ultimo_en?.toISOString() ?? null,
+                  actual_c: fila.temperatura / 10,
+                  leido_en: fila.temperatura_en.toISOString(),
                 },
           adblue:
             fila.adblue === null || fila.adblue_en === null

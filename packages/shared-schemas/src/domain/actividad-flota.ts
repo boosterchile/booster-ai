@@ -59,6 +59,9 @@ export const temperaturaMotorSchema = z.object({
   maxima_c: z.number().nullable(),
   /** Cuándo terminó el último. Null sin episodios. */
   ultimo_en: z.string().nullable(),
+  /** La última lectura, en °C, para compararla con el tablero. */
+  actual_c: z.number(),
+  leido_en: z.string(),
 });
 export type TemperaturaMotor = z.infer<typeof temperaturaMotorSchema>;
 

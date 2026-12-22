@@ -129,10 +129,20 @@ export function AlertasMotorFicha({ vehiculoId }: { vehiculoId: string }) {
       ) : null}
       <dl>
         {temperatura ? (
-          <FilaDato
-            nombre={`Veces sobre ${TEMPERATURA_MOTOR_ALERTA_C} °C`}
-            valor={String(temperatura.episodios)}
-          />
+          <>
+            <FilaDato
+              nombre="Temperatura del motor"
+              valor={`${formatoNumero(temperatura.actual_c)} °C`}
+            />
+            <FilaDato
+              nombre="Temperatura leída"
+              valor={formatoFechaHora(temperatura.leido_en) ?? '—'}
+            />
+            <FilaDato
+              nombre={`Veces sobre ${TEMPERATURA_MOTOR_ALERTA_C} °C por ${TEMPERATURA_MOTOR_ALERTA_MINUTOS} minutos o más`}
+              valor={String(temperatura.episodios)}
+            />
+          </>
         ) : null}
         {temperatura?.maxima_c != null ? (
           <>

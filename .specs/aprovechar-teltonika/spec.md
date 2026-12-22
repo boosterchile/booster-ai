@@ -179,8 +179,9 @@ AdBlue (IO 111). Booster los guarda y no los muestra.
   10 % suelto entre 26.257 lecturas de 51 % en 7 días.
 
 **Cambio.** `GET /booster-fleet/actividad` agrega `temperatura_motor` y `adblue` por camión.
-La web muestra las alertas en Booster Fleet y las lecturas en la ficha. Sin mensajes ni
+La web muestra las alertas en Booster Fleet y las últimas lecturas en la ficha. Sin mensajes ni
 migración. Un camión que no envía estas lecturas no aparece.
+Es una tercera consulta en paralelo sobre la misma ventana: 0,15 s para la flota de JLKT54.
 
 **Criterios.** `test/integration/actividad-flota.integration.test.ts` en `apps/api` y
 `src/components/booster-fleet/alertas-motor.test.tsx` en `apps/web`:
@@ -195,4 +196,4 @@ al publicar no habrá alertas.
 **Fuera.** Mensajes, umbrales por camión e historial. El significado de los IO 111 y 115 se
 dedujo de sus valores: falta compararlos con el tablero de un camión.
 
-**Staging y prod.** Comparar la ficha de JWTH77 con su tablero.
+**Staging y prod.** Comparar la temperatura y el AdBlue de la ficha de JWTH77 con su tablero.

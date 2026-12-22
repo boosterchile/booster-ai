@@ -247,6 +247,8 @@ describe('integration: actividad de la flota', () => {
         episodios: 2,
         maxima_c: 109.5,
         ultimo_en: new Date(T0 + 50 * 60_000).toISOString(),
+        actual_c: 90,
+        leido_en: new Date(T0 + 60 * 60_000).toISOString(),
       });
     });
 
@@ -256,7 +258,15 @@ describe('integration: actividad de la flota', () => {
         { min: 6, io: TEMP(108) },
         { min: 10, io: TEMP(108) },
       ]);
-      expect(temperatura_motor).toEqual({ episodios: 0, maxima_c: null, ultimo_en: null });
+      expect(temperatura_motor).toMatchObject({ episodios: 0, maxima_c: null, ultimo_en: null });
+    });
+
+    test('un silencio de 5 minutos justos no corta', async () => {
+      const { temperatura_motor } = await de([
+        { min: 0, io: TEMP(108) },
+        { min: 5, io: TEMP(108) },
+      ]);
+      expect(temperatura_motor).toMatchObject({ episodios: 1, maxima_c: 108 });
     });
 
     test('los puntos sin temperatura no cortan el tramo, y una lectura imposible no cuenta', async () => {
