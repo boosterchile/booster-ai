@@ -23,11 +23,38 @@ export const ralentiVehiculoSchema = z.object({
 });
 export type RalentiVehiculo = z.infer<typeof ralentiVehiculoSchema>;
 
+/** Con menos kilómetros que estos, «cada 100 km» exagera un evento suelto. */
+export const MANEJO_KM_MINIMOS = 50;
+
+export const manejoSchema = z.object({
+  /** Kilómetros de la ventana, sumados desde la velocidad GPS. */
+  km: z.number().nonnegative(),
+  aceleraciones_bruscas: z.number().int().nonnegative(),
+  frenados_bruscos: z.number().int().nonnegative(),
+  curvas_bruscas: z.number().int().nonnegative(),
+  /** Veces que superó el límite de velocidad configurado en el equipo. */
+  excesos_velocidad: z.number().int().nonnegative(),
+  /** Todos los eventos por cada 100 km. Null bajo `MANEJO_KM_MINIMOS`. */
+  eventos_100_km: z.number().nonnegative().nullable(),
+});
+export type Manejo = z.infer<typeof manejoSchema>;
+
+export const manejoConductorSchema = manejoSchema.extend({
+  /** `usuarios.id` del conductor asignado al viaje. */
+  conductor_id: z.string().uuid(),
+  nombre: z.string(),
+});
+export type ManejoConductor = z.infer<typeof manejoConductorSchema>;
+
 export const actividadVehiculoSchema = z.object({
   vehiculo_id: z.string().uuid(),
   patente: z.string(),
   /** Null si ningún punto de la ventana dice si el motor andaba. */
   ralenti: ralentiVehiculoSchema.nullable(),
+  /** Null si el camión no se movió en la ventana. */
+  manejo: manejoSchema.nullable(),
+  /** Solo los tramos con viaje asignado: sin viaje no se sabe quién conduce. */
+  manejo_por_conductor: z.array(manejoConductorSchema),
 });
 export type ActividadVehiculo = z.infer<typeof actividadVehiculoSchema>;
 

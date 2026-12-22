@@ -6,6 +6,7 @@ import { HuellaDelMes } from '../huella/HuellaDelMes.js';
 import { CombustibleFlota } from './combustible-flota.js';
 import { DocumentosFlota } from './documentos-flota.js';
 import { FormularioMantencion, mensajeDe } from './formulario-mantencion.js';
+import { ManejoFlota } from './manejo-flota.js';
 import { MantencionesFlota } from './mantenciones-flota.js';
 import { RalentiFlota } from './ralenti-flota.js';
 import {
@@ -136,6 +137,7 @@ function Controles({
               solicitudesAbiertas={panel.solicitudes_booster_abiertas}
             />
             <RalentiFlota />
+            <ManejoFlota />
           </div>
           <div className="space-y-6">
             {/* El panel es de dueño y administrador: los dos pueden subir documentos. */}

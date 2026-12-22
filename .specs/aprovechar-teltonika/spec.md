@@ -87,3 +87,37 @@ y en la ficha del camión.
 
 **Staging y prod.** Abrir Booster Fleet con sesión de dueño y comparar las horas de
 un camión con la consulta sobre `telemetria_puntos`.
+
+## Entrega 3: manejo por camión y por conductor
+
+**Problema.** Los eventos de manejo solo se ven dentro de un viaje, y casi todo lo
+que recorre la flota ocurre sin viaje en Booster.
+
+**Regla (D2).** Eventos de los últimos 7 días por cada 100 km: excesos (una vez cada
+uno, como en la entrega 1), aceleraciones, frenados y curvas bruscas. Bajo 50 km no
+hay tasa, solo conteo: es el mínimo que Booster Fleet ya usa para comparar consumo.
+
+**Kilómetros.** Se suman desde la velocidad GPS, sin contar silencios de más de 5
+minutos. El odómetro no sirve de base común: dos camiones con movimiento no tienen CAN
+y en tres salta entre valores. Donde el odómetro es estable, la velocidad da entre 1 %
+y 7 % menos.
+
+**Conductor.** Solo entre la recogida y la entrega de un viaje no cancelado con
+conductor. Dos cargas en la misma ruta cuentan una vez. Lo que no se sabe no se le
+atribuye a nadie: si el conductor cambió en ruta, al actual le cuenta desde el cambio;
+con dos conductores a la vez en el camión, a ninguno; y un viaje recogido hace más de
+30 días sin entregar no cuenta (el mismo tope del enlace público de seguimiento). Al 2026-12-22 no hay viajes
+así en los últimos 7 días, de modo que el bloque aparecerá cuando los haya.
+
+**Cambio.** `GET /booster-fleet/actividad` agrega `manejo` y `manejo_por_conductor`.
+Sin migración.
+
+**Criterios.** En `actividad-flota.integration.test.ts` y `src/components/booster-fleet`:
+
+- Dados 120 km con 1 exceso (inicio y término), 1 frenado, 1 aceleración y 3 curvas,
+  entonces son 6 eventos y 5 cada 100 km.
+- Dado un silencio de 100 minutos, entonces no suma kilómetros.
+- Dado un tramo sin viaje, entonces cuenta para el camión y para ningún conductor.
+- Dado un camión que no se movió, entonces no se muestra.
+
+**Fuera.** Conductor habitual sin viaje, nota o ranking de conductores y avisos.

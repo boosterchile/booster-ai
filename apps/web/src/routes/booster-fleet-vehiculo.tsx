@@ -15,6 +15,7 @@ import {
   FormularioMantencion,
   mensajeDe,
 } from '../components/booster-fleet/formulario-mantencion.js';
+import { ManejoVehiculoFicha } from '../components/booster-fleet/manejo-flota.js';
 import { MantencionesFlota } from '../components/booster-fleet/mantenciones-flota.js';
 import { RalentiVehiculoFicha } from '../components/booster-fleet/ralenti-flota.js';
 import {
@@ -381,6 +382,7 @@ function Contenido({
             </p>
           </section>
           <RalentiVehiculoFicha vehiculoId={vehiculo.vehiculo_id} />
+          <ManejoVehiculoFicha vehiculoId={vehiculo.vehiculo_id} />
         </div>
         <div className="space-y-6">
           <section aria-labelledby="documentos-vehiculo" className={PANEL}>
