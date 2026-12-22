@@ -12,6 +12,7 @@ import {
 import { type SQL, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
+import { type ManejoFlota, leerManejoFlota } from './manejo-flota.js';
 
 /**
  * Actividad de cada camión de la empresa en los últimos 7 días
@@ -58,7 +59,10 @@ export async function leerActividadFlota(opts: {
   const desde = new Date(hasta.getTime() - VENTANA_ACTIVIDAD_DIAS * MS_DIA);
   const hueco = sql`make_interval(mins => ${ACTIVIDAD_HUECO_MAXIMO_MINUTOS}::int)`;
 
-  const { rows }: { rows: unknown[] } = await opts.db.execute(sql`
+  const ventana = { db: opts.db, empresaId: opts.empresaId, desde, hasta };
+  const [manejo, { rows }]: [ManejoFlota, { rows: unknown[] }] = await Promise.all([
+    leerManejoFlota(ventana),
+    opts.db.execute(sql`
     WITH flota AS (
       SELECT id, patente FROM vehiculos
       WHERE empresa_id = ${opts.empresaId}
@@ -123,7 +127,8 @@ export async function leerActividadFlota(opts: {
     LEFT JOIN por_camion c ON c.vehiculo_id = flota.id
     LEFT JOIN por_detencion d ON d.vehiculo_id = flota.id
     ORDER BY flota.patente
-  `);
+  `),
+  ]);
 
   return {
     desde: desde.toISOString(),
@@ -143,6 +148,8 @@ export async function leerActividadFlota(opts: {
                 mayor_minutos: Math.round(fila.segundos_mayor / 60),
                 horas_motor: horas(fila.segundos_motor),
               },
+        manejo: manejo.porVehiculo.get(fila.vehiculo_id) ?? null,
+        manejo_por_conductor: manejo.porConductor.get(fila.vehiculo_id) ?? [],
       })),
   };
 }

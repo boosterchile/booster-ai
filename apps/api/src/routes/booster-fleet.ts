@@ -156,7 +156,7 @@ export function createBoosterFleetRoutes(opts: {
     );
   });
 
-  /** Ralentí por camión (`.specs/aprovechar-teltonika`). */
+  /** Ralentí y manejo por camión (`.specs/aprovechar-teltonika`). */
   app.get('/actividad', async (c) => {
     const auth = requireDuenoAdmin(c);
     if (!auth.ok) {
