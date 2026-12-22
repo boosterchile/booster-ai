@@ -434,6 +434,21 @@ describe('mantenciones', () => {
     expect(rota?.estado).toBe('vencida');
   });
 
+  it('lee un panel del api anterior, que no manda horas ni lo que falta', () => {
+    const panel = componerPanelBoosterFleet(entrada({ mantenciones: [mantencion()] }));
+    const viejo = JSON.parse(JSON.stringify(panel));
+    for (const item of viejo.mantenciones.items) {
+      item.horas_motor_objetivo = undefined;
+      item.faltan_km = undefined;
+      item.faltan_horas_motor = undefined;
+    }
+    expect(panelBoosterFleetSchema.parse(viejo).mantenciones.items[0]).toMatchObject({
+      horas_motor_objetivo: null,
+      faltan_km: null,
+      faltan_horas_motor: null,
+    });
+  });
+
   const LEJOS = '2027-06-01';
   it.each([
     // [caso, objetivo km, odómetro, objetivo h, horas, estado, faltan km, faltan h]

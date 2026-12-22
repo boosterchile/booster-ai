@@ -210,6 +210,7 @@ describe('integration: mantenciones por kilómetros y horas de motor', () => {
     await punto(salta, en(1), { '87': 447_773_000 });
     await punto(salta, en(3), { '87': 48_190_000 });
     await punto(sinCan, en(1), { '16': 5_000_000 });
+    // En taller hace 8 días: vale su última lectura, no una ventana vacía.
     await punto(viejo, en(-24 * 8), { '87': 98_000_000 });
     const km = async (vehiculoId: string) =>
       (
@@ -223,7 +224,31 @@ describe('integration: mantenciones por kilómetros y horas de motor', () => {
     expect(await km(estable)).toBe(99_500);
     expect(await km(salta)).toBeNull();
     expect(await km(sinCan)).toBeNull();
-    expect(await km(viejo)).toBeNull();
+    expect(await km(viejo)).toBe(98_000);
+  });
+
+  test('dos corridas a la vez no suman dos veces', async () => {
+    const camion = await crearCamion();
+    await motor(camion, 1, 4);
+    const m = await crearMantencion(camion, { horasMotorObjetivo: 250 });
+    await Promise.all([
+      acumularHorasMotor({ db: handle.db, ahora: en(50) }),
+      acumularHorasMotor({ db: handle.db, ahora: en(51) }),
+    ]);
+    const contada = await releer(m.id);
+    expect(contada.segundosMotor).toBe(3 * 3600);
+  });
+
+  test('al quitar el equipo se conservan las horas ya contadas', async () => {
+    const camion = await crearCamion();
+    await motor(camion, 1, 4);
+    const m = await crearMantencion(camion, { horasMotorObjetivo: 3 });
+    await acumularHorasMotor({ db: handle.db, ahora: en(50) });
+    await handle.db
+      .update(schema.vehicles)
+      .set({ teltonikaImei: null })
+      .where(eq(schema.vehicles.id, camion));
+    expect((await lectura(m.id, en(51)))?.horasMotor).toBe(3);
   });
 
   test('sin equipo Teltonika no hay horas de motor', async () => {

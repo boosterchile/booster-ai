@@ -98,10 +98,11 @@ const mantencionSchema = z.object({
   titulo: z.string(),
   programada_para: z.string(),
   kilometraje_objetivo: z.number().int().nullable(),
-  horas_motor_objetivo: z.number().int().nullable(),
+  // Con default: durante un despliegue la web nueva lee del api anterior.
+  horas_motor_objetivo: z.number().int().nullable().default(null),
   /** Negativo si se pasó. Null sin objetivo, sin lectura o ya realizada. */
-  faltan_km: z.number().int().nullable(),
-  faltan_horas_motor: z.number().nullable(),
+  faltan_km: z.number().int().nullable().default(null),
+  faltan_horas_motor: z.number().nullable().default(null),
   estado: estadoMantencionSchema,
   realizada_en: z.string().nullable(),
   notas: z.string().nullable(),

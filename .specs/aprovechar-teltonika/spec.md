@@ -131,11 +131,12 @@ pero nada lo compara con el camión, y no hay forma de programar por horas de mo
 faltar 1.000 km o 50 h de motor, «Vencida» al llegar. Sin lectura del camión, ese
 objetivo no opina y la tarjeta lo dice.
 
-- **Kilómetros:** el último odómetro CAN (IO 87) de los últimos 7 días. Si en esa
-  ventana varía más de 10.000 km, está alternando entre valores y no se usa: pasa hoy
+- **Kilómetros:** el último odómetro CAN (IO 87) en los 7 días anteriores al último
+  reporte del camión, así uno detenido en taller conserva su lectura. Si en esa ventana
+  varía más de 10.000 km, está alternando entre valores y no se usa: pasa hoy
   en KWKF23.
 - **Horas de motor:** desde que se programa, con la misma regla de motor andando del
-  ralentí. Sirve también sin CAN.
+  ralentí. Sirve también sin CAN. Al quitar el equipo se conserva lo ya contado.
 
 **Cambio.** Migración 0109, aditiva: `horas_motor_objetivo`, `segundos_motor` y
 `motor_contado_hasta`. El trabajo horario `analizar-combustible` suma lo anterior a las
@@ -151,8 +152,11 @@ infraestructura.
 - Dadas horas de motor en tres días, entonces acumularlas por partes da lo mismo que
   contarlas de una vez, y repetir el trabajo no suma dos veces.
 - Dado un punto que llega tarde dentro de las 24 h, entonces cuenta.
-- Dado un odómetro que salta, nulo o de hace más de 7 días, entonces no hay lectura.
+- Dado un odómetro que salta o nulo, entonces no hay lectura; dado un camión detenido hace
+  8 días, vale la última.
   Prueba: `test/integration/mantenciones-km-horas.integration.test.ts` en `apps/api`.
+- Dado «120.000» en el formulario, entonces se guardan 120.000 km y no 120.
+  Prueba: `vitest run src/components/booster-fleet` en `apps/web`.
 - Dado un fallo al sumar horas, entonces el análisis de combustible corre igual.
   Prueba: `vitest run test/unit/admin-jobs-route.test.ts` en `apps/api`.
 

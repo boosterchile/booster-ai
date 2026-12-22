@@ -19,7 +19,7 @@ const MS_HORA = 3_600_000;
 const MS_DIA = 24 * MS_HORA;
 export const ATRASO_CONTEO_MS = MS_DIA;
 
-/** Ventana de la lectura del odómetro. */
+/** Ventana de la lectura del odómetro, hacia atrás desde el último reporte del camión. */
 const DIAS_ODOMETRO = 7;
 /**
  * Un camión no recorre esto en una semana: si el odómetro CAN varía más, está
@@ -58,6 +58,9 @@ const filaOdometroSchema = z.object({ vehiculo_id: z.string().uuid(), km: z.coer
  * Segundos con el motor andando en cada tramo `[desde, hasta)`. Cada intervalo
  * entre puntos pertenece al tramo donde empieza, así dos tramos seguidos suman
  * lo mismo que uno. Sin equipo Teltonika el tramo no viene.
+ *
+ * Va por tramo (LATERAL) para que Postgres entre por el índice de vehículo y
+ * hora: con un JOIN corriente recorre la tabla entera.
  */
 async function contarSegundosMotor(db: Db, tramos: readonly Tramo[]): Promise<Map<string, number>> {
   if (tramos.length === 0) {
@@ -73,24 +76,21 @@ async function contarSegundosMotor(db: Db, tramos: readonly Tramo[]): Promise<Ma
   );
   // rls-allowlist: los vehículos vienen de mantenciones ya filtradas por empresa o del trabajo programado.
   const { rows }: { rows: unknown[] } = await db.execute(sql`
-    WITH tramos (id, vehiculo_id, desde, hasta) AS (VALUES ${valores}),
-    puntos AS (
-      SELECT tr.id, tr.hasta, t.timestamp_device AS ts, t.velocidad_kmh AS velocidad,
-        ${columnasMotor},
-        lead(t.timestamp_device) OVER (PARTITION BY tr.id ORDER BY t.timestamp_device, t.id) AS siguiente
-      FROM tramos tr
-      JOIN telemetria_puntos t ON t.vehiculo_id = tr.vehiculo_id
-        AND t.timestamp_device >= tr.desde AND t.timestamp_device <= tr.hasta + ${hueco}
-    ), sumas AS (
-      SELECT id, sum(extract(epoch FROM siguiente - ts)) AS segundos
-      FROM puntos
-      WHERE ts < hasta AND siguiente - ts <= ${hueco} AND ${motorAndando}
-      GROUP BY id
-    )
     SELECT tr.id, coalesce(s.segundos, 0) AS segundos
-    FROM tramos tr
+    FROM (VALUES ${valores}) AS tr (id, vehiculo_id, desde, hasta)
     JOIN vehiculos v ON v.id = tr.vehiculo_id AND v.teltonika_imei IS NOT NULL
-    LEFT JOIN sumas s ON s.id = tr.id
+    CROSS JOIN LATERAL (
+      SELECT sum(extract(epoch FROM siguiente - ts)) AS segundos
+      FROM (
+        SELECT t.timestamp_device AS ts, t.velocidad_kmh AS velocidad,
+          ${columnasMotor},
+          lead(t.timestamp_device) OVER (ORDER BY t.timestamp_device, t.id) AS siguiente
+        FROM telemetria_puntos t
+        WHERE t.vehiculo_id = tr.vehiculo_id
+          AND t.timestamp_device >= tr.desde AND t.timestamp_device <= tr.hasta + ${hueco}
+      ) puntos
+      WHERE ts < tr.hasta AND siguiente - ts <= ${hueco} AND ${motorAndando}
+    ) s
   `);
   return new Map(
     z
@@ -109,24 +109,30 @@ async function leerOdometros(
   if (vehiculoIds.length === 0) {
     return new Map();
   }
-  const desde = new Date(ahora.getTime() - DIAS_ODOMETRO * MS_DIA);
+  const hasta = sql`${ahora.toISOString()}::timestamptz`;
   // rls-allowlist: los vehículos vienen de mantenciones ya filtradas por empresa.
   const { rows }: { rows: unknown[] } = await db.execute(sql`
-    SELECT vehiculo_id, (array_agg(metros ORDER BY ts DESC))[1] / 1000 AS km
-    FROM (
-      SELECT t.vehiculo_id, t.timestamp_device AS ts,
-        ${ioNumerico(AVL_ID_CAN.CAN_TOTAL_MILEAGE)} AS metros
-      FROM telemetria_puntos t
-      WHERE t.vehiculo_id IN (${sql.join(
-        vehiculoIds.map((id) => sql`${id}::uuid`),
-        sql`, `,
-      )})
-        AND t.timestamp_device >= ${desde.toISOString()}::timestamptz
-        AND t.timestamp_device <= ${ahora.toISOString()}::timestamptz
-    ) lecturas
-    WHERE metros > 0
-    GROUP BY vehiculo_id
-    HAVING max(metros) - min(metros) <= ${ODOMETRO_VARIACION_MAXIMA_KM * 1000}
+    SELECT v.id AS vehiculo_id, o.km
+    FROM (VALUES ${sql.join(
+      vehiculoIds.map((id) => sql`(${id}::uuid)`),
+      sql`, `,
+    )}) AS v (id)
+    CROSS JOIN LATERAL (
+      SELECT max(u.timestamp_device) AS ts FROM telemetria_puntos u
+      WHERE u.vehiculo_id = v.id AND u.timestamp_device <= ${hasta}
+    ) ultimo
+    CROSS JOIN LATERAL (
+      SELECT (array_agg(metros ORDER BY ts DESC))[1] / 1000 AS km
+      FROM (
+        SELECT t.timestamp_device AS ts, ${ioNumerico(AVL_ID_CAN.CAN_TOTAL_MILEAGE)} AS metros
+        FROM telemetria_puntos t
+        WHERE t.vehiculo_id = v.id
+          AND t.timestamp_device >= ultimo.ts - make_interval(days => ${DIAS_ODOMETRO}::int)
+          AND t.timestamp_device <= ${hasta}
+      ) lecturas
+      WHERE metros > 0
+      HAVING max(metros) - min(metros) <= ${ODOMETRO_VARIACION_MAXIMA_KM * 1000}
+    ) o
   `);
   return new Map(
     z
@@ -161,7 +167,8 @@ export async function leerLecturasMantencion(opts: {
   ]);
   return new Map(
     abiertas.map((m) => {
-      const enVivo = segundos.get(m.id);
+      // Sin equipo no hay tiempo nuevo, pero lo ya contado no se pierde.
+      const enVivo = segundos.get(m.id) ?? (m.segundosMotor > 0 ? 0 : undefined);
       return [
         m.id,
         {
@@ -209,6 +216,7 @@ export async function acumularHorasMotor(opts: { db: Db; ahora: Date }): Promise
       .where(
         and(
           eq(mantencionesVehiculo.id, m.id),
+          eq(mantencionesVehiculo.empresaId, m.empresaId),
           m.motorContadoHasta === null
             ? isNull(mantencionesVehiculo.motorContadoHasta)
             : eq(mantencionesVehiculo.motorContadoHasta, m.motorContadoHasta),
