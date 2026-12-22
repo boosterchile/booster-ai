@@ -288,6 +288,8 @@ describe('GET /booster-fleet/actividad', () => {
         ralenti: { horas: 5.6, detenciones: 44, mayor_minutos: 22, horas_motor: 37.6 },
         manejo: null,
         manejo_por_conductor: [],
+        temperatura_motor: null,
+        adblue: null,
       },
     ],
   };

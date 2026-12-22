@@ -10,6 +10,7 @@ import { Download, FileText, Fuel, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { z } from 'zod';
 import { ProtectedRoute } from '../components/ProtectedRoute.js';
+import { AlertasMotorFicha } from '../components/booster-fleet/alertas-motor.js';
 import { EtiquetaSeveridad, MarcaTono } from '../components/booster-fleet/etiqueta-severidad.js';
 import {
   FormularioMantencion,
@@ -381,6 +382,7 @@ function Contenido({
               pendiente o espera con el motor encendido.
             </p>
           </section>
+          <AlertasMotorFicha vehiculoId={vehiculo.vehiculo_id} />
           <RalentiVehiculoFicha vehiculoId={vehiculo.vehiculo_id} />
           <ManejoVehiculoFicha vehiculoId={vehiculo.vehiculo_id} />
         </div>

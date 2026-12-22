@@ -9,6 +9,7 @@ import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { columnasMotor, motorAndando } from '../db/motor-sql.js';
+import { type AlertasMotor, leerAlertasMotor } from './alertas-motor.js';
 import { type ManejoFlota, leerManejoFlota } from './manejo-flota.js';
 
 /**
@@ -40,9 +41,11 @@ export async function leerActividadFlota(opts: {
   const hueco = sql`make_interval(mins => ${ACTIVIDAD_HUECO_MAXIMO_MINUTOS}::int)`;
 
   const ventana = { db: opts.db, empresaId: opts.empresaId, desde, hasta };
-  const [manejo, { rows }]: [ManejoFlota, { rows: unknown[] }] = await Promise.all([
-    leerManejoFlota(ventana),
-    opts.db.execute(sql`
+  const [manejo, alertas, { rows }]: [ManejoFlota, AlertasMotor, { rows: unknown[] }] =
+    await Promise.all([
+      leerManejoFlota(ventana),
+      leerAlertasMotor(ventana),
+      opts.db.execute(sql`
     WITH flota AS (
       SELECT id, patente FROM vehiculos
       WHERE empresa_id = ${opts.empresaId}
@@ -100,7 +103,7 @@ export async function leerActividadFlota(opts: {
     LEFT JOIN por_detencion d ON d.vehiculo_id = flota.id
     ORDER BY flota.patente
   `),
-  ]);
+    ]);
 
   return {
     desde: desde.toISOString(),
@@ -122,6 +125,8 @@ export async function leerActividadFlota(opts: {
               },
         manejo: manejo.porVehiculo.get(fila.vehiculo_id) ?? null,
         manejo_por_conductor: manejo.porConductor.get(fila.vehiculo_id) ?? [],
+        temperatura_motor: alertas.get(fila.vehiculo_id)?.temperaturaMotor ?? null,
+        adblue: alertas.get(fila.vehiculo_id)?.adblue ?? null,
       })),
   };
 }
