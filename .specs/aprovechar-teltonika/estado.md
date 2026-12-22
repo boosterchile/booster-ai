@@ -2,7 +2,7 @@
 
 Actualizado: 2026-12-22.
 
-- **Nivel:** entrega 1 (#1369) y entrega 2 (ralentí) en código. Entregas 3 a 5 sin código.
+- **Nivel:** entrega 1 en main (#1369); entrega 2 (ralentí) en código. Entregas 3 a 5 sin código.
 - **Spec:** [`spec.md`](spec.md).
 
 ## Falta
