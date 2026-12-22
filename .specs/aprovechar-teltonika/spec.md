@@ -52,3 +52,38 @@ pesos o normalizar por distancia, y tocar la configuración de los equipos.
 
 **Staging.** Entregar un viaje cuyo camión tenga excesos en su ventana y comparar
 `excesosVelocidad` del desglose con los eventos sobre 90 km/h de esa ventana.
+
+## Entrega 2: ralentí
+
+**Problema.** Los camiones pasan horas detenidos con el motor andando y Booster no
+lo muestra. En 7 días, con esta regla, fueron unas 34,6 horas en 8 camiones.
+
+**Regla (D1).** Motor andando según `resolverEstadoMotor` (RPM, y si no hay, el
+voltaje del alternador), con velocidad GPS de hasta 5 km/h, durante 5 minutos
+seguidos o más. Un silencio de más de 5 minutos corta la detención y no suma.
+Así también se cubren los camiones que no envían CAN.
+
+**Cambio.** `GET /booster-fleet/actividad`, solo para dueño y admin de una empresa
+transportista: por camión, horas, detenciones, la más larga y horas de motor de los
+últimos 7 días. Lo cuenta Postgres en el momento: 1,0 s para 9 camiones y 260.000
+puntos de prod. Sin migración. La web lo muestra en Booster Fleet, de mayor a menor,
+y en la ficha del camión.
+
+**Criterios.**
+
+- Dado un camión con detenciones de 30, 12 y 4 minutos, entonces suma 0,7 h en 2.
+- Dados 5 minutos justos, cuentan; dado un silencio de más de 5, no suma.
+- Dadas 324 combinaciones de RPM, llave, voltaje y velocidad, entonces el SQL y
+  `resolverEstadoMotor` dan lo mismo.
+- Dada otra empresa, sus camiones no aparecen.
+
+  Prueba: `vitest run --config vitest.integration.config.ts test/integration/actividad-flota.integration.test.ts` en `apps/api`.
+- Dado un conductor o una empresa que no es transportista, entonces responde 403.
+  Prueba: `vitest run src/routes/booster-fleet.test.ts` en `apps/api`.
+- Dado un camión sin puntos en la ventana, entonces no se muestra; si la lectura
+  falla, se dice. Prueba: `vitest run src/components/booster-fleet` en `apps/web`.
+
+**Fuera.** Litros o pesos gastados en ralentí, avisos y separar esperas de carga.
+
+**Staging y prod.** Abrir Booster Fleet con sesión de dueño y comparar las horas de
+un camión con la consulta sobre `telemetria_puntos`.

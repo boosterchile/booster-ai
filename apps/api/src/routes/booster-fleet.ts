@@ -1,5 +1,6 @@
 import type { Logger } from '@booster-ai/logger';
 import {
+  actividadFlotaSchema,
   panelBoosterFleetSchema,
   programarMantencionSchema,
   realizarMantencionSchema,
@@ -11,6 +12,7 @@ import type { Db } from '../db/client.js';
 import { zValidator } from '../lib/validation.js';
 import { getBusinessCounter } from '../observability/business-metrics.js';
 import { setResultAttributes, withBusinessSpan } from '../observability/business-span.js';
+import { leerActividadFlota } from '../services/actividad-flota.js';
 import {
   armarPanelBoosterFleet,
   cerrarMantencion,
@@ -28,6 +30,7 @@ import type { UserContext } from '../services/user-context.js';
  * Booster Fleet — control de flota para el dueño del transportista.
  *
  *   GET  /booster-fleet
+ *   GET  /booster-fleet/actividad
  *   POST /booster-fleet/mantenciones
  *   POST /booster-fleet/mantenciones/:id/realizar
  *   POST /booster-fleet/mantenciones/:id/cancelar
@@ -47,6 +50,7 @@ const idSchema = z.object({ id: z.string().uuid() });
 const consultaPanelSchema = z.object({ combustible: z.enum(['guardada']).optional() });
 
 const consultas = getBusinessCounter('booster_fleet_consultas_total');
+const consultasActividad = getBusinessCounter('booster_fleet_actividad_total');
 const cambios = getBusinessCounter('booster_fleet_mantenciones_total');
 
 export function createBoosterFleetRoutes(opts: {
@@ -148,6 +152,30 @@ export function createBoosterFleetRoutes(opts: {
             creada_en: a.creadaEn.toISOString(),
           })),
         });
+      },
+    );
+  });
+
+  /** Ralentí por camión (`.specs/aprovechar-teltonika`). */
+  app.get('/actividad', async (c) => {
+    const auth = requireDuenoAdmin(c);
+    if (!auth.ok) {
+      consultasActividad.add(1, { resultado: 'forbidden' });
+      return auth.response;
+    }
+    return await withBusinessSpan(
+      { name: 'booster_fleet.actividad', attributes: { 'booster.empresa_id': auth.empresaId } },
+      async (span) => {
+        const actividad = actividadFlotaSchema.parse(
+          await leerActividadFlota({ db: opts.db, empresaId: auth.empresaId, ahora: ahora() }),
+        );
+        consultasActividad.add(1, { resultado: 'ok' });
+        setResultAttributes(span, { 'booster.fleet.vehiculos': actividad.vehiculos.length });
+        opts.logger.info(
+          { empresaId: auth.empresaId, vehiculos: actividad.vehiculos.length },
+          'booster-fleet: actividad',
+        );
+        return c.json(actividad);
       },
     );
   });

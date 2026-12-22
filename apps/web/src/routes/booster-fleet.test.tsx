@@ -256,12 +256,12 @@ describe('BoosterFleetRoute', () => {
     datos.combustible.al_dia = true;
     entrar(datos);
     expect(await screen.findByText(/Combustible leído a las \d\d:\d\d/)).toBeInTheDocument();
-    // La huella del mes (`.specs/frente2-cierre`) se pide aparte.
+    // La huella del mes (`.specs/frente2-cierre`) y la actividad se piden aparte.
     expect(
       vi
         .mocked(api.get)
         .mock.calls.map((c) => c[0])
-        .filter((url) => url.startsWith('/booster-fleet')),
+        .filter((url) => /^\/booster-fleet(\?|$)/.test(url)),
     ).toEqual(['/booster-fleet?combustible=guardada']);
     expect(screen.queryByText(/actualizando/)).not.toBeInTheDocument();
   });
@@ -276,13 +276,16 @@ describe('BoosterFleetRoute', () => {
     nueva.combustible.al_dia = true;
     nueva.combustible.litros_por_100_km = 66.6;
     let soltar: (valor: PanelBoosterFleet) => void = () => undefined;
-    const get = vi.spyOn(api, 'get').mockImplementation((url: string) =>
-      url.includes('combustible=guardada')
-        ? Promise.resolve(guardada)
-        : new Promise((resolve) => {
-            soltar = resolve as (valor: PanelBoosterFleet) => void;
-          }),
-    );
+    const get = vi.spyOn(api, 'get').mockImplementation((url: string) => {
+      if (url.includes('combustible=guardada')) {
+        return Promise.resolve(guardada);
+      }
+      return new Promise((resolve) => {
+        if (url === '/booster-fleet') {
+          soltar = resolve as (valor: PanelBoosterFleet) => void;
+        }
+      });
+    });
     providedContext = { kind: 'onboarded', me: me() };
     wrap(<BoosterFleetRoute />);
 
@@ -291,7 +294,7 @@ describe('BoosterFleetRoute', () => {
     expect(screen.getByText('77,7')).toBeInTheDocument();
     await waitFor(() =>
       expect(
-        get.mock.calls.map((c) => c[0]).filter((url) => url.startsWith('/booster-fleet')),
+        get.mock.calls.map((c) => c[0]).filter((url) => /^\/booster-fleet(\?|$)/.test(url)),
       ).toEqual(['/booster-fleet?combustible=guardada', '/booster-fleet']),
     );
 

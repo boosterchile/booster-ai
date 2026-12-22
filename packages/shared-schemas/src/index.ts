@@ -92,6 +92,7 @@ export * from './domain/rol-personal-booster.js';
 export * from './domain/invitar-correo-cuenta.js';
 export * from './domain/viaje-propio.js';
 export * from './domain/anticipo-huella.js';
+export * from './domain/actividad-flota.js';
 export * from './domain/booster-fleet.js';
 // «Pedir a Booster» (.specs/frente2-cierre §3.4).
 export * from './domain/solicitud-booster.js';
