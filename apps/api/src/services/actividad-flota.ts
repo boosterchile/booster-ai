@@ -1,17 +1,14 @@
 import {
   ACTIVIDAD_HUECO_MAXIMO_MINUTOS,
-  AVL_ID,
-  AVL_ID_CAN,
   type ActividadFlota,
-  MOTOR_CARGA_12V_MV,
-  MOTOR_CARGA_24V_MV,
   MOTOR_VELOCIDAD_MOVIMIENTO_KMH,
   RALENTI_MINUTOS_MINIMOS,
   VENTANA_ACTIVIDAD_DIAS,
 } from '@booster-ai/shared-schemas';
-import { type SQL, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
+import { columnasMotor, motorAndando } from '../db/motor-sql.js';
 import { type ManejoFlota, leerManejoFlota } from './manejo-flota.js';
 
 /**
@@ -33,23 +30,6 @@ const filaSchema = z.object({
   segundos_mayor: z.coerce.number(),
 });
 
-/** Un IO numérico de `io_data`, o null si falta o no es un número. */
-function io(id: number): SQL {
-  const clave = sql.raw(`'${id}'`);
-  return sql`CASE WHEN t.io_data ->> ${clave} ~ '^[0-9]+(\\.[0-9]+)?$' THEN (t.io_data ->> ${clave})::numeric END`;
-}
-
-/**
- * Si el motor anda en cada punto. Es la regla de `resolverEstadoMotor`
- * (estado «en_marcha») escrita en SQL; el test de integración compara las dos.
- */
-const motorAndando = sql`CASE
-  WHEN rpm > 0 AND (ignicion IS DISTINCT FROM 0 OR cargando) THEN true
-  WHEN velocidad > ${MOTOR_VELOCIDAD_MOVIMIENTO_KMH} THEN true
-  WHEN ignicion = 0 THEN false
-  ELSE cargando
-END`;
-
 export async function leerActividadFlota(opts: {
   db: Db;
   empresaId: string;
@@ -70,23 +50,15 @@ export async function leerActividadFlota(opts: {
         AND estado_vehiculo <> 'retirado'
     ), crudos AS MATERIALIZED (
       SELECT t.vehiculo_id, t.id, t.timestamp_device AS ts, t.velocidad_kmh AS velocidad,
-        ${io(AVL_ID_CAN.CAN_ENGINE_RPM)} AS rpm,
-        ${io(AVL_ID.IGNITION)} AS ignicion,
-        ${io(AVL_ID.EXTERNAL_VOLTAGE)} AS mv
+        ${columnasMotor}
       FROM telemetria_puntos t
       JOIN flota ON flota.id = t.vehiculo_id
       WHERE t.timestamp_device >= ${desde.toISOString()}::timestamptz
         AND t.timestamp_device <= ${hasta.toISOString()}::timestamptz
-    ), cargas AS (
-      SELECT *, coalesce(
-        (mv BETWEEN ${MOTOR_CARGA_24V_MV} AND 32000) OR (mv >= ${MOTOR_CARGA_12V_MV} AND mv < 18000),
-        false
-      ) AS cargando
-      FROM crudos
     ), motor AS (
       SELECT vehiculo_id, id, ts, velocidad, ignicion, ${motorAndando} AS andando,
         lead(ts) OVER w AS siguiente
-      FROM cargas
+      FROM crudos
       WINDOW w AS (PARTITION BY vehiculo_id ORDER BY ts, id)
     ), duracion AS (
       SELECT *,

@@ -2,14 +2,14 @@
 
 Actualizado: 2026-12-22.
 
-- **Nivel:** entregas 1 (#1369) y 2 (ralentí, #1370) en main; entrega 3 (manejo) en código. Entregas 4 y 5 sin código.
+- **Nivel:** entregas 1 (#1369) y 2 (ralentí, #1370) en main; entregas 3 (manejo, #1371) y 4 (mantenciones) en código. Entrega 5 sin código.
 - **Spec:** [`spec.md`](spec.md).
 
 ## Falta
 
 - Entrega 1: comprobarla en staging y con el próximo viaje entregado en prod.
-- Entregas 2 y 3: verlas con sesión de dueño en staging y en prod.
-- Entregas 4 y 5: en ese orden, un PR por entrega.
+- Entregas 2 a 4: verlas con sesión de dueño en staging y en prod.
+- Entrega 5: alertas de temperatura y AdBlue.
 
 ## Sin decidir
 

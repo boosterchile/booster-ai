@@ -17,6 +17,9 @@ export const CONFIGURACION_BOOSTER_FLEET = {
   ventanaCombustibleDias: 7,
   diasPorVencerDocumento: 30,
   diasMantencionProxima: 15,
+  /** D3 de `.specs/aprovechar-teltonika`. */
+  kmMantencionProxima: 1_000,
+  horasMotorMantencionProxima: 50,
   umbralConsumoAltoVsMediana: 1.25,
   kmMinimosCompararConsumo: 50,
   paresMinimosCompararConsumo: 2,
@@ -66,6 +69,8 @@ export const programarMantencionSchema = z.object({
   titulo: z.string().trim().min(3, 'El título necesita al menos 3 caracteres').max(160),
   programada_para: isoCalendarDateSchema,
   kilometraje_objetivo: z.number().int().min(0).max(5_000_000).optional(),
+  /** Horas de motor desde que se programa. */
+  horas_motor_objetivo: z.number().int().min(1).max(20_000).optional(),
   notas: z
     .string()
     .trim()
@@ -93,6 +98,11 @@ const mantencionSchema = z.object({
   titulo: z.string(),
   programada_para: z.string(),
   kilometraje_objetivo: z.number().int().nullable(),
+  // Con default: durante un despliegue la web nueva lee del api anterior.
+  horas_motor_objetivo: z.number().int().nullable().default(null),
+  /** Negativo si se pasó. Null sin objetivo, sin lectura o ya realizada. */
+  faltan_km: z.number().int().nullable().default(null),
+  faltan_horas_motor: z.number().nullable().default(null),
   estado: estadoMantencionSchema,
   realizada_en: z.string().nullable(),
   notas: z.string().nullable(),
@@ -320,6 +330,11 @@ export interface MantencionEntrada {
   titulo: string;
   programadaPara: string;
   kilometrajeObjetivo: number | null;
+  /** Kilómetros del CAN del camión hoy. Null si no hay una lectura confiable. */
+  odometroKm?: number | null;
+  horasMotorObjetivo?: number | null;
+  /** Horas de motor desde que se programó. Null si el camión no las informa. */
+  horasMotor?: number | null;
   realizadaEn: string | null;
   canceladaEn: string | null;
   notas: string | null;
@@ -1066,7 +1081,16 @@ export function resumirDocumental(
   return resumen;
 }
 
-/** null si está cancelada: el panel no la muestra. */
+function faltante(objetivo: number | null | undefined, actual: number | null | undefined) {
+  return objetivo == null || actual == null ? null : objetivo - actual;
+}
+
+/**
+ * Fecha, kilómetros y horas de motor: manda lo que ocurra primero. Sin lectura
+ * de kilómetros u horas, ese objetivo no opina.
+ *
+ * null si está cancelada: el panel no la muestra.
+ */
 export function clasificarMantencion(
   mantencion: MantencionEntrada,
   hoy: string,
@@ -1075,13 +1099,23 @@ export function clasificarMantencion(
     return null;
   }
   let estado: EstadoMantencion;
+  let faltanKm: number | null = null;
+  let faltanHoras: number | null = null;
   if (mantencion.realizadaEn != null) {
     estado = 'realizada';
   } else {
     const dias = diasHasta(mantencion.programadaPara, hoy);
-    if (!Number.isFinite(dias) || dias < 0) {
+    faltanKm = faltante(mantencion.kilometrajeObjetivo, mantencion.odometroKm);
+    const horas = faltante(mantencion.horasMotorObjetivo, mantencion.horasMotor);
+    faltanHoras = horas === null ? null : redondear1(horas);
+    if (!Number.isFinite(dias) || dias < 0 || (faltanKm ?? 1) <= 0 || (faltanHoras ?? 1) <= 0) {
       estado = 'vencida';
-    } else if (dias <= CONFIGURACION_BOOSTER_FLEET.diasMantencionProxima) {
+    } else if (
+      dias <= CONFIGURACION_BOOSTER_FLEET.diasMantencionProxima ||
+      (faltanKm ?? Number.POSITIVE_INFINITY) <= CONFIGURACION_BOOSTER_FLEET.kmMantencionProxima ||
+      (faltanHoras ?? Number.POSITIVE_INFINITY) <=
+        CONFIGURACION_BOOSTER_FLEET.horasMotorMantencionProxima
+    ) {
       estado = 'proxima';
     } else {
       estado = 'programada';
@@ -1095,6 +1129,9 @@ export function clasificarMantencion(
     titulo: mantencion.titulo,
     programada_para: mantencion.programadaPara,
     kilometraje_objetivo: mantencion.kilometrajeObjetivo,
+    horas_motor_objetivo: mantencion.horasMotorObjetivo ?? null,
+    faltan_km: faltanKm,
+    faltan_horas_motor: faltanHoras,
     estado,
     realizada_en: mantencion.realizadaEn,
     notas: mantencion.notas,

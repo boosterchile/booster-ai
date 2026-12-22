@@ -3,6 +3,7 @@ import {
   type EcoRoutingDeps,
   barrerEcoRoutingTeltonika,
 } from '../services/eco-routing-tiempo-real.js';
+import { acumularHorasMotor } from '../services/lecturas-mantencion.js';
 /**
  * Endpoints internos disparados por Cloud Scheduler (P3.d y futuros).
  *
@@ -87,6 +88,7 @@ const recordatorioCambioCounter = getBusinessCounter('solicitud_cambio_recordato
 /** matching-desde-la-carga §3.9: recordatorios de vehículo pendiente, por resultado. */
 const recordatorioVehiculoCounter = getBusinessCounter('vehiculo_pendiente_recordatorio_total');
 const combustibleAnalisisCounter = getBusinessCounter('combustible_analisis_total');
+const horasMotorCounter = getBusinessCounter('mantenciones_horas_motor_total');
 const combustibleConfirmadaCounter = getBusinessCounter('combustible_desviacion_confirmada_total');
 /** Desviaciones abiertas que la corrida dejó de encontrar y marcó, por tipo de marca. */
 const combustibleMarcadaCounter = getBusinessCounter('combustible_desviacion_marcada_total');
@@ -340,9 +342,20 @@ export function createAdminJobsRoutes(opts: {
    * `.specs/desviacion-combustible-confiable` (plan, entrega 3a): calcula el
    * análisis de combustible de 30 días de cada camión, uno a la vez, y lo
    * guarda en `analisis_combustible`. Un camión que falla no corta a los demás.
+   * Antes suma las horas de motor de las mantenciones abiertas
+   * (`.specs/aprovechar-teltonika`, entrega 4).
    */
   app.post('/analizar-combustible', async (c) => {
     return withBusinessSpan({ name: 'combustible.analizar_flota' }, async (span) => {
+      // Va primero y aparte: es breve, y si falla no corta el análisis.
+      let mantencionesContadas: number | null = null;
+      try {
+        mantencionesContadas = await acumularHorasMotor({ db: opts.db, ahora: new Date() });
+        horasMotorCounter.add(mantencionesContadas, { resultado: 'ok' });
+      } catch (err) {
+        horasMotorCounter.add(1, { resultado: 'error' });
+        opts.logger.error({ err }, 'mantenciones: no se pudieron sumar las horas de motor');
+      }
       const resultado = await analizarCombustibleFlota({
         ahora: new Date(),
         logger: opts.logger,
@@ -361,7 +374,7 @@ export function createAdminJobsRoutes(opts: {
       for (const [fuente, camiones] of Object.entries(resultado.detectadas)) {
         combustibleFuenteDetectadaCounter.add(camiones, { fuente });
       }
-      return c.json({ ok: true, ...resultado });
+      return c.json({ ok: true, ...resultado, mantencionesContadas });
     });
   });
 

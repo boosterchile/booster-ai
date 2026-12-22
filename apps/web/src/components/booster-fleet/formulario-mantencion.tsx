@@ -23,6 +23,18 @@ function hoySantiago(): string {
   }).format(new Date());
 }
 
+/**
+ * Un entero escrito a mano, con o sin miles («120.000», «120 000»). Vacío es
+ * undefined; lo que no se entiende, null.
+ */
+export function enteroEscrito(texto: string): number | null | undefined {
+  const limpio = texto.trim();
+  if (limpio === '') {
+    return undefined;
+  }
+  return /^(\d+|\d{1,3}([. ]\d{3})+)$/.test(limpio) ? Number(limpio.replace(/[. ]/g, '')) : null;
+}
+
 const CAMPO =
   'mt-1 block w-full rounded-md border border-neutral-300 bg-neutral-0 px-3 py-2 text-sm';
 
@@ -48,6 +60,7 @@ export function FormularioMantencion({
       titulo: string;
       programada_para: string;
       kilometraje_objetivo?: number;
+      horas_motor_objetivo?: number;
     }) => api.post('/booster-fleet/mantenciones', body, scope.init),
     onSuccess: async () => {
       setError(null);
@@ -61,7 +74,12 @@ export function FormularioMantencion({
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const tipo = String(data.get('tipo') ?? 'preventiva');
-    const km = String(data.get('kilometraje_objetivo') ?? '');
+    const km = enteroEscrito(String(data.get('kilometraje_objetivo') ?? ''));
+    const horas = enteroEscrito(String(data.get('horas_motor_objetivo') ?? ''));
+    if (km === null || horas === null) {
+      setError('Escribe el kilometraje y las horas solo con números enteros.');
+      return;
+    }
     if (tipo !== 'preventiva' && tipo !== 'correctiva' && tipo !== 'inspeccion') {
       setError('El tipo de mantención no es válido.');
       return;
@@ -71,7 +89,8 @@ export function FormularioMantencion({
       tipo,
       titulo,
       programada_para: String(data.get('programada_para') ?? ''),
-      ...(km.length > 0 ? { kilometraje_objetivo: Number(km) } : {}),
+      ...(km !== undefined ? { kilometraje_objetivo: km } : {}),
+      ...(horas !== undefined ? { horas_motor_objetivo: horas } : {}),
     });
   }
 
@@ -125,6 +144,19 @@ export function FormularioMantencion({
         Kilometraje objetivo (opcional)
         <input id={`${id}-km`} name="kilometraje_objetivo" inputMode="numeric" className={CAMPO} />
       </label>
+      <label htmlFor={`${id}-horas`} className="font-medium text-neutral-700 text-sm">
+        Horas de motor desde hoy (opcional)
+        <input
+          id={`${id}-horas`}
+          name="horas_motor_objetivo"
+          inputMode="numeric"
+          className={CAMPO}
+        />
+      </label>
+      <p className="text-neutral-600 text-xs sm:col-span-2">
+        Vence con lo primero que ocurra: la fecha, el kilometraje o las horas. Los dos últimos
+        necesitan un equipo Teltonika que los lea.
+      </p>
       <div className="sm:col-span-2">
         <Button type="submit" loading={programar.isPending} disabled={vehiculos.length === 0}>
           Guardar mantención
