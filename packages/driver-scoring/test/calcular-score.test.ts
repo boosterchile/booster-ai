@@ -255,3 +255,49 @@ describe('calcularScoreConduccion — determinismo', () => {
     expect(r1.desglose).toEqual(r2.desglose);
   });
 });
+
+describe('calcularScoreConduccion — avisos de término de un exceso', () => {
+  // El FMC150 manda el IO 255 dos veces por exceso: al superar el límite de
+  // 90 km/h (llega ~93) y al volver a bajar (llega ~87).
+  const inicio = (severity = 93) => makeEvent('exceso_velocidad', { severity });
+  const termino = (severity = 87) => makeEvent('exceso_velocidad', { severity });
+
+  it('inicio + término es un solo exceso: resta 2, no 4', () => {
+    const r = calcularScoreConduccion({ events: [inicio(), termino()], tripDurationMinutes: 60 });
+    expect(r.desglose.excesosVelocidad).toBe(1);
+    expect(r.desglose.penalizacionTotal).toBe(2);
+    expect(r.desglose.eventosPorHora).toBe(1);
+    expect(r.score).toBe(98);
+  });
+
+  it('dos excesos completos cuentan 2', () => {
+    const r = calcularScoreConduccion({
+      events: [inicio(), termino(), inicio(105), termino(65)],
+      tripDurationMinutes: 60,
+    });
+    expect(r.desglose.excesosVelocidad).toBe(2);
+    expect(r.score).toBe(96);
+  });
+
+  it('un término sin su inicio (exceso empezado antes del viaje) no resta', () => {
+    const r = calcularScoreConduccion({ events: [termino()], tripDurationMinutes: 60 });
+    expect(r.score).toBe(100);
+    expect(r.desglose.eventosPorHora).toBe(0);
+  });
+
+  it('90 km/h justos no superan el límite; 91 sí', () => {
+    const contar = (kmh: number) =>
+      calcularScoreConduccion({ events: [inicio(kmh)], tripDurationMinutes: 60 }).desglose
+        .excesosVelocidad;
+    expect(contar(90)).toBe(0);
+    expect(contar(91)).toBe(1);
+  });
+
+  it('la severidad de un evento brusco no se compara con el límite de velocidad', () => {
+    const r = calcularScoreConduccion({
+      events: [makeEvent('frenado_brusco', { severity: 33 })],
+      tripDurationMinutes: 60,
+    });
+    expect(r.desglose.frenadosBruscos).toBe(1);
+  });
+});

@@ -34,11 +34,12 @@ import type { EventoConduccion, NivelScore, ParametrosScore, ResultadoScore } fr
  *
  * **Ponderación por severidad — out of scope v1**:
  *
- * El campo `severity` (mG para harsh, km/h sobre límite para over)
- * NO afecta el score en v1. Justificación:
+ * El campo `severity` (mG para harsh, km/h para over) no pondera el score en
+ * v1; solo sirve para descartar los avisos de término de un exceso (ver
+ * `cuentaComoEvento`). Justificación:
  *
  *   - El device aplica un threshold a nivel hardware antes de emitir
- *     el evento. Por construcción ya pasó el filtro "severity > X".
+ *     el evento. Los de inicio ya pasaron el filtro "severity > X".
  *   - La distribución de severities post-threshold es aproximadamente
  *     log-normal con media cercana al threshold. Ponderar agrega
  *     complejidad sin ganancia clara para v1.
@@ -61,6 +62,23 @@ const PESO_POR_TIPO: Readonly<Record<EventoConduccion['type'], number>> = {
   exceso_velocidad: 2,
 };
 
+/**
+ * Límite de velocidad configurado en los FMC150 (parámetro 11104 del `.cfg`,
+ * km/h). Si se cambia en los equipos, hay que cambiarlo aquí.
+ */
+export const LIMITE_EXCESO_VELOCIDAD_KMH = 90;
+
+/**
+ * `false` solo para el aviso de término de un exceso de velocidad.
+ *
+ * El FMC150 manda el IO 255 dos veces por exceso: al superar el límite y al
+ * volver a bajar de él. Ambos se guardan en `eventos_conduccion_verde` como
+ * `exceso_velocidad`; el de término trae una velocidad que no supera el límite.
+ */
+export function cuentaComoEvento(event: Pick<EventoConduccion, 'type' | 'severity'>): boolean {
+  return event.type !== 'exceso_velocidad' || event.severity > LIMITE_EXCESO_VELOCIDAD_KMH;
+}
+
 /** Score baseline antes de penalizaciones. */
 const SCORE_BASELINE = 100;
 
@@ -73,7 +91,8 @@ const THRESHOLD_BUENO = 70;
 const THRESHOLD_REGULAR = 50;
 
 export function calcularScoreConduccion(input: ParametrosScore): ResultadoScore {
-  const { events, tripDurationMinutes } = input;
+  const { tripDurationMinutes } = input;
+  const events = input.events.filter(cuentaComoEvento);
 
   // Contadores por tipo. Inicializamos en 0 para garantizar shape
   // estable del desglose aunque no haya eventos de algún tipo.

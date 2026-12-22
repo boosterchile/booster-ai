@@ -125,8 +125,8 @@ export function extractGreenDrivingEvents(record: AvlRecord): GreenDrivingEvent[
   }
 
   // (2) Over-speeding — IO 255. value = km/h del momento del evento.
-  // Threshold-based: el device solo emite el IO cuando se supera el
-  // límite configurado, así que cualquier value > 0 es señal válida.
+  // El device lo emite al superar el límite configurado y otra vez al
+  // bajar de él: acá salen ambos, y driver-scoring descarta el término.
   const overSpeed = findIoById(record.io.entries, OVER_SPEEDING_AVL_ID);
   if (overSpeed !== undefined) {
     const speedKmh = toFiniteNumber(overSpeed.value);

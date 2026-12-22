@@ -2,6 +2,7 @@ import {
   type EventoConduccion,
   type TipoEvento,
   calcularScoreConduccion,
+  cuentaComoEvento,
 } from '@booster-ai/driver-scoring';
 import type { Logger } from '@booster-ai/logger';
 import { and, eq, gte, lte, sql } from 'drizzle-orm';
@@ -112,6 +113,7 @@ export async function calcularScoreConduccionViaje(opts: {
   const tripDurationMinutes = Math.max(0, (deliveredAt.getTime() - pickupAt.getTime()) / 60_000);
 
   const result = calcularScoreConduccion({ events, tripDurationMinutes });
+  const eventCount = events.filter(cuentaComoEvento).length;
 
   // Persistir incluso si events.length === 0: en ese caso el score
   // = 100 (excelente, sin eventos). El transportista lo merece.
@@ -129,7 +131,7 @@ export async function calcularScoreConduccionViaje(opts: {
     {
       tripId,
       vehicleId: assignment.vehicleId,
-      eventCount: events.length,
+      eventCount,
       score: result.score,
       nivel: result.nivel,
       tripDurationMinutes,
@@ -141,6 +143,6 @@ export async function calcularScoreConduccionViaje(opts: {
     computed: true,
     score: result.score,
     nivel: result.nivel,
-    eventCount: events.length,
+    eventCount,
   };
 }
