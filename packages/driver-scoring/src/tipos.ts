@@ -12,7 +12,8 @@
  *   - aceleracion_brusca: harsh acceleration (IO 253 value=1)
  *   - frenado_brusco: harsh braking (IO 253 value=2)
  *   - curva_brusca: harsh cornering (IO 253 value=3)
- *   - exceso_velocidad: over-speeding (IO 255)
+ *   - exceso_velocidad: over-speeding (IO 255); llega al empezar y al
+ *     terminar el exceso, y solo el inicio cuenta para el score
  */
 export type TipoEvento =
   | 'aceleracion_brusca'
@@ -24,10 +25,10 @@ export type TipoEvento =
  * Un evento individual ya cargado de la DB (o passed in para test).
  *
  * `severity` está en su unidad nativa (mG para harsh, km/h para over).
- * En esta versión del scoring v1 no se usa para ponderar — todos los
- * eventos del mismo tipo cuentan igual. Se persiste de todas formas
- * para análisis post-hoc + futuras versiones que ponderen por
- * intensidad.
+ * En esta versión del scoring v1 no se usa para ponderar: los eventos del
+ * mismo tipo cuentan igual, salvo el término de un exceso, que no cuenta.
+ * Se persiste de todas formas para análisis post-hoc + futuras versiones
+ * que ponderen por intensidad.
  */
 export interface EventoConduccion {
   type: TipoEvento;

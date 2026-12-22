@@ -31,7 +31,11 @@
  * dashboard) quiere persistir el resultado, lo hace fuera.
  */
 
-export { calcularScoreConduccion } from './calcular-score.js';
+export {
+  calcularScoreConduccion,
+  cuentaComoEvento,
+  LIMITE_EXCESO_VELOCIDAD_KMH,
+} from './calcular-score.js';
 export type {
   EventoConduccion,
   NivelScore,

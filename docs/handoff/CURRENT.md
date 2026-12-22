@@ -1,6 +1,6 @@
 # Estado actual — Booster AI
 
-Actualizado: 2026-12-17. Índice: una fila por frente; el estado de cada uno vive en su `estado.md`.
+Actualizado: 2026-12-22. Índice: una fila por frente; el estado de cada uno vive en su `estado.md`.
 Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`operacion.md`](operacion.md).
 
 **Prod**: `ccb6f891` (2026-12-17 09:05, solicitud #1357): interruptor de dos pasos (#1356) y diagnóstico a Sentry (#1346); antes, «Mi perfil» del panel (`a52b3338`, #1348).
@@ -35,6 +35,7 @@ Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`opera
 | Informe de recorrido (#1338, #1340) | 1–2 en prod sin ver; entrega 3 en código | entrega 4 | [estado](../../.specs/informe-recorrido-descargable/estado.md) |
 | VIN en la ficha del camión | entregas 1 y 2 en main; carga de 7 VIN en código | visto en el PR | [estado](../../.specs/vin-ficha-camion/estado.md) |
 | Roles del personal de Booster | entrega 1 en PR (regla, guard, migración 0105) | entrega 2 | [estado](../../.specs/roles-personal-booster/estado.md) |
+| Aprovechar el Teltonika | entrega 1 (puntaje) en código | decidir entregas 2 a 5 | [estado](../../.specs/aprovechar-teltonika/estado.md) |
 | Programa TRL 10 | 11 de 30 criterios | E2 a E8 | [estado](../../.specs/trl10/estado.md) |
 
 ## Esperan al PO
