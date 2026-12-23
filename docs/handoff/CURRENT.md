@@ -9,7 +9,7 @@ Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`opera
 
 | Frente | Nivel | Te toca | Detalle |
 |---|---|---|---|
-| Alertas de choque y jamming | choque en prod; jamming en PR | revisar el PR de jamming | [estado](../../.specs/alerta-jamming-sin-ruido/estado.md) |
+| Alertas de choque y jamming | choque en prod; jamming en main | release y `apply` de jamming | [estado](../../.specs/alerta-jamming-sin-ruido/estado.md) |
 | Combustible | prod (v12) | resolver 3 desviaciones (D3) | [estado](../../.specs/combustible/estado.md) |
 | Cambio de cuenta (#1296) | main, desplegado sin ver | nada | [estado](../../.specs/cambio-de-cuenta-mismo-navegador/estado.md) |
 | Despliegue endurecido (#1327) | prod, runbook completo | — | [estado](../../.specs/despliegue-endurecido/estado.md) |
