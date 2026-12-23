@@ -17,7 +17,7 @@ Actualizado: 2026-12-23
 ## Decisiones
 
 - 2026-12-23: el PO elige «5 minutos y en operación»: P0 y aviso solo si el crítico sigue a los 5 minutos con el motor encendido o en movimiento.
-- Agregado del agente, a confirmar por el PO en el PR: motor encendido y ningún punto posterior también vale P0 (`sin_datos_posteriores`).
+- 2026-12-23: el PO confirma el agregado del agente: motor encendido y ningún punto posterior también vale P0 (`sin_datos_posteriores`).
 - «En movimiento» se mide por posición (300 m con satélites), no por el sensor IO 240, que alterna con el camión detenido.
 
 ## Detalle

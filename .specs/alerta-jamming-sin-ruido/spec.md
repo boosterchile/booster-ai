@@ -47,7 +47,7 @@ El sensor de movimiento (IO 240) no se usa: el 25-nov alternó entre 0 y 1 con e
 
 `por_revisar` se adelanta apenas llega el registro que termina o baja el bloqueo. Las otras dos se deciden al agotar la espera.
 
-**Agregado mío sobre la regla del PO:** `sin_datos_posteriores`. Un inhibidor real puede tapar también la señal celular; si el camión iba con el motor encendido y deja de reportar, una falla nuestra o del equipo no debe esconderlo. Con el motor apagado la falta de puntos es normal y queda `por_revisar`.
+**Agregado del agente sobre la regla del PO, confirmado por el PO el 2026-12-23:** `sin_datos_posteriores`. Un inhibidor real puede tapar también la señal celular; si el camión iba con el motor encendido y deja de reportar, una falla nuestra o del equipo no debe esconderlo. Con el motor apagado la falta de puntos es normal y queda `por_revisar`.
 
 Con esta regla los cuatro episodios habrían quedado `por_revisar`.
 
