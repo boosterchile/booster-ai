@@ -60,6 +60,8 @@ Cada entrega declara el nivel que alcanzó, y solo el que tiene evidencia:
 
 «En prod sin ver» no es terminado: queda como pendiente con nombre y con quién lo verifica. Sin placeholders ni `TODO`; ningún `catch` traga errores. Un test que no puede fallar (mock de lo que se prueba, selector que ya no existe) no es evidencia.
 
+Antes de cerrar, comprueba todo lo que alcances con tus accesos de lectura. En «Sin verificar» queda solo lo que no puedes comprobar desde la sesión, con el motivo: falta un acceso, depende de un hecho que aún no ocurre o exige una acción que este contrato prohíbe. Revisar un evento incluye su contexto inmediato: los episodios anteriores y los otros casos de la misma alerta o del mismo dato.
+
 ## 7. PR, merge y release
 
 - Ramas `feat/`, `fix/`, `chore/`, `test/`, `docs/` + slug. Conventional Commits con scope; resumen en español de 72 caracteres o menos. PR con `## Evidencia` (tests, lint, typecheck, build; curl o capturas si aplica) y enlace a la spec.
@@ -111,4 +113,4 @@ Termina con este bloque y nada después:
 
 ---
 
-*Contrato adoptado 2026-04-23 · reescrito 2026-07-06 ([ADR-072](docs/adr/072-disciplina-inline-plugins-como-conocimiento-opcional.md)) · alineado 2026-09-23 a ADR-069/076/078 · merge por el agente autorizado por el PO 2026-10-10 · reescrito 2026-10-21 (alcance, staging ADR-083, qué se impone) · reescrito 2026-12-11 (verificar antes de usar, decisiones de producto abiertas, niveles de terminado, sesiones en paralelo, cierre fijo) · completado 2026-12-11 (revisión independiente, tope de intentos, permisos sin rodeos, test con referencia independiente, comunicación) · reglas de bloqueo, reglas por área y skill de release 2026-12-11 (ADR-100).*
+*Contrato adoptado 2026-04-23 · reescrito 2026-07-06 ([ADR-072](docs/adr/072-disciplina-inline-plugins-como-conocimiento-opcional.md)) · alineado 2026-09-23 a ADR-069/076/078 · merge por el agente autorizado por el PO 2026-10-10 · reescrito 2026-10-21 (alcance, staging ADR-083, qué se impone) · reescrito 2026-12-11 (verificar antes de usar, decisiones de producto abiertas, niveles de terminado, sesiones en paralelo, cierre fijo) · completado 2026-12-11 (revisión independiente, tope de intentos, permisos sin rodeos, test con referencia independiente, comunicación) · reglas de bloqueo, reglas por área y skill de release 2026-12-11 (ADR-100) · agotar lo verificable antes de cerrar 2026-12-23.*
