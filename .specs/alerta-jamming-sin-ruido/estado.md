@@ -3,9 +3,9 @@
 Actualizado: 2026-12-23
 
 **Objetivo:** que la alerta P0 de bloqueo de GPS y el aviso al transportista salgan solo cuando el bloqueo sigue a los 5 minutos con el camión en operación.
-**Nivel:** main (#1377, `f31d200b`). Nada desplegado ni aplicado.
-**Siguiente paso:** release (solicitud `.github/release-requests/2026-12-23-alerta-jamming-sin-ruido.md`) y después `terraform apply` en prod y staging (lo corre el PO), en ese orden.
-**Te toca:** fusionar la solicitud, aprobar el release y correr el `apply`.
+**Nivel:** desplegado y aplicado en prod el 2026-12-23 (#1377, release `42ea2d10`); falta ver la regla con un evento real.
+**Siguiente paso:** con el primer IO 318 = 2, comprobar que quede un solo log `bloqueo de gps clasificado` y que el aviso salga solo si no es `por_revisar`.
+**Te toca:** nada.
 
 ## Sin verificar
 
@@ -25,8 +25,9 @@ Actualizado: 2026-12-23
 - Spec: `.specs/alerta-jamming-sin-ruido/spec.md`. Runbook: `docs/runbooks/oncall-telemetry-incidents.md`.
 - Frente hermano, misma fila del índice: `.specs/alerta-choque-sin-ruido/estado.md` (en prod; falta ver el primer choque probable).
 - Medido en prod, 30 días: 5 eventos críticos en 4 episodios y 3 camiones; la alerta P0 abrió 5 veces y el transportista recibió aviso. Con la regla nueva los cinco quedan `por_revisar`.
-- `terraform plan` del 2026-12-23, prod y staging: 2 por crear, 2 por cambiar en sitio, 0 por destruir.
-- Orden obligado: primero el release, después el `apply`. Al revés la alerta P0 queda sin datos hasta que el processor nuevo sirva.
-- La alerta nueva puede fallar con 404 en el primer `apply` (Monitoring tarda hasta 10 minutos en ver una métrica nueva); se repite.
+- Release 51386792341 (solicitud #1378), terminado a las 14:52. El processor nuevo sirve al 100 % desde las 14:19.
+- `terraform apply` del PO: staging a las 14:28; prod a las 14:30, donde la alerta «por revisar» falló con 404 (métrica recién creada) y se creó al repetirlo, a las 14:58. Plan de prod después: sin diferencias.
+- El Drift Check #222 (14:53) falló solo por esa alerta que faltaba.
+- Volver el código atrás exige revertir también el filtro de la métrica P0, o la alerta queda sin datos.
 - Durante la espera el mensaje queda sin confirmar. Si el processor muere, Pub/Sub lo reentrega y el log puede salir dos veces.
 - Fuera de alcance: la alerta de desconexión, mostrar el bloqueo en Flota, descartar lugares techados por posición.

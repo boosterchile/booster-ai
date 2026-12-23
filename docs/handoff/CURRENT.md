@@ -3,13 +3,13 @@
 Actualizado: 2026-12-23. Índice: una fila por frente; el estado de cada uno vive en su `estado.md`.
 Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`operacion.md`](operacion.md).
 
-**Prod**: `ccb6f891` (2026-12-17 09:05, solicitud #1357): interruptor de dos pasos (#1356) y diagnóstico a Sentry (#1346); antes, «Mi perfil» del panel (`a52b3338`, #1348).
+**Prod**: `42ea2d10` (2026-12-23 14:52, solicitud #1378): jamming sin ruido, informe de recorrido y Flota con el Teltonika; antes, `814f082f` (#1366).
 **`main`**: prod más este registro del release.
-**Terraform**: staging y prod aplicados el 2026-12-14 (despliegue endurecido y MFA, flag apagado). Contraseña vieja borrada en ambos (#1334).
+**Terraform**: staging y prod aplicados el 2026-12-23 (alertas de jamming); el plan de prod queda sin diferencias.
 
 | Frente | Nivel | Te toca | Detalle |
 |---|---|---|---|
-| Alertas de choque y jamming | choque en prod; jamming en main | release y `apply` de jamming | [estado](../../.specs/alerta-jamming-sin-ruido/estado.md) |
+| Alertas de choque y jamming | en prod, sin ver un caso confirmado | nada | [estado](../../.specs/alerta-jamming-sin-ruido/estado.md) |
 | Combustible | prod (v12) | resolver 3 desviaciones (D3) | [estado](../../.specs/combustible/estado.md) |
 | Cambio de cuenta (#1296) | main, desplegado sin ver | nada | [estado](../../.specs/cambio-de-cuenta-mismo-navegador/estado.md) |
 | Despliegue endurecido (#1327) | prod, runbook completo | — | [estado](../../.specs/despliegue-endurecido/estado.md) |
