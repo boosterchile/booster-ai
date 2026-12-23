@@ -15,11 +15,13 @@ import {
   createBigQueryCrashTraceIndexer,
   createGcsCrashTraceUploader,
 } from './crash-trace-adapters.js';
+import { leerPuntosTrasBloqueo } from './leer-contexto-bloqueo-gps.js';
 import { leerPatente, leerPuntosAlrededor } from './leer-contexto-choque.js';
-import { logPanicEvents, publishPanicEvents } from './panic-events.js';
+import { eventoBloqueoGpsCritico, logPanicEvents, publishPanicEvents } from './panic-events.js';
 import { crashTraceMessageSchema, persistCrashTrace } from './persist-crash-trace.js';
 import { persistGreenDrivingFromRecord } from './persist-green-driving.js';
 import { persistRecord, recordMessageSchema } from './persist.js';
+import { crearRegistroDeBloqueos, procesarBloqueoGps } from './procesar-bloqueo-gps.js';
 import { procesarChoque } from './procesar-choque.js';
 import { publishSafetyEvent } from './publish-safety-events.js';
 
@@ -43,7 +45,7 @@ import { publishSafetyEvent } from './publish-safety-events.js';
  * Health probe HTTP en /health para Cloud Run liveness.
  */
 
-/** Tope de cada lectura de puntos durante la espera de un choque. */
+/** Tope de cada lectura de puntos durante la espera de un choque o un bloqueo de GPS. */
 const TOPE_LECTURA_CHOQUE_MS = 10_000;
 
 /** Rechaza si la promesa no termina dentro de `ms`. */
@@ -103,6 +105,8 @@ async function main(): Promise<void> {
     flowControl: { maxMessages: config.MAX_MESSAGES_IN_FLIGHT },
   });
 
+  const bloqueosTomados = crearRegistroDeBloqueos(() => Date.now());
+
   const messageHandler = async (message: Message): Promise<void> => {
     const start = Date.now();
     try {
@@ -121,10 +125,12 @@ async function main(): Promise<void> {
         return;
       }
 
-      // Alertas P0 de seguridad física (Unplug/GnssJamming): el warn con
-      // eventName alimenta los log-metrics de telemetry-monitoring.tf.
-      // ANTES del persist a propósito: el evento alerta aunque el device
-      // esté pendiente o el insert falle (spec fix-telemetry-panic-event-alerts).
+      // Seguridad física (Unplug/GnssJamming): el warn con eventName
+      // alimenta el log-metric de desconexión y deja el rastro de cada
+      // registro de bloqueo. ANTES del persist a propósito: el evento
+      // alerta aunque el device esté pendiente o el insert falle (spec
+      // fix-telemetry-panic-event-alerts). El bloqueo de GPS crítico se
+      // clasifica más abajo, después de guardar el punto.
       logPanicEvents({ logger, msg: parsed.data, messageId: message.id });
       void publishPanicEvents({
         msg: parsed.data,
@@ -133,7 +139,42 @@ async function main(): Promise<void> {
         publish: (a) => publishSafetyEvent(a),
       });
 
-      const result = await persistRecord({ db, logger, msg: parsed.data });
+      // Bloqueo de GPS crítico: espera a ver si termina, clasifica, deja
+      // el log de las alertas y avisa al cliente si vale P0
+      // (.specs/alerta-jamming-sin-ruido). Se toma una sola vez por evento.
+      const eventoBloqueo = eventoBloqueoGpsCritico(parsed.data);
+      const clasificarBloqueo = async (): Promise<void> => {
+        const { imei, vehicleId } = parsed.data;
+        const eventoMs = Number(parsed.data.record.timestampMs);
+        if (!eventoBloqueo || !bloqueosTomados.tomar(`${imei}:${eventoMs}`)) {
+          return;
+        }
+        await procesarBloqueoGps({
+          imei,
+          vehicleId,
+          messageId: message.id,
+          eventoMs,
+          evento: eventoBloqueo,
+          leerPuntos: () =>
+            conTope(leerPuntosTrasBloqueo({ db, imei, eventoMs }), TOPE_LECTURA_CHOQUE_MS),
+          leerPatente: () => leerPatente({ db, vehicleId, imei }),
+          publicarAviso: (event) =>
+            publishSafetyEvent({ topicName: config.SAFETY_EVENTS_TOPIC, event, logger }),
+          esperar: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+          ahora: () => Date.now(),
+          logger,
+        });
+      };
+
+      let result: Awaited<ReturnType<typeof persistRecord>>;
+      try {
+        result = await persistRecord({ db, logger, msg: parsed.data });
+      } catch (err) {
+        // Si el punto no se pudo guardar, el bloqueo se clasifica igual
+        // antes del nack: una base caída no deja un bloqueo sin alerta.
+        await clasificarBloqueo();
+        throw err;
+      }
 
       // Phase 2 PR-I2 — extraer y persistir eventos green-driving del
       // mismo record. Solo aplica si el record tiene IO 253 o IO 255
@@ -162,6 +203,13 @@ async function main(): Promise<void> {
         );
       }
 
+      const latencyMs = Date.now() - start;
+
+      // La espera del bloqueo (hasta 5 min 30 s) va con el punto ya
+      // guardado y antes del ack: si el proceso muere en la espera,
+      // Pub/Sub reentrega el mensaje y el bloqueo no se pierde.
+      await clasificarBloqueo();
+
       message.ack();
 
       logger.info(
@@ -172,7 +220,7 @@ async function main(): Promise<void> {
           inserted: result.inserted,
           isFirstPointForVehicle: result.isFirstPointForVehicle,
           greenDrivingInserted,
-          latencyMs: Date.now() - start,
+          latencyMs,
         },
         result.inserted ? 'record persistido' : 'record duplicado (skip)',
       );

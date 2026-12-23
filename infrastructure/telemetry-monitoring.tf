@@ -282,20 +282,25 @@ resource "google_logging_metric" "unplug_events" {
   }
 }
 
-# GNSS Jamming critical — AVL 318 con valor=2 (1=warning queda en logs sin
-# disparar P0). Emitido por telemetry-processor (src/panic-events.ts).
-# DESBLOQUEADO 2026-06-11; literales = contrato con panic-events.ts.
+# Bloqueo de GPS que vale P0 — el equipo entró a crítico (AVL 318 = 2) y a
+# los 5 minutos seguía así con el camión en operación, o dejó de reportar
+# con el motor encendido (.specs/alerta-jamming-sin-ruido). Emitido por
+# telemetry-processor (src/procesar-bloqueo-gps.ts); los literales son un
+# contrato con ese archivo.
+#
+# Sin etiquetas y con el mismo nombre a propósito: cambiar solo el filtro
+# es una actualización en sitio y no toca la alerta P0 que la usa.
 resource "google_logging_metric" "gnss_jamming_critical_events" {
   name    = "telemetry/gnss_jamming_critical_events"
   project = google_project.booster_ai.project_id
 
-  description = "GNSS jamming critical (AVL 318=2). Probable intento de robo del vehículo."
+  description = "Bloqueos de GPS confirmados: críticos a los 5 minutos con el camión en operación, o sin datos posteriores con el motor encendido."
 
   filter = <<-EOT
     resource.type="cloud_run_revision"
-    (resource.labels.service_name="booster-ai-notification-service" OR resource.labels.service_name="booster-ai-telemetry-processor")
-    jsonPayload.eventName="GnssJamming"
-    jsonPayload.rawValue=2
+    resource.labels.service_name="booster-ai-telemetry-processor"
+    jsonPayload.message="bloqueo de gps clasificado"
+    jsonPayload.clasificacion!="por_revisar"
   EOT
 
   metric_descriptor {
@@ -303,6 +308,51 @@ resource "google_logging_metric" "gnss_jamming_critical_events" {
     value_type   = "INT64"
     unit         = "1"
     display_name = "GNSS Jamming critical events"
+  }
+}
+
+# Bloqueos de GPS por revisar: el equipo entró a crítico pero terminó o bajó
+# a advertencia antes de 5 minutos, o el camión no estaba en operación.
+# Alerta de menor prioridad, sin aviso al cliente.
+resource "google_logging_metric" "gnss_jamming_por_revisar" {
+  name    = "telemetry/gnss_jamming_por_revisar"
+  project = google_project.booster_ai.project_id
+
+  description = "Bloqueos de GPS críticos que no valen P0 (terminaron antes de 5 minutos o el camión no estaba en operación)."
+
+  filter = <<-EOT
+    resource.type="cloud_run_revision"
+    resource.labels.service_name="booster-ai-telemetry-processor"
+    jsonPayload.message="bloqueo de gps clasificado"
+    jsonPayload.clasificacion="por_revisar"
+  EOT
+
+  metric_descriptor {
+    metric_kind  = "DELTA"
+    value_type   = "INT64"
+    unit         = "1"
+    display_name = "Bloqueos de GPS por revisar"
+    labels {
+      key         = "imei"
+      value_type  = "STRING"
+      description = "IMEI del device origen"
+    }
+    labels {
+      key         = "vehicle_id"
+      value_type  = "STRING"
+      description = "UUID del vehículo (puede ser empty si device pendiente)"
+    }
+    labels {
+      key         = "patente"
+      value_type  = "STRING"
+      description = "Patente del vehículo (puede ser empty si no se pudo leer)"
+    }
+  }
+
+  label_extractors = {
+    "imei"       = "EXTRACT(jsonPayload.imei)"
+    "vehicle_id" = "EXTRACT(jsonPayload.vehicleId)"
+    "patente"    = "EXTRACT(jsonPayload.patente)"
   }
 }
 
@@ -471,7 +521,7 @@ resource "google_monitoring_alert_policy" "gnss_jamming_p0" {
   severity     = "CRITICAL"
 
   conditions {
-    display_name = "any critical jamming in 1min window"
+    display_name = "bloqueo de gps confirmado en ventana de 1 min"
     condition_threshold {
       filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.gnss_jamming_critical_events.name}\" AND resource.type=\"cloud_run_revision\""
       duration        = "0s"
@@ -488,7 +538,42 @@ resource "google_monitoring_alert_policy" "gnss_jamming_p0" {
   notification_channels = local.alert_channel_ids
 
   documentation {
-    content   = "GPS jammer detectado en vehículo Booster — probable intento robo. Investigación: docs/runbooks/oncall-telemetry-incidents.md#gnss-jamming"
+    content   = "Bloqueo de GPS confirmado: el equipo lleva 5 minutos en crítico con el camión en operación, o dejó de reportar con el motor encendido. Probable intento de robo. La patente y el IMEI van en el log `bloqueo de gps clasificado`. El aviso al transportista se publica junto con ese log. Investigación: docs/runbooks/oncall-telemetry-incidents.md#gnss-jamming-critical-p0"
+    mime_type = "text/markdown"
+  }
+}
+
+# Prioridad menor — el equipo marcó un bloqueo crítico que terminó antes de
+# 5 minutos o con el camión fuera de operación. Sin aviso al cliente.
+resource "google_monitoring_alert_policy" "gnss_jamming_por_revisar" {
+  display_name = "Bloqueo de GPS por revisar (sin aviso al cliente)"
+  project      = google_project.booster_ai.project_id
+  combiner     = "OR"
+  severity     = "WARNING"
+
+  conditions {
+    display_name = "bloqueo de gps por revisar en ventana de 1 min"
+    condition_threshold {
+      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.gnss_jamming_por_revisar.name}\" AND resource.type=\"cloud_run_revision\""
+      duration        = "0s"
+      comparison      = "COMPARISON_GT"
+      threshold_value = 0
+
+      aggregations {
+        alignment_period   = "60s"
+        per_series_aligner = "ALIGN_DELTA"
+      }
+    }
+  }
+
+  notification_channels = local.alert_channel_ids
+
+  alert_strategy {
+    auto_close = "3600s"
+  }
+
+  documentation {
+    content   = "El equipo marcó un bloqueo de GPS crítico, pero terminó antes de 5 minutos o el camión no estaba en operación. No se avisó al transportista. La patente y el IMEI van en las etiquetas de la métrica. Revisar: docs/runbooks/oncall-telemetry-incidents.md#gnss-jamming-critical-p0"
     mime_type = "text/markdown"
   }
 }

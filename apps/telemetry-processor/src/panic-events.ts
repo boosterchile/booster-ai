@@ -1,5 +1,6 @@
 import type { Logger } from '@booster-ai/logger';
 import type { SafetyEvent } from '@booster-ai/shared-schemas';
+import { AVL_GNSS_JAMMING, type EventoBloqueo, JAMMING_CRITICO } from './clasificar-bloqueo-gps.js';
 import type { RecordMessage } from './persist.js';
 
 /**
@@ -15,15 +16,19 @@ import type { RecordMessage } from './persist.js';
  * El LOG (logPanicEvents) se emite por RECORD: durante una condición
  * sostenida los puntos periódicos siguen trayendo el IO y la métrica de
  * operación debe seguir contando. El aviso al cliente
- * (selectCustomerPanicEvents) solo sale en el record-evento, y el jamming
- * solo en crítico (2). El SMS de respaldo marca eventIoId con el AVL del
- * pánico (wire.ts), así que ese camino sí avisa.
+ * (selectCustomerPanicEvents) solo sale en el record-evento y solo para la
+ * desconexión. El SMS de respaldo marca eventIoId con el AVL del pánico
+ * (wire.ts), así que la desconexión que entra por ese camino sí avisa.
+ *
+ * El bloqueo de GPS no se avisa desde acá: el registro crítico se
+ * clasifica en `procesar-bloqueo-gps.ts` (.specs/alerta-jamming-sin-ruido)
+ * y de ahí salen la alerta P0 y el aviso.
  */
 
 /** AVL 252 — External power unplugged (1 = desconectado). Tamper. */
 const AVL_UNPLUG = 252;
-/** AVL 318 — GNSS Jamming (0 ok, 1 warning, 2 crítico). */
-const AVL_GNSS_JAMMING = 318;
+/** AVL 239 — Ignition (1 = encendido). */
+const AVL_IGNICION = 239;
 
 export interface PanicEvent {
   eventName: 'Unplug' | 'GnssJamming';
@@ -49,15 +54,12 @@ export function detectPanicEvents(msg: RecordMessage): PanicEvent[] {
 }
 
 /**
- * Subconjunto que sí se avisa al cliente (push + WhatsApp).
+ * Subconjunto que se avisa al cliente (push + WhatsApp) apenas llega el
+ * registro: solo la desconexión, y solo el record cuyo evento es el 252.
  *
  * Teltonika repite el último IO en cada punto periódico (`eventIoId` 0 u
- * otro). Un cable desconectado o un warning de GPS urbano se quedaba
- * pegado y el cliente recibía el mismo aviso cada 10 minutos.
- *
- * - Unplug: solo el record cuyo evento es el 252.
- * - Jamming: solo crítico (2) y solo el record cuyo evento es el 318.
- *   El warning (1) queda en el log de operación; no es un bloqueo.
+ * otro). Un cable desconectado se quedaba pegado y el cliente recibía el
+ * mismo aviso cada 10 minutos.
  */
 export function selectCustomerPanicEvents(msg: RecordMessage): PanicEvent[] {
   const eventIoId = msg.record.io.eventIoId;
@@ -70,11 +72,40 @@ export function selectCustomerPanicEvents(msg: RecordMessage): PanicEvent[] {
     if (entry.id === AVL_UNPLUG && value === 1 && eventIoId === AVL_UNPLUG) {
       events.push({ eventName: 'Unplug', avlId: entry.id, rawValue: value });
     }
-    if (entry.id === AVL_GNSS_JAMMING && value === 2 && eventIoId === AVL_GNSS_JAMMING) {
-      events.push({ eventName: 'GnssJamming', avlId: entry.id, rawValue: value });
-    }
   }
   return events;
+}
+
+/**
+ * Si el record es la entrada a bloqueo crítico (evento 318 con valor 2),
+ * devuelve lo que la clasificación necesita de él; si no, null.
+ */
+export function eventoBloqueoGpsCritico(msg: RecordMessage): EventoBloqueo | null {
+  if (msg.record.io.eventIoId !== AVL_GNSS_JAMMING) {
+    return null;
+  }
+  let critico = false;
+  let ignicion: boolean | null = null;
+  for (const entry of msg.record.io.entries) {
+    const value = readIoNumber(entry.value);
+    if (value === null) {
+      continue;
+    }
+    if (entry.id === AVL_GNSS_JAMMING && value === JAMMING_CRITICO) {
+      critico = true;
+    }
+    if (entry.id === AVL_IGNICION) {
+      ignicion = value === 1;
+    }
+  }
+  if (!critico) {
+    return null;
+  }
+  return {
+    ignicion,
+    latitud: msg.record.gps.latitude,
+    longitud: msg.record.gps.longitude,
+  };
 }
 
 function readIoNumber(value: number | string): number | null {
@@ -87,7 +118,7 @@ const EVENT_NAME_TO_TYPE: Record<'Unplug' | 'GnssJamming', SafetyEvent['eventTyp
   GnssJamming: 'jamming',
 };
 
-/** Publica un SafetyEvent por cada panic que sí se avisa al cliente. */
+/** Publica un SafetyEvent por cada panic que se avisa al cliente al llegar. */
 export async function publishPanicEvents(opts: {
   msg: RecordMessage;
   topicName: string;

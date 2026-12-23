@@ -1,7 +1,7 @@
 import type { Logger } from '@booster-ai/logger';
 import type { SafetyEvent, TelemetryRecordMessage } from '@booster-ai/shared-schemas';
 import { describe, expect, it, vi } from 'vitest';
-import { publishPanicEvents } from './panic-events.js';
+import { eventoBloqueoGpsCritico, publishPanicEvents } from './panic-events.js';
 
 type PublishFn = (a: { topicName: string; event: SafetyEvent; logger: Logger }) => Promise<void>;
 
@@ -72,7 +72,7 @@ describe('publishPanicEvents', () => {
     expect(publish).not.toHaveBeenCalled();
   });
 
-  it('llama publish una vez con SafetyEvent jamming cuando AVL 318 = 2', async () => {
+  it('jamming crítico (318=2) como evento ya no se publica al llegar: se clasifica aparte', async () => {
     const msg = makeMsg([{ id: 318, value: 2 }]);
     const publish = vi.fn<PublishFn>().mockResolvedValue(undefined);
 
@@ -83,10 +83,7 @@ describe('publishPanicEvents', () => {
       publish,
     });
 
-    expect(publish).toHaveBeenCalledTimes(1);
-    const event = publish.mock.calls[0]?.[0]?.event;
-    expect(event?.eventType).toBe('jamming');
-    expect(event?.rawValue).toBe(2);
+    expect(publish).not.toHaveBeenCalled();
   });
 
   it('unplug de evento + jamming warning no avisa el warning', async () => {
@@ -142,5 +139,46 @@ describe('publishPanicEvents', () => {
     });
 
     expect(publish).not.toHaveBeenCalled();
+  });
+});
+
+describe('eventoBloqueoGpsCritico', () => {
+  it('evento 318 con valor 2: devuelve ignición y posición del record', () => {
+    const msg = makeMsg(
+      [
+        { id: 239, value: 1 },
+        { id: 318, value: 2 },
+      ],
+      318,
+    );
+    expect(eventoBloqueoGpsCritico(msg)).toEqual({
+      ignicion: true,
+      latitud: -33.437,
+      longitud: -70.6506,
+    });
+  });
+
+  it('ignición apagada y valor como string', () => {
+    const msg = makeMsg(
+      [
+        { id: 239, value: '0' },
+        { id: 318, value: '2' },
+      ],
+      318,
+    );
+    expect(eventoBloqueoGpsCritico(msg)?.ignicion).toBe(false);
+  });
+
+  it('sin IO 239 la ignición queda en null', () => {
+    expect(eventoBloqueoGpsCritico(makeMsg([{ id: 318, value: 2 }], 318))?.ignicion).toBeNull();
+  });
+
+  it('advertencia (1) o término (0) no es crítico', () => {
+    expect(eventoBloqueoGpsCritico(makeMsg([{ id: 318, value: 1 }], 318))).toBeNull();
+    expect(eventoBloqueoGpsCritico(makeMsg([{ id: 318, value: 0 }], 318))).toBeNull();
+  });
+
+  it('un 318 = 2 repetido en un punto con otro evento no es la entrada a crítico', () => {
+    expect(eventoBloqueoGpsCritico(makeMsg([{ id: 318, value: 2 }], 240))).toBeNull();
   });
 });
