@@ -23,6 +23,35 @@ describe('env', () => {
     errorMock.mockClear();
   });
 
+  describe('VITE_SENTRY_ENVIRONMENT', () => {
+    it('ausente: queda sin valor y Sentry usa el modo de Vite', async () => {
+      vi.stubEnv('VITE_SENTRY_ENVIRONMENT', undefined);
+      const { env } = await import('./env.js');
+      expect(env.VITE_SENTRY_ENVIRONMENT).toBeUndefined();
+    });
+
+    it('vacía (build-arg sin valor): queda sin valor', async () => {
+      vi.stubEnv('VITE_SENTRY_ENVIRONMENT', '');
+      const { env } = await import('./env.js');
+      expect(env.VITE_SENTRY_ENVIRONMENT).toBeUndefined();
+    });
+
+    it('acepta staging y production', async () => {
+      vi.stubEnv('VITE_SENTRY_ENVIRONMENT', 'staging');
+      const { env } = await import('./env.js');
+      expect(env.VITE_SENTRY_ENVIRONMENT).toBe('staging');
+      vi.resetModules();
+      vi.stubEnv('VITE_SENTRY_ENVIRONMENT', 'production');
+      const segundo = await import('./env.js');
+      expect(segundo.env.VITE_SENTRY_ENVIRONMENT).toBe('production');
+    });
+
+    it('un valor desconocido hace fallar la configuración', async () => {
+      vi.stubEnv('VITE_SENTRY_ENVIRONMENT', 'qa');
+      await expect(import('./env.js')).rejects.toThrow('Invalid env');
+    });
+  });
+
   describe('VITE_APPCHECK_PROVIDER', () => {
     it('ausente: usa recaptcha-v3, el proveedor de prod', async () => {
       vi.stubEnv('VITE_APPCHECK_PROVIDER', undefined);

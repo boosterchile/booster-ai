@@ -199,6 +199,9 @@ jobs:
           # Staging atestigua con Fraud Defense: Firebase ya no deja registrar
           # reCAPTCHA clásico en apps nuevas (.specs/app-check-fraud-defense).
           subs+=",_VITE_APPCHECK_PROVIDER=recaptcha-enterprise"
+          # Sentry separa los errores de staging de los de prod (sin esto,
+          # vite build deja "production" en ambos builds).
+          subs+=",_VITE_SENTRY_ENVIRONMENT=staging"
           # Canary sin ventana (ADR-099): la sonda corre entera de una vez y
           # canary-verify aplica el mismo gate antes de promover. Prod no pasa
           # esta sustitución y queda en 1800 s; el pipeline rechaza 0 en prod.

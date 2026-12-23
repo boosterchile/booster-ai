@@ -25,6 +25,7 @@ const currentUserState: { value: typeof currentUserMock | null } = { value: curr
 
 const {
   ApiError,
+  CuerpoJsonInvalidoError,
   api,
   avisarEmpresaActiva,
   getActiveEmpresaId,
@@ -175,6 +176,38 @@ describe('api.get', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(null, { status: 204 }));
     const result = await api.get('/empty');
     expect(result).toBeUndefined();
+  });
+
+  it('200 con JSON vacío → null (sin cuerpo)', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response('', { status: 200, headers: { 'content-type': 'application/json' } }),
+    );
+    expect(await api.get('/vacio')).toBeNull();
+  });
+
+  it('200 con JSON malformado → CuerpoJsonInvalidoError, no null', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response('{"offers": [', {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    const err = await api.get('/offers/mine').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CuerpoJsonInvalidoError);
+    expect((err as InstanceType<typeof CuerpoJsonInvalidoError>).status).toBe(200);
+  });
+
+  it('200 cuya lectura del cuerpo se corta → el error sube, no null', async () => {
+    const cortado = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"offers":'));
+        controller.error(new TypeError('network error'));
+      },
+    });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(cortado, { status: 200, headers: { 'content-type': 'application/json' } }),
+    );
+    await expect(api.get('/offers/mine')).rejects.toThrow('network error');
   });
 
   it('error 4xx con JSON {code, error} → ApiError con esos campos', async () => {

@@ -68,6 +68,19 @@ const envSchema = z.object({
   VITE_RELEASE: z.string().optional(),
 
   /**
+   * Entorno que se informa a Sentry. `vite build` deja `import.meta.env.MODE`
+   * en "production" también en el build de staging, y los errores de staging
+   * llegaban etiquetados como producción. cloudbuild lo inyecta: "production"
+   * por defecto y "staging" desde release-staging.yml. Ausente o vacía (un
+   * build-arg sin valor llega como string vacío) = se usa el modo de Vite
+   * (dev: "development"). Un valor desconocido hace fallar el boot.
+   */
+  VITE_SENTRY_ENVIRONMENT: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.enum(['production', 'staging']).optional(),
+  ),
+
+  /**
    * Cablea `connectAuthEmulator` al Auth emulator local (Slot 3 paso 6).
    * Default OFF. Anti-footgun: `"false"` no puede parsear true
    * (`z.coerce.boolean` lo haría). Nunca se setea en Cloud Build / prod.

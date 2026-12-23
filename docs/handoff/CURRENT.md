@@ -4,7 +4,7 @@ Actualizado: 2026-12-23. Índice: una fila por frente; el estado de cada uno viv
 Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`operacion.md`](operacion.md).
 
 **Prod**: `42ea2d10` (2026-12-23 14:52, solicitud #1378): jamming sin ruido, informe de recorrido y Flota con el Teltonika; antes, `814f082f` (#1366).
-**`main`**: prod más este registro del release.
+**`main`**: prod más este registro del release y Sentry por entorno.
 **Terraform**: staging y prod aplicados el 2026-12-23 (alertas de jamming); el plan de prod queda sin diferencias.
 
 | Frente | Nivel | Te toca | Detalle |
@@ -37,6 +37,7 @@ Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`opera
 | Roles del personal de Booster | entrega 1 en PR (regla, guard, migración 0105) | entrega 2 | [estado](../../.specs/roles-personal-booster/estado.md) |
 | Aprovechar el Teltonika | entregas 1 a 3 en main; 4 (mantenciones) y 5 (alertas) en código | nada | [estado](../../.specs/aprovechar-teltonika/estado.md) |
 | Programa TRL 10 | 11 de 30 criterios | E2 a E8 | [estado](../../.specs/trl10/estado.md) |
+| Sentry por entorno | main, en solicitud de release | aprobar el deploy | [estado](../../.specs/sentry-entorno-staging/estado.md) |
 
 ## Esperan al PO
 
