@@ -225,36 +225,73 @@ async function request<T>(
   }
 
   const contentType = res.headers.get('content-type') ?? '';
-  const payload: unknown = contentType.includes('application/json')
+  const esJson = contentType.includes('application/json');
+
+  if (res.ok) {
+    return (await leerCuerpoOk(res, esJson)) as T;
+  }
+
+  // Error HTTP: el ApiError ya lleva el status, así que un cuerpo ilegible
+  // solo deja el error sin `code` ni mensaje del api.
+  const payload: unknown = esJson
     ? await res.json().catch(() => null)
     : await res.text().catch(() => null);
 
-  if (!res.ok) {
-    const zodMessage = messageFromFirstZodIssue(payload);
-    const errCode =
-      zodMessage !== undefined
-        ? 'validation_error'
-        : typeof payload === 'object' &&
-            payload !== null &&
-            'code' in payload &&
-            typeof payload.code === 'string'
-          ? payload.code
-          : undefined;
-    const errMessage =
-      zodMessage ??
-      (typeof payload === 'object' &&
-      payload !== null &&
-      'error' in payload &&
-      typeof payload.error === 'string'
-        ? payload.error
-        : undefined);
-    if (esMfaRequerido(res.status, errCode)) {
-      llevarAEnrolamientoMfa();
-    }
-    throw new ApiError(res.status, errCode, payload, errMessage);
+  const zodMessage = messageFromFirstZodIssue(payload);
+  const errCode =
+    zodMessage !== undefined
+      ? 'validation_error'
+      : typeof payload === 'object' &&
+          payload !== null &&
+          'code' in payload &&
+          typeof payload.code === 'string'
+        ? payload.code
+        : undefined;
+  const errMessage =
+    zodMessage ??
+    (typeof payload === 'object' &&
+    payload !== null &&
+    'error' in payload &&
+    typeof payload.error === 'string'
+      ? payload.error
+      : undefined);
+  if (esMfaRequerido(res.status, errCode)) {
+    llevarAEnrolamientoMfa();
   }
+  throw new ApiError(res.status, errCode, payload, errMessage);
+}
 
-  return payload as T;
+/** Una respuesta 2xx declaró JSON y su cuerpo no es JSON válido. */
+export class CuerpoJsonInvalidoError extends Error {
+  constructor(
+    public readonly status: number,
+    options?: ErrorOptions,
+  ) {
+    super(`respuesta ${status} con JSON inválido`, options);
+    this.name = 'CuerpoJsonInvalidoError';
+  }
+}
+
+/**
+ * Cuerpo de una respuesta 2xx. Si leerlo falla (la página navegó o se cerró
+ * con la lectura en curso, o se cortó la red), el error sube tal cual: antes
+ * se convertía en `null` y quien validaba la respuesta lo informaba como
+ * «respuesta inválida» (`.specs/sentry-entorno-staging`). Un cuerpo JSON vacío
+ * sigue valiendo `null`; uno que no es JSON se devuelve como texto.
+ */
+async function leerCuerpoOk(res: Response, esJson: boolean): Promise<unknown> {
+  const texto = await res.text();
+  if (!esJson) {
+    return texto;
+  }
+  if (texto.trim() === '') {
+    return null;
+  }
+  try {
+    return JSON.parse(texto) as unknown;
+  } catch (err) {
+    throw new CuerpoJsonInvalidoError(res.status, { cause: err });
+  }
 }
 
 /**

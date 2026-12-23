@@ -261,6 +261,38 @@ describe('scrubEvent (contrato ADR-074, ampliado por ADR-101)', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Entorno informado a Sentry: el build-arg manda sobre el modo de Vite
+// ---------------------------------------------------------------------------
+describe('buildSentryOptions: entorno', () => {
+  const dsn = 'https://pub@o0.ingest.sentry.io/0';
+
+  it('con VITE_SENTRY_ENVIRONMENT=staging informa staging, aunque Vite diga production', () => {
+    envState.value = { VITE_SENTRY_ENVIRONMENT: 'staging' };
+    vi.stubEnv('MODE', 'production');
+    try {
+      expect(buildSentryOptions(dsn).environment).toBe('staging');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('con VITE_SENTRY_ENVIRONMENT=production informa production', () => {
+    envState.value = { VITE_SENTRY_ENVIRONMENT: 'production' };
+    expect(buildSentryOptions(dsn).environment).toBe('production');
+  });
+
+  it('sin la variable usa el modo de Vite', () => {
+    envState.value = {};
+    vi.stubEnv('MODE', 'development');
+    try {
+      expect(buildSentryOptions(dsn).environment).toBe('development');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
 // init: no-op silencioso sin DSN
 // ---------------------------------------------------------------------------
 describe('initErrorReporting sin DSN', () => {

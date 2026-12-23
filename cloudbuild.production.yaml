@@ -82,6 +82,7 @@ steps:
       # issue ↔ deploy. DSN vacío = sink deshabilitado (build idéntico al actual).
       - --build-arg=VITE_SENTRY_DSN=${_VITE_SENTRY_DSN}
       - --build-arg=VITE_RELEASE=${_COMMIT_SHA}
+      - --build-arg=VITE_SENTRY_ENVIRONMENT=${_VITE_SENTRY_ENVIRONMENT}
       - --tag=${_REGISTRY}/web:${_COMMIT_SHA}
       - --tag=${_REGISTRY}/web:latest
       - .
@@ -138,6 +139,7 @@ steps:
           --build-arg=VITE_APPCHECK_PROVIDER=${_VITE_APPCHECK_PROVIDER} \
           --build-arg=VITE_SENTRY_DSN=${_VITE_SENTRY_DSN} \
           --build-arg=VITE_RELEASE=${_COMMIT_SHA} \
+          --build-arg=VITE_SENTRY_ENVIRONMENT=${_VITE_SENTRY_ENVIRONMENT} \
           -t web-build-stage .
         docker create --name webbuild web-build-stage
         docker cp webbuild:/app/sourcemaps ./sourcemaps-web
@@ -1168,6 +1170,9 @@ substitutions:
   # Vacío = sink de errores OFF y upload de sourcemaps OFF (deploy idéntico).
   # Poblar con el valor del GSM `sentry-dsn` (v2) — decisión/acción del PO.
   _VITE_SENTRY_DSN: 'https://43f59f65b075c31f1a428cc0dc7eaa04@o4511656331706368.ingest.us.sentry.io/4511747927769088'
+  # Entorno que informa Sentry. Prod usa este default; release-staging.yml
+  # pasa staging (sin esto, vite build deja "production" en ambos).
+  _VITE_SENTRY_ENVIRONMENT: production
   _VITE_API_URL: https://api.boosterchile.com
   _VITE_FIREBASE_API_KEY: AIzaSyDrmKjRa1i0RVAJQKtFsVcQCF_uuJ6IxZk
   _VITE_FIREBASE_AUTH_DOMAIN: booster-ai-494222.firebaseapp.com

@@ -229,7 +229,9 @@ export function buildSentryOptions(dsn: string): BrowserOptions {
   return {
     dsn,
     release: env.VITE_RELEASE || undefined,
-    environment: import.meta.env.MODE,
+    // El modo de Vite vale "production" en cualquier `vite build`, staging
+    // incluido: el entorno real llega como build-arg.
+    environment: env.VITE_SENTRY_ENVIRONMENT ?? import.meta.env.MODE,
     defaultIntegrations: false,
     integrations: [],
     sendDefaultPii: false,
