@@ -1,6 +1,6 @@
 # Estado actual — Booster AI
 
-Actualizado: 2026-12-22. Índice: una fila por frente; el estado de cada uno vive en su `estado.md`.
+Actualizado: 2026-12-23. Índice: una fila por frente; el estado de cada uno vive en su `estado.md`.
 Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`operacion.md`](operacion.md).
 
 **Prod**: `ccb6f891` (2026-12-17 09:05, solicitud #1357): interruptor de dos pasos (#1356) y diagnóstico a Sentry (#1346); antes, «Mi perfil» del panel (`a52b3338`, #1348).
@@ -9,7 +9,7 @@ Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`opera
 
 | Frente | Nivel | Te toca | Detalle |
 |---|---|---|---|
-| Alerta de choque sin ruido | prod; «por revisar» comprobado | comprobar el primer choque probable | [estado](../../.specs/alerta-choque-sin-ruido/estado.md) |
+| Alertas de choque y jamming | choque en prod; jamming en PR | revisar el PR de jamming | [estado](../../.specs/alerta-jamming-sin-ruido/estado.md) |
 | Combustible | prod (v12) | resolver 3 desviaciones (D3) | [estado](../../.specs/combustible/estado.md) |
 | Cambio de cuenta (#1296) | main, desplegado sin ver | nada | [estado](../../.specs/cambio-de-cuenta-mismo-navegador/estado.md) |
 | Despliegue endurecido (#1327) | prod, runbook completo | — | [estado](../../.specs/despliegue-endurecido/estado.md) |

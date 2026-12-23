@@ -114,21 +114,39 @@ device.
 
 ## GNSS Jamming critical (P0)
 
-> **✅ ALERTA OPERATIVA desde 2026-06-11**: el telemetry-processor emite
-> `eventName=GnssJamming` con `rawValue` (la métrica filtra valor 2 =
-> crítico; valor 1 = warning queda en logs) —
-> `apps/telemetry-processor/src/panic-events.ts`.
+> **Regla desde `.specs/alerta-jamming-sin-ruido`**: el telemetry-processor
+> clasifica cada entrada a bloqueo crítico (AVL 318 = 2) y emite un log
+> `bloqueo de gps clasificado` con `clasificacion`, `patente`, `imei`,
+> `ignicionEnEvento`, `ignicionFinal`, `desplazamientoM` y `terminoALosMs` —
+> `apps/telemetry-processor/src/procesar-bloqueo-gps.ts`.
 
 **Métrica**: `telemetry/gnss_jamming_critical_events` incrementó.
 
-**Significado**: el device detectó un jammer GPS muy fuerte (valor=2
-de la spec Teltonika AVL 318). Indicador típico de **intento de
-robo**: el delincuente bloquea el GPS antes de mover el camión.
+**Significado**: el equipo entró a bloqueo crítico y pasó una de dos cosas:
+
+- `bloqueo_confirmado`: a los 5 minutos no había terminado ni bajado a
+  advertencia, y el camión estaba en operación (motor encendido, o un
+  punto con satélites a 300 m o más de donde empezó).
+- `sin_datos_posteriores`: iba con el motor encendido y no llegó ningún
+  punto en los 5 min 30 s siguientes. Un inhibidor puede tapar también la
+  señal celular.
+
+Indicador típico de **intento de robo**: el delincuente bloquea el GPS
+antes de mover el camión. El aviso al transportista se publica junto con
+el log; si la publicación falla queda un error `publishSafetyEvent falló`.
+La alerta llega hasta 5 min 30 s después del inicio del bloqueo.
+
+**Lo que la regla no ve**: un inhibidor con el motor apagado deja los
+satélites en 0, así que no hay desplazamiento que medir y queda «por
+revisar»; un bloqueo intermitente con tramos de menos de 5 minutos
+tampoco confirma. Ante un robo denunciado, revisar también esa alerta.
 
 ### Pasos
 
 1. **Acción inmediata** (< 5 min):
-   - Última posición GPS conocida (Firestore `vehicles/{id}/position`).
+   - Leer el log `bloqueo de gps clasificado` del processor: da la patente
+     y la clasificación.
+   - Última posición conocida del vehículo en `telemetria_puntos`.
    - Confirmar via WhatsApp al carrier: "Detectamos posible jamming
      en vehículo {plate}. ¿Está conduciendo?".
 
@@ -139,8 +157,23 @@ robo**: el delincuente bloquea el GPS antes de mover el camión.
 3. **Si confirma "estoy bien, debe ser falso positivo":**
    - Verificar si hay otros devices en el mismo radio (cluster jamming
      ej. cerca de aeropuerto / instalación militar / antena).
+   - Un camión detenido bajo techo con el motor encendido más de 5
+     minutos también salta como confirmado.
    - Si solo un device → posible jammer real, igual notificar al
      carrier para preventivo.
+
+### Bloqueo de GPS por revisar
+
+Alerta de advertencia «Bloqueo de GPS por revisar (sin aviso al cliente)»,
+métrica `telemetry/gnss_jamming_por_revisar`. El bloqueo crítico terminó o
+bajó a advertencia antes de 5 minutos, o el camión no estaba en operación.
+No se avisó al transportista y se cierra sola a la hora.
+
+En los cuatro episodios medidos (nov y dic de 2026) el camión se detuvo o
+avanzó a paso lento y perdió los satélites por 1 a 19 minutos, uno de
+ellos cargando combustible: pérdida de cielo bajo techo. Revisar solo si
+el mismo camión la repite en un lugar sin techo o si la señal celular
+también cae.
 
 ---
 
