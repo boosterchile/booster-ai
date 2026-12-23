@@ -43,6 +43,8 @@ const actividad: ActividadFlota = {
       ralenti: null,
       manejo: { ...cero, km: 20, frenados_bruscos: 1, eventos_100_km: null },
       manejo_por_conductor: [],
+      temperatura_motor: null,
+      adblue: null,
     },
     {
       vehiculo_id: B,
@@ -50,10 +52,14 @@ const actividad: ActividadFlota = {
       ralenti: null,
       manejo: { ...cero, km: 900, excesos_velocidad: 1, curvas_bruscas: 8, eventos_100_km: 1 },
       manejo_por_conductor: [],
+      temperatura_motor: null,
+      adblue: null,
     },
     {
       vehiculo_id: C,
       patente: 'CCCC33',
+      temperatura_motor: null,
+      adblue: null,
       ralenti: null,
       manejo: {
         km: 1695,
@@ -80,6 +86,8 @@ const actividad: ActividadFlota = {
       ralenti: null,
       manejo: null,
       manejo_por_conductor: [],
+      temperatura_motor: null,
+      adblue: null,
     },
   ],
 };
