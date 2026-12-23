@@ -3,9 +3,9 @@
 Actualizado: 2026-12-23
 
 **Objetivo:** que la alerta P0 de bloqueo de GPS y el aviso al transportista salgan solo cuando el bloqueo sigue a los 5 minutos con el camión en operación.
-**Nivel:** código, en PR en borrador. Nada desplegado ni aplicado.
-**Siguiente paso:** fusionar, release del processor y después `terraform apply` en prod y staging (lo corre el PO), en ese orden.
-**Te toca:** revisar el PR y decidir la fusión.
+**Nivel:** main (#1377, `f31d200b`). Nada desplegado ni aplicado.
+**Siguiente paso:** release (solicitud `.github/release-requests/2026-12-23-alerta-jamming-sin-ruido.md`) y después `terraform apply` en prod y staging (lo corre el PO), en ese orden.
+**Te toca:** fusionar la solicitud, aprobar el release y correr el `apply`.
 
 ## Sin verificar
 
