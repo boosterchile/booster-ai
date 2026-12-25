@@ -9,7 +9,8 @@ import { evaluateImpersonationTarget } from './impersonation.js';
  * pura decide, dado un admin válido, si el TARGET es impersonable:
  *
  *   - target inexistente → 404 target_not_found.
- *   - target es platform-admin → 403 forbidden_impersonate_admin (sin admin→admin).
+ *   - target es del personal de Booster (cuenta marcada o correo de la lista de
+ *     respaldo) → 403 forbidden_impersonate_admin (sin admin→admin).
  *   - target == caller → 400 cannot_impersonate_self.
  *   - target sin Firebase UID real (placeholder `pending-rut:`) → 409
  *     target_not_activated (no se puede mintear custom token).
@@ -18,10 +19,15 @@ import { evaluateImpersonationTarget } from './impersonation.js';
 
 const CALLER = 'admin-uuid';
 
-function target(overrides: Partial<{ id: string; firebaseUid: string; isPlatformAdmin: boolean }>) {
+const LISTA_RESPALDO = ['respaldo@booster.invalid'];
+
+function target(
+  overrides: Partial<{ id: string; firebaseUid: string; email: string; isPlatformAdmin: boolean }>,
+) {
   return {
     id: 'target-uuid',
     firebaseUid: 'firebase-real-uid',
+    email: 'persona@empresa.invalid',
     isPlatformAdmin: false,
     ...overrides,
   };
@@ -29,7 +35,11 @@ function target(overrides: Partial<{ id: string; firebaseUid: string; isPlatform
 
 describe('evaluateImpersonationTarget', () => {
   it('target inexistente → 404 target_not_found', () => {
-    const r = evaluateImpersonationTarget({ callerUserId: CALLER, target: null });
+    const r = evaluateImpersonationTarget({
+      callerUserId: CALLER,
+      target: null,
+      platformAdminEmails: LISTA_RESPALDO,
+    });
     expect(r.ok).toBe(false);
     if (r.ok) {
       throw new Error('unreachable');
@@ -42,6 +52,7 @@ describe('evaluateImpersonationTarget', () => {
     const r = evaluateImpersonationTarget({
       callerUserId: CALLER,
       target: target({ isPlatformAdmin: true }),
+      platformAdminEmails: LISTA_RESPALDO,
     });
     expect(r.ok).toBe(false);
     if (r.ok) {
@@ -51,10 +62,23 @@ describe('evaluateImpersonationTarget', () => {
     expect(r.code).toBe('forbidden_impersonate_admin');
   });
 
+  it.each(['respaldo@booster.invalid', '  Respaldo@Booster.INVALID '])(
+    'target sin marca con un correo de la lista de respaldo (%j) → 403 forbidden_impersonate_admin',
+    (email) => {
+      const r = evaluateImpersonationTarget({
+        callerUserId: CALLER,
+        target: target({ email, isPlatformAdmin: false }),
+        platformAdminEmails: LISTA_RESPALDO,
+      });
+      expect(r).toEqual({ ok: false, status: 403, code: 'forbidden_impersonate_admin' });
+    },
+  );
+
   it('target == caller → 400 cannot_impersonate_self', () => {
     const r = evaluateImpersonationTarget({
       callerUserId: CALLER,
       target: target({ id: CALLER }),
+      platformAdminEmails: LISTA_RESPALDO,
     });
     expect(r.ok).toBe(false);
     if (r.ok) {
@@ -68,6 +92,7 @@ describe('evaluateImpersonationTarget', () => {
     const r = evaluateImpersonationTarget({
       callerUserId: CALLER,
       target: target({ firebaseUid: 'pending-rut:12345678-9' }),
+      platformAdminEmails: LISTA_RESPALDO,
     });
     expect(r.ok).toBe(false);
     if (r.ok) {
@@ -81,6 +106,7 @@ describe('evaluateImpersonationTarget', () => {
     const r = evaluateImpersonationTarget({
       callerUserId: CALLER,
       target: target({ id: 'other-uuid', firebaseUid: 'fb-real', isPlatformAdmin: false }),
+      platformAdminEmails: LISTA_RESPALDO,
     });
     expect(r.ok).toBe(true);
     if (!r.ok) {
@@ -94,6 +120,7 @@ describe('evaluateImpersonationTarget', () => {
     const r = evaluateImpersonationTarget({
       callerUserId: CALLER,
       target: target({ id: CALLER, isPlatformAdmin: true }),
+      platformAdminEmails: LISTA_RESPALDO,
     });
     expect(r.ok).toBe(false);
     if (r.ok) {

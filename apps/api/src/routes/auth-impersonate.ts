@@ -3,6 +3,7 @@ import { and, eq, notLike } from 'drizzle-orm';
 import type { Auth } from 'firebase-admin/auth';
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { cuentaGestionadaPorBooster } from '../auth/acceso-plataforma.js';
 import { config as appConfig } from '../config.js';
 import type { Db } from '../db/client.js';
 import { empresas, eventosImpersonacion, memberships, users } from '../db/schema.js';
@@ -63,7 +64,8 @@ export function createAuthImpersonateRoutes(opts: {
   /**
    * GET /auth/impersonate/targets — lista los usuarios impersonables para el
    * picker del platform-admin: usuarios con membership ACTIVA en una empresa
-   * `es_usuario_prueba`, no-admin, con Firebase UID real (no placeholder).
+   * `es_usuario_prueba`, que no son del personal de Booster (ni marcados ni en
+   * la lista de respaldo), con Firebase UID real (no placeholder).
    * Read-only, mismo caller trust boundary que el mint (requirePlatformAdmin +
    * flag).
    *
@@ -82,6 +84,8 @@ export function createAuthImpersonateRoutes(opts: {
     const rows = await opts.db
       .select({
         id: users.id,
+        email: users.email,
+        isPlatformAdmin: users.isPlatformAdmin,
         fullName: users.fullName,
         empresa: empresas.legalName,
         role: memberships.role,
@@ -99,8 +103,17 @@ export function createAuthImpersonateRoutes(opts: {
         ),
       );
 
+    // Misma regla que el mint; el `where` de arriba solo prefiltra la marca.
+    const impersonables = rows.filter(
+      (r) =>
+        !cuentaGestionadaPorBooster({
+          cuenta: r,
+          lista: appConfig.BOOSTER_PLATFORM_ADMIN_EMAILS,
+        }),
+    );
+
     return c.json({
-      targets: rows.map((r) => ({
+      targets: impersonables.map((r) => ({
         id: r.id,
         full_name: r.fullName,
         empresa: r.empresa,
@@ -126,6 +139,7 @@ export function createAuthImpersonateRoutes(opts: {
       .select({
         id: users.id,
         firebaseUid: users.firebaseUid,
+        email: users.email,
         isPlatformAdmin: users.isPlatformAdmin,
       })
       .from(users)
@@ -136,6 +150,7 @@ export function createAuthImpersonateRoutes(opts: {
     const decision = evaluateImpersonationTarget({
       callerUserId,
       target: rows[0] ?? null,
+      platformAdminEmails: appConfig.BOOSTER_PLATFORM_ADMIN_EMAILS,
     });
     if (!decision.ok) {
       return c.json({ error: decision.code, code: decision.code }, decision.status);

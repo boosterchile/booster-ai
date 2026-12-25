@@ -8,11 +8,14 @@
  * como tagged union, testeable en aislamiento (trust boundary).
  */
 
+import { cuentaGestionadaPorBooster } from '../auth/acceso-plataforma.js';
+
 const PENDING_FIREBASE_UID_PREFIX = 'pending-rut:';
 
 export interface ImpersonationTarget {
   id: string;
   firebaseUid: string;
+  email: string;
   isPlatformAdmin: boolean;
 }
 
@@ -23,17 +26,20 @@ export type EvaluateImpersonationResult =
 export function evaluateImpersonationTarget(opts: {
   callerUserId: string;
   target: ImpersonationTarget | null;
+  /** `config.BOOSTER_PLATFORM_ADMIN_EMAILS`: la lista de respaldo. */
+  platformAdminEmails: readonly string[];
 }): EvaluateImpersonationResult {
-  const { callerUserId, target } = opts;
+  const { callerUserId, target, platformAdminEmails } = opts;
 
   if (!target) {
     return { ok: false, status: 404, code: 'target_not_found' };
   }
 
-  // No admin→admin: un admin nunca puede impersonar a otro platform-admin
-  // (ni a sí mismo, que también es admin). Se chequea ANTES que self para no
-  // filtrar estado de activación de cuentas admin.
-  if (target.isPlatformAdmin) {
+  // No admin→admin: nadie entra como una cuenta del personal de Booster (ni
+  // como sí mismo, que también lo es). Decide la regla única de
+  // `auth/acceso-plataforma.ts`. Se chequea ANTES que self para no filtrar
+  // estado de activación de esas cuentas.
+  if (cuentaGestionadaPorBooster({ cuenta: target, lista: platformAdminEmails })) {
     return { ok: false, status: 403, code: 'forbidden_impersonate_admin' };
   }
 

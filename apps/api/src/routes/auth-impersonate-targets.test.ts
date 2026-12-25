@@ -39,6 +39,7 @@ const { createAuthImpersonateRoutes } = await import('./auth-impersonate.js');
 
 interface TargetListRow {
   id: string;
+  email?: string;
   fullName: string;
   empresa: string;
   role: string;
@@ -127,6 +128,32 @@ describe('GET /auth/impersonate/targets', () => {
       empresa: 'Demo Shipper SpA',
       role: 'dueno',
     });
+  });
+
+  it('no ofrece una cuenta sin marca con un correo de la lista de respaldo, ni devuelve correos', async () => {
+    const { db } = makeDb([
+      {
+        id: 'u1',
+        email: 'ana@empresa.invalid',
+        fullName: 'Ana Demo',
+        empresa: 'Demo Shipper SpA',
+        role: 'dueno',
+      },
+      {
+        id: 'u2',
+        email: 'Dev@BoosterChile.com',
+        fullName: 'Cuenta de respaldo',
+        empresa: 'Demo Shipper SpA',
+        role: 'admin',
+      },
+    ]);
+    const app = makeApp({ db, userContext: adminContext() });
+    const res = await get(app);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { targets: unknown[] };
+    expect(body.targets).toEqual([
+      { id: 'u1', full_name: 'Ana Demo', empresa: 'Demo Shipper SpA', role: 'dueno' },
+    ]);
   });
 
   it('admin sin targets → 200 con lista vacía', async () => {

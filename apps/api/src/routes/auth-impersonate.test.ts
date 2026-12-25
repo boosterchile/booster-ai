@@ -11,8 +11,11 @@ import type { UserContext } from '../services/user-context.js';
  *   - caller NO en allowlist platform-admin → 403 forbidden_platform_admin.
  *   - caller admin + target platform-admin → 403 forbidden_impersonate_admin
  *     (sin admin→admin).
+ *   - caller admin + target sin marca con un correo de la lista de respaldo →
+ *     el mismo 403, sin token ni fila de auditoría.
  *   - caller admin + target inexistente → 404 target_not_found.
- *   - caller admin + target == caller → 400 cannot_impersonate_self.
+ *   - caller admin + target == caller → 403 (el 400 cannot_impersonate_self de
+ *     la función pura se prueba en impersonation.test.ts).
  *   - caller admin + target válido → 200 con custom_token; el token se mintea
  *     sobre el UID del target con claim `impersonated_by = admin`; y se
  *     inserta la fila de auditoría en eventos_impersonacion.
@@ -50,6 +53,7 @@ const { createAuthImpersonateRoutes } = await import('./auth-impersonate.js');
 interface TargetRow {
   id: string;
   firebaseUid: string;
+  email?: string;
   isPlatformAdmin: boolean;
 }
 
@@ -170,6 +174,36 @@ describe('POST /auth/impersonate — trust boundary', () => {
     expect(spies.createCustomToken).not.toHaveBeenCalled();
   });
 
+  it('target sin marca con un correo de la lista de respaldo → 403, sin token ni auditoría', async () => {
+    const { db, spies } = makeDb({
+      id: 'other',
+      firebaseUid: 'fb',
+      email: 'DEV@boosterchile.com',
+      isPlatformAdmin: false,
+    });
+    const { auth, spies: authSpies } = makeAuth();
+    // Quien llama: personal marcado, activo, con rol operaciones y fuera de la lista.
+    const operaciones = {
+      user: {
+        id: ADMIN_ID,
+        email: 'operaciones@booster.invalid',
+        isPlatformAdmin: true,
+        status: 'activo',
+        rolPersonalBooster: 'operaciones',
+      },
+      memberships: [],
+      activeMembership: null,
+      impersonatedBy: null,
+    } as unknown as UserContext;
+    const app = makeApp({ db, auth, userContext: operaciones });
+    const res = await post(app, { target_user_id: VALID_TARGET });
+    expect(res.status).toBe(403);
+    const body = (await res.json()) as { code: string };
+    expect(body.code).toBe('forbidden_impersonate_admin');
+    expect(authSpies.createCustomToken).not.toHaveBeenCalled();
+    expect(spies.insert).not.toHaveBeenCalled();
+  });
+
   it('caller admin + target inexistente → 404 target_not_found', async () => {
     const { db } = makeDb(null);
     const { auth } = makeAuth();
@@ -178,14 +212,19 @@ describe('POST /auth/impersonate — trust boundary', () => {
     expect(res.status).toBe(404);
   });
 
-  it('caller admin + target == caller → 400 cannot_impersonate_self', async () => {
-    const { db } = makeDb({ id: ADMIN_ID, firebaseUid: 'fb', isPlatformAdmin: false });
+  it('caller admin + target == caller → 403: quien llama también es del personal', async () => {
+    const { db } = makeDb({
+      id: ADMIN_ID,
+      firebaseUid: 'fb',
+      email: ADMIN_EMAIL,
+      isPlatformAdmin: false,
+    });
     const { auth } = makeAuth();
     const app = makeApp({ db, auth, userContext: adminContext() });
     const res = await post(app, { target_user_id: ADMIN_ID });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(403);
     const body = (await res.json()) as { code: string };
-    expect(body.code).toBe('cannot_impersonate_self');
+    expect(body.code).toBe('forbidden_impersonate_admin');
   });
 });
 
