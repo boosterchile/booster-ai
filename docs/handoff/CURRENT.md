@@ -35,6 +35,7 @@ Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`opera
 | Informe de recorrido (#1338, #1340) | 1–2 en prod sin ver; entrega 3 en código | entrega 4 | [estado](../../.specs/informe-recorrido-descargable/estado.md) |
 | VIN en la ficha del camión | entregas 1 y 2 en main; carga de 7 VIN en código | visto en el PR | [estado](../../.specs/vin-ficha-camion/estado.md) |
 | Roles del personal de Booster | entrega 1 en PR (regla, guard, migración 0105) | entrega 2 | [estado](../../.specs/roles-personal-booster/estado.md) |
+| Entrar como un usuario: regla única | código, PR en borrador | visto para fusionar | [estado](../../.specs/entrar-como-usuario-regla-personal/estado.md) |
 | Aprovechar el Teltonika | entregas 1 a 3 en main; 4 (mantenciones) y 5 (alertas) en código | nada | [estado](../../.specs/aprovechar-teltonika/estado.md) |
 | Programa TRL 10 | 11 de 30 criterios | E2 a E8 | [estado](../../.specs/trl10/estado.md) |
 | Sentry por entorno | main, en solicitud de release | aprobar el deploy | [estado](../../.specs/sentry-entorno-staging/estado.md) |

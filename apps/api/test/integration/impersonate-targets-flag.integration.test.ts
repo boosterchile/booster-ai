@@ -11,11 +11,13 @@ import { type TestDbHandle, createTestDb } from '../helpers/test-db.js';
  * auto-aplicadas por globalSetup en CI):
  *   - usuario de empresa `es_usuario_prueba=true` → SÍ aparece,
  *   - usuario de empresa real (`es_usuario_prueba=false`) → NO aparece,
- *   - platform-admin → NO aparece.
+ *   - platform-admin → NO aparece,
+ *   - cuenta sin marca con un correo de la lista de respaldo → NO aparece.
  */
 
 vi.hoisted(() => {
-  process.env.BOOSTER_PLATFORM_ADMIN_EMAILS = 'admin-tgt-it@boosterchile.com';
+  process.env.BOOSTER_PLATFORM_ADMIN_EMAILS =
+    'admin-tgt-it@boosterchile.com,imp-tgt-it-lista@u.invalid';
   process.env.IMPERSONATION_V1_ACTIVATED = 'true';
 });
 
@@ -93,11 +95,13 @@ describe('integration: /auth/impersonate/targets filtra por es_usuario_prueba (C
     const uTest = await mkUser('test', false);
     const uReal = await mkUser('real', false);
     const uAdmin = await mkUser('admin', true);
+    const uLista = await mkUser('lista', false);
 
     await handle.db.insert(memberships).values([
       { userId: uTest, empresaId: empTest?.id, role: 'dueno', status: 'activa' },
       { userId: uReal, empresaId: empReal?.id, role: 'dueno', status: 'activa' },
       { userId: uAdmin, empresaId: empTest?.id, role: 'admin', status: 'activa' },
+      { userId: uLista, empresaId: empTest?.id, role: 'dueno', status: 'activa' },
     ]);
 
     app = new Hono();
@@ -137,5 +141,6 @@ describe('integration: /auth/impersonate/targets filtra por es_usuario_prueba (C
     expect(empresasListadas).toContain('Empresa test SpA');
     expect(empresasListadas).not.toContain('Empresa real SpA');
     expect(body.targets.every((t) => t.full_name !== 'U admin')).toBe(true);
+    expect(body.targets.every((t) => t.full_name !== 'U lista')).toBe(true);
   });
 });
