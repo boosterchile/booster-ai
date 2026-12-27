@@ -101,6 +101,15 @@ locals {
   # custom audience del servicio, así Cloud Run IAM la acepta sin depender de
   # qué URLs run.app acepta por defecto, y el worker la exige (PUSH_OIDC_AUDIENCE).
   cloud_run_document_url = "https://booster-ai-document-service-${google_project.booster_ai.number}.${var.region}.run.app"
+  # URL del webhook de SMS de respaldo. Twilio firma con la URL que tiene en su
+  # consola, así que ambas deben ser idénticas. Sale del número de proyecto para
+  # que un apply sin tfvars no la deje vacía y el gateway responda 503 a todo.
+  # `sms_fallback_webhook_url` queda como override.
+  sms_fallback_webhook_url = (
+    var.sms_fallback_webhook_url != ""
+    ? var.sms_fallback_webhook_url
+    : "https://booster-ai-sms-fallback-gateway-${google_project.booster_ai.number}.${var.region}.run.app/webhook"
+  )
   # ADR-085: timeout del request de document-service y ack deadline de su
   # suscripción, del mismo valor. En push el ack no se extiende por mensaje:
   # si fuera menor que el timeout, Pub/Sub reentregaría mientras el request
@@ -753,10 +762,9 @@ module "service_sms_fallback_gateway" {
     SERVICE_NAME           = "booster-ai-sms-fallback-gateway"
     PUBSUB_TOPIC_TELEMETRY = google_pubsub_topic.telemetry_events.name
     # WEBHOOK_PUBLIC_URL: la URL canónica que Twilio tiene configurada
-    # en su Console. El validator HMAC la usa como string base.
-    # Cuando el LB enrute /webhooks/sms-fallback, cambiar a la URL
-    # pública. Por ahora queda como variable.
-    WEBHOOK_PUBLIC_URL = var.sms_fallback_webhook_url
+    # en su Console. El validator HMAC la usa como string base. Nunca queda
+    # vacía (ver local.sms_fallback_webhook_url).
+    WEBHOOK_PUBLIC_URL = local.sms_fallback_webhook_url
   })
 
   secrets = merge(local.common_secrets, {
