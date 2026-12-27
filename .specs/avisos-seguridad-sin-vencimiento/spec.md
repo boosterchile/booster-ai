@@ -23,7 +23,7 @@
 
 - El vencimiento que tiene hoy en prod. Lo muestra el `plan` del criterio 2.
 
-Si vence en prod, los eventos P0 publicados desde ese momento no llegan al api y se pierden para el aviso. El Drift Check diario lo mostraría como una alta pendiente; en staging no hay chequeo equivalente.
+Si vence en prod, los eventos P0 publicados desde ese momento no llegan al api y nadie recibe el aviso. El topic los guarda 7 días, así que recrear la suscripción no los entrega por sí solo. El Drift Check diario lo mostraría como una alta pendiente; en staging no hay chequeo equivalente.
 
 ## Qué se propone
 
@@ -44,7 +44,7 @@ Con `ttl` vacío la suscripción no vence nunca.
 1. **Dado** el repo, **cuando** se recorren los recursos `google_pubsub_subscription`, **entonces** los ocho declaran `expiration_policy`. Prueba: este comando no imprime nada.
 
    ```bash
-   awk '/^resource "google_pubsub_subscription" /{n=$3;e=0} n&&/expiration_policy/{e=1} n&&/^}/{if(!e)print n;n=""}' infrastructure/*.tf
+   awk '/^resource "google_pubsub_subscription" /{n=$3;e=0} n&&/^  expiration_policy \{/{e=1} n&&/^}/{if(!e)print n;n=""}' infrastructure/*.tf
    ```
 
 2. **Dado** el estado actual de prod y de staging, **cuando** se corre `terraform plan` con los valores de cada entorno, **entonces** el único cambio es `expiration_policy` en `google_pubsub_subscription.telemetry_events_safety_p0_notification`, en el mismo recurso y sin reemplazarlo: `0 to add, 1 to change, 0 to destroy`. «No changes» también es válido: significa que en ese entorno ya no vencía.
@@ -57,12 +57,12 @@ Los criterios 2 y 3 en staging, después de prod (`docs/runbooks/staging.md` §1
 ## Orden de entrega
 
 1. `terraform plan` contra prod, con la salida en el PR (PO).
-2. Fusionar. Entre el merge y el `apply`, el Drift Check queda en rojo por este cambio.
+2. Fusionar. Entre el merge y el `apply`, el Drift Check queda en rojo si en prod la suscripción todavía vence.
 3. `apply` de prod y luego de staging (PO).
 
 ## Volver atrás
 
-Quitar el bloque no basta: hay que fijar `ttl = "2678400s"` y correr `apply` para volver a los 31 días.
+Quitar el bloque no basta, porque el proveedor conserva el valor que ya tiene la suscripción: hay que fijar `ttl = "2678400s"` y correr `apply` para volver a los 31 días.
 
 ## Fuera de alcance
 
