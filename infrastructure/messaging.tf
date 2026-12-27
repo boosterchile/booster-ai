@@ -416,6 +416,12 @@ resource "google_pubsub_subscription" "telemetry_events_safety_p0_notification" 
   # retención corta.
   message_retention_duration = "604800s"
 
+  # Subscription perpetua: sin esto, Pub/Sub la borra tras 31 días sin una
+  # entrega exitosa ni un cambio, y puede pasar un mes sin eventos P0.
+  expiration_policy {
+    ttl = ""
+  }
+
   # PUSH → apps/api (safety fan-out P0-G). El consumer NO es notification-service
   # (skeleton) sino el endpoint OIDC en el api.
   #
