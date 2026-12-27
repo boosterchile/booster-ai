@@ -43,10 +43,10 @@ export const RECUERDO_BLOQUEO_MS = 3_600_000;
 
 /**
  * Recuerda en memoria los eventos de bloqueo ya tomados por esta
- * instancia. Un registro repetido (retransmisión del equipo, copia por
- * SMS, duplicado de Pub/Sub o reintento tras un fallo) no se clasifica ni
- * avisa dos veces. La memoria se pierde si el proceso muere: la reentrega
- * de un mensaje que quedó a medias sí se clasifica.
+ * instancia. Un registro repetido (retransmisión del equipo, duplicado
+ * de Pub/Sub o reintento tras un fallo) no se clasifica ni avisa dos
+ * veces. La memoria se pierde si el proceso muere: la reentrega de un
+ * mensaje que quedó a medias sí se clasifica.
  */
 export function crearRegistroDeBloqueos(ahora: () => number): {
   tomar: (clave: string) => boolean;

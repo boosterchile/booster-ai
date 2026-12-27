@@ -259,18 +259,6 @@ variable "twilio_from_number" {
   }
 }
 
-variable "sms_fallback_webhook_url" {
-  description = <<-EOT
-    Override de la URL del webhook del sms-fallback-gateway, tal como Twilio la
-    conoce (la incluye en la firma HMAC-SHA1). Vacío = se deriva la URL
-    determinística de Cloud Run del entorno (ver local.sms_fallback_webhook_url
-    en compute.tf). Definir solo si el webhook pasa a otro dominio; en prod exige
-    fijar también TF_VAR_sms_fallback_webhook_url en terraform-drift.yml.
-  EOT
-  type        = string
-  default     = ""
-}
-
 # NOTA: las variables `content_sid_offer_new` y `content_sid_chat_unread`
 # se eliminaron en el refactor 2026-05-07. Los Content SIDs de Twilio
 # ahora viven en Secret Manager (`content-sid-offer-new` y

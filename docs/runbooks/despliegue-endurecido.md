@@ -125,9 +125,9 @@ roll() {
   [ "$ready" = "$rev" ] || { echo "$svc: $rev no quedó lista (lista: $ready)" >&2; return 1; }
 }
 for s in booster-ai-api booster-ai-matching-engine booster-ai-telemetry-processor \
-         booster-ai-sms-fallback-gateway booster-ai-document-service; do
+         booster-ai-document-service; do
   { roll "$s" > "/tmp/roll-$s.log" 2>&1 && echo "OK $s" || echo "FALLÓ $s (ver /tmp/roll-$s.log)"; } &
-done; wait   # deben salir 5 líneas OK
+done; wait   # deben salir 4 líneas OK
 ```
 
 Gateway TCP en GKE (secret K8s manual; no se imprime el valor). Si el cluster no existe en el entorno, salta este bloque.
@@ -146,7 +146,7 @@ Scripts locales (`scripts/db/connect.sh`, retrospectiva) leen `latest`: no requi
 ## 6. Verificación de la base
 
 - [ ] `/ready` del api responde 200 (por el dominio o el URL del servicio).
-- [ ] Sin errores de autenticación en los 5 servicios desde el apply:
+- [ ] Sin errores de autenticación en los 4 servicios desde el apply:
 
 ```bash
 gcloud logging read 'resource.type="cloud_run_revision" AND "password authentication failed"' \

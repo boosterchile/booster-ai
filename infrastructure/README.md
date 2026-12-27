@@ -23,7 +23,7 @@ Toda la infraestructura GCP de Booster AI declarada en Terraform. Cumple los pri
 | `data.tf` | VPC + Cloud SQL + Memorystore + Firestore + 5 BigQuery datasets |
 | `messaging.tf` | 7 Pub/Sub topics + DLQ |
 | `storage.tf` | Artifact Registry + 3 buckets (documents CMEK + Retention Lock 6 años, uploads-raw, public-assets) |
-| `compute.tf` | 8 Cloud Run services (via módulo) + GKE Autopilot para TCP gateway + IP estática |
+| `compute.tf` | 7 Cloud Run services (via módulo) + GKE Autopilot para TCP gateway + IP estática |
 | `networking.tf` | Cloud DNS + domain mappings + SSL certs managed |
 | `monitoring.tf` | Notification channels + uptime checks + alert policies |
 | `modules/cloud-run-service/` | Módulo reusable para Cloud Run con startup/liveness probes, secrets, VPC connector |
@@ -242,14 +242,14 @@ Hacer esto cuando el producto tenga usuarios reales y el formato de archivos est
 
 ## Costo estimado mensual
 
-Con el sizing default (`db-custom-2-7680` + `STANDARD_HA` Redis + 8 Cloud Run min-instances según config):
+Con el sizing default (`db-custom-2-7680` + `STANDARD_HA` Redis + 7 Cloud Run min-instances según config):
 
 | Servicio | Costo aprox USD/mes |
 |----------|---------------------|
 | Cloud SQL (HA regional) | $170 |
 | Memorystore Redis STANDARD_HA 1GB | $45 |
 | GKE Autopilot (1 pod telemetry gateway activo) | $30-50 |
-| Cloud Run (8 services, min-instances variable) | $50-150 según tráfico |
+| Cloud Run (7 services, min-instances variable) | $50-150 según tráfico |
 | Cloud Storage + CMEK | $10-30 |
 | BigQuery (bajo volumen inicial) | $5-20 |
 | Pub/Sub | $5-15 |

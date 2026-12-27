@@ -667,8 +667,7 @@ resource "google_dns_record_set" "dkim_google" {
 # ese valor SÍ permite la invocación por este LB (Google Frontend) + callers
 # internos del proyecto, y bloquea el acceso directo al run.app. NO usar
 # "INGRESS_TRAFFIC_INTERNAL_ONLY" en servicios servidos por este LB: rechaza
-# al propio LB. sms-fallback-gateway sigue en ALL (Twilio postea directo, sin
-# NEG acá). Ver ADR-062 para el posture completo por servicio.
+# al propio LB. Ver ADR-062 para el posture completo por servicio.
 
 # Delegación del subdominio de staging (ADR-083). Solo existe en prod y solo
 # cuando el PO pasa los nameservers de la zona del proyecto de staging.

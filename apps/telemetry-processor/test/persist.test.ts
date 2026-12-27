@@ -101,7 +101,7 @@ describe('persistRecord', () => {
     expect((noopLogger as { warn: ReturnType<typeof vi.fn> }).warn).toHaveBeenCalled();
   });
 
-  it('vehicleId null + IMEI registrado → resuelve y persiste (caso sms-fallback)', async () => {
+  it('vehicleId null + IMEI registrado → resuelve y persiste', async () => {
     const resolvedId = '99999999-8888-4777-8666-555555555555';
     const db = makeDb([
       { rows: [{ id: resolvedId }] }, // SELECT vehiculos por IMEI: match

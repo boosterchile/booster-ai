@@ -103,7 +103,7 @@ class PipelineTest(unittest.TestCase):
     def test_sin_sustituciones_que_se_descartaron(self) -> None:
         # El processor de staging en 0 quedó como propuesta (informe §4.3).
         self.assertNotIn('_PROCESSOR_MIN_INSTANCES', self.texto)
-        self.assertIn('--min-instances=1', _paso(self.texto, 'deploy-telemetry-processor', 'deploy-sms-fallback-gateway'))
+        self.assertIn('--min-instances=1', _paso(self.texto, 'deploy-telemetry-processor', 'deploy-document-service'))
 
 
 if __name__ == '__main__':

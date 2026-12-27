@@ -3,8 +3,8 @@ import { z } from 'zod';
 /**
  * CONTRATO CANÓNICO del topic Pub/Sub `telemetry-events` (wire format).
  *
- * Productores: telemetry-tcp-gateway (TCP Teltonika, batching 100/100ms)
- * y sms-fallback-gateway (BSTR vía Twilio). Consumidor: telemetry-processor.
+ * Productor: telemetry-tcp-gateway (TCP Teltonika, batching 100/100ms).
+ * Consumidor: telemetry-processor.
  *
  * Historia (auditoría 2026-06-09, riesgo alto): este shape vivía
  * DUPLICADO — interface en el gateway + espejo Zod copiado a mano en el

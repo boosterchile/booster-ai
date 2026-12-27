@@ -24,12 +24,11 @@ export interface PersistResult {
  * UNIQUE (imei, timestamp_device).
  *
  * Si vehicleId es null intentamos resolverlo acá por IMEI contra
- * `vehiculos.teltonika_imei`: el sms-fallback-gateway publica SIEMPRE
- * vehicleId null (no tiene conexión a DB por diseño) y sin este lookup
- * cada evento panic que entra por SMS se perdía en silencio
- * (auditoría 2026-06-09). Si el IMEI tampoco está registrado (device
- * pendiente de aprobación), descartamos con warn: el admin verá el
- * device en el panel y al asociar, las próximas telemetrías persisten.
+ * `vehiculos.teltonika_imei`: el gateway TCP resuelve el vehículo al
+ * conectar y lo guarda por conexión, así que un device asociado después
+ * sigue llegando con vehicleId null hasta que reconecta. Si el IMEI tampoco está registrado
+ * (device pendiente de aprobación), descartamos con warn: el admin verá
+ * el device en el panel y al asociar, las próximas telemetrías persisten.
  */
 export async function persistRecord(opts: {
   db: NodePgDatabase<Record<string, unknown>>;
@@ -47,7 +46,7 @@ export async function persistRecord(opts: {
     if (vehicleId) {
       logger.info(
         { imei: msg.imei, vehicleId, timestampMs: msg.record.timestampMs },
-        'vehicleId resuelto por lookup IMEI en processor (publisher sin resolución, ej. sms-fallback)',
+        'vehicleId resuelto por lookup IMEI en processor (publisher sin resolución)',
       );
     } else {
       logger.warn(

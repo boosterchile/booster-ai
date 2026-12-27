@@ -38,7 +38,6 @@ Todo en Google Cloud, región `southamerica-west1` (Santiago), gestionado con Te
 | `apps/whatsapp-bot` | Cloud Run | Webhook de WhatsApp vía Twilio (firma `X-Twilio-Signature`); intake conversacional de cargas. |
 | `apps/telemetry-tcp-gateway` | GKE Autopilot | Recibe tráfico TCP Codec8 de dispositivos Teltonika (TLS, ADR-040). |
 | `apps/telemetry-processor` | Cloud Run | Consume Pub/Sub de telemetría y persiste posiciones, eventos y trazas de accidentes. |
-| `apps/sms-fallback-gateway` | Cloud Run | Webhook SMS de respaldo para dispositivos sin datos. |
 | `apps/document-service` | Cloud Run | Extracción del timbre (TED) de documentos subidos. En extracción del monolito (T10-21). |
 | `apps/notification-service` | Cloud Run | Notificaciones. En extracción del monolito (T10-21). |
 | `apps/matching-engine` | Cloud Run | Asignación de cargas. En extracción del monolito (T10-21). |
@@ -71,7 +70,7 @@ CI ejecuta gitleaks, CodeQL, Trivy (archivos y configuración de Dockerfiles y T
 | Visibilidad por rol del precio | Que ninguna respuesta, mensaje de WhatsApp ni notificación a transportista o conductor exponga comisión, precio al generador o total facturado (ADR-079 §5). |
 | Autenticación | Fuerza bruta y enumeración sobre RUT + clave, recuperación por código, activación por PIN, manejo de tokens de Firebase, token de alta de un solo uso. |
 | Subida de archivos | Documentos de transporte y fotos: tipo, tamaño, URL firmadas, acceso cruzado. |
-| Webhooks | WhatsApp (Twilio) y SMS: validación de firma, repetición, idempotencia. |
+| Webhooks | WhatsApp (Twilio): validación de firma, repetición, idempotencia. |
 | Gateway de telemetría | Codec8 malformado, suplantación de IMEI, TLS, resistencia a conexiones concurrentes. |
 | Enlace público de seguimiento | Opacidad del token, expiración, datos expuestos, límite de tasa. |
 | Configuración GCP | IAM y cuentas de servicio, ingress de Cloud Run, Cloud Armor, buckets, secretos, KMS. Revisión de configuración, no explotación de la infraestructura de Google. |

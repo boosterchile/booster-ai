@@ -58,7 +58,6 @@ apps/
 ├── telemetry-processor/      # Dedup y enriquecimiento
 ├── document-service/         # Archivo de documentos de terceros. No emite DTE.
 ├── whatsapp-bot/             # Webhook de WhatsApp
-├── sms-fallback-gateway/     # SMS de respaldo
 ├── matching-engine/          # Proceso reservado. El matching está en apps/api.
 └── notification-service/     # Proceso reservado. Los avisos salen de apps/api.
 

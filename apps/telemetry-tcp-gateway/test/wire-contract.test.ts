@@ -56,7 +56,7 @@ describe('contrato wire gateway → telemetry-events → processor', () => {
     expect(typeof parsed.record.io.entries[3]?.value).toBe('string'); // base64
   });
 
-  it('vehicleId null (device pendiente / sms-fallback) también cumple el contrato', () => {
+  it('vehicleId null (device pendiente) también cumple el contrato', () => {
     const body = buildWireRecordMessage(makeMsg({ vehicleId: null }));
     const parsed = telemetryRecordMessageSchema.parse(JSON.parse(JSON.stringify(body)));
     expect(parsed.vehicleId).toBeNull();

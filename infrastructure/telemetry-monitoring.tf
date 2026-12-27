@@ -11,8 +11,8 @@
 # (packages/logger/src/createLogger.ts). Los filtros originales usaban
 # `jsonPayload.msg=...` → matcheaban 0 entradas → los log-metrics que SÍ se
 # emiten (device_records_per_minute, tcp_connection_resets, parser_errors,
-# crash_events, sms_fallback_received, y crash_trace_persistence_failures en
-# crash-traces.tf) estuvieron MUERTOS desde su creación.
+# crash_events, y crash_trace_persistence_failures en crash-traces.tf)
+# estuvieron MUERTOS desde su creación.
 # (unplug_events y gnss_jamming_critical_events están muertos por OTRA razón:
 # de eventName las emite telemetry-processor/src/panic-events.ts desde 2026-06-11.)
 # Corregido 2026-06-08 (.specs/telemetry-monitoring-observability).
@@ -258,8 +258,8 @@ resource "google_logging_metric" "crash_equipo_sin_calibrar" {
 }
 
 # Unplug events (AVL 252) — emitido por telemetry-processor
-# (src/panic-events.ts) al detectar el IO en cualquier record, incluidos
-# los del path SMS fallback. DESBLOQUEADO 2026-06-11 (antes dependía del
+# (src/panic-events.ts) al detectar el IO en cualquier record.
+# DESBLOQUEADO 2026-06-11 (antes dependía del
 # notification-service skeleton y producía 0 series — auditoría 2026-06-09).
 # Los literales eventName/rawValue son CONTRATO con panic-events.ts.
 resource "google_logging_metric" "unplug_events" {
@@ -353,27 +353,6 @@ resource "google_logging_metric" "gnss_jamming_por_revisar" {
     "imei"       = "EXTRACT(jsonPayload.imei)"
     "vehicle_id" = "EXTRACT(jsonPayload.vehicleId)"
     "patente"    = "EXTRACT(jsonPayload.patente)"
-  }
-}
-
-# SMS fallback — log del Cloud Run sms-fallback-gateway (Track B4).
-resource "google_logging_metric" "sms_fallback_received" {
-  name    = "telemetry/sms_fallback_received"
-  project = google_project.booster_ai.project_id
-
-  description = "SMS recibidos del fallback gateway. Si >0 → algún device sin GPRS."
-
-  filter = <<-EOT
-    resource.type="cloud_run_revision"
-    resource.labels.service_name="booster-ai-sms-fallback-gateway"
-    jsonPayload.message=~"sms fallback procesado"
-  EOT
-
-  metric_descriptor {
-    metric_kind  = "DELTA"
-    value_type   = "INT64"
-    unit         = "1"
-    display_name = "SMS fallback received"
   }
 }
 

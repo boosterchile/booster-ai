@@ -44,7 +44,7 @@ describe('detectPanicEvents', () => {
     expect(detectPanicEvents(makeMsg([{ id: 252, value: 0 }]))).toEqual([]);
   });
 
-  it('IO 318 valor 2 → GnssJamming crítico; string "2" del path SMS → ídem (T3)', () => {
+  it('IO 318 valor 2 → GnssJamming crítico; string "2" → ídem (T3)', () => {
     expect(detectPanicEvents(makeMsg([{ id: 318, value: 2 }]))).toEqual([
       { eventName: 'GnssJamming', avlId: 318, rawValue: 2 },
     ]);

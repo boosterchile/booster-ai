@@ -106,7 +106,7 @@ resource "google_cloud_run_v2_service" "service" {
   }
 
   # T13 SEC-001 Sprint 2b (SC-1.2.3 + ADR-052) — bloque `traffic` dinámico:
-  # - var.traffic_managed_externally=false (default, 8 servicios): el block
+  # - var.traffic_managed_externally=false (default): el block
   #   se declara con TYPE_LATEST 100%. Terraform lo setea en el create
   #   inicial. Cloud Build subsequent deploys via `gcloud run services
   #   update --image` mueven traffic vía default Cloud Run behavior;
@@ -129,7 +129,7 @@ resource "google_cloud_run_v2_service" "service" {
   # El control real del scoping de traffic management vive en el dynamic
   # block `traffic` arriba — cuando traffic_managed_externally=true, ese
   # block no se declara, y siempre-ignored evita any drift signal en
-  # plans posteriores. Para los 8 services con var=false, traffic se
+  # plans posteriores. Para los services con var=false, traffic se
   # crea una vez en el create inicial y Cloud Build deploys lo updatean
   # via gcloud (default Cloud Run behavior — single-revision deploys
   # mueven traffic implícitamente al latest).
@@ -147,7 +147,7 @@ resource "google_cloud_run_v2_service" "service" {
       # GCP/gcloud auto-injectan labels (commit, goog-terraform-provisioned) y
       # annotations (operation-id, run.googleapis.com/*) durante deploys que TF
       # no controla. Sin ignore_changes acá, cada `terraform plan` mostraba
-      # diff de los 8 services Cloud Run. Decisión documentada en ADR-013.
+      # diff de los services Cloud Run. Decisión documentada en ADR-013.
       template[0].labels,
       template[0].annotations,
       template[0].execution_environment,

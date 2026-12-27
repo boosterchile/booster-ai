@@ -12,8 +12,7 @@
 #
 # Scope:
 #   - Build + deploy de apps/api, apps/whatsapp-bot, apps/web (PWA),
-#     apps/telemetry-tcp-gateway (GKE), apps/telemetry-processor,
-#     apps/sms-fallback-gateway.
+#     apps/telemetry-tcp-gateway (GKE), apps/telemetry-processor.
 #   - apps/document-service (worker TED, consumer de `document.uploaded`;
 #     T10-21, ADR-083; pull o push según ADR-085).
 #   - apps/notification-service (canal WhatsApp extraído; consumer de
@@ -184,18 +183,6 @@ steps:
       - .
     waitFor: ['-']
 
-  # apps/sms-fallback-gateway — Cloud Run webhook receiver para SMS Twilio.
-  - id: build-sms-fallback-gateway
-    name: gcr.io/cloud-builders/docker@sha256:fbc05705e6f24467e40ae8a4097ab9b8fae1116551f838fa2c55f4367427fc36
-    args:
-      - build
-      - --no-cache
-      - --file=apps/sms-fallback-gateway/Dockerfile
-      - --tag=${_REGISTRY}/sms-fallback-gateway:${_COMMIT_SHA}
-      - --tag=${_REGISTRY}/sms-fallback-gateway:latest
-      - .
-    waitFor: ['-']
-
   # apps/document-service — worker TED (consumer Pub/Sub, pull o push según ADR-085). T10-21.
   - id: build-document-service
     name: gcr.io/cloud-builders/docker@sha256:fbc05705e6f24467e40ae8a4097ab9b8fae1116551f838fa2c55f4367427fc36
@@ -259,11 +246,6 @@ steps:
     name: gcr.io/cloud-builders/docker@sha256:fbc05705e6f24467e40ae8a4097ab9b8fae1116551f838fa2c55f4367427fc36
     args: [push, '--all-tags', '${_REGISTRY}/telemetry-processor']
     waitFor: [build-telemetry-processor]
-
-  - id: push-sms-fallback-gateway
-    name: gcr.io/cloud-builders/docker@sha256:fbc05705e6f24467e40ae8a4097ab9b8fae1116551f838fa2c55f4367427fc36
-    args: [push, '--all-tags', '${_REGISTRY}/sms-fallback-gateway']
-    waitFor: [build-sms-fallback-gateway]
 
   - id: push-document-service
     name: gcr.io/cloud-builders/docker@sha256:fbc05705e6f24467e40ae8a4097ab9b8fae1116551f838fa2c55f4367427fc36
@@ -968,21 +950,6 @@ steps:
         bash scripts/deploy/route_to_commit_revision.sh booster-ai-telemetry-processor '${_REGION}' '${_COMMIT_SHA}' '${_REGISTRY}/telemetry-processor:${_COMMIT_SHA}'
     waitFor: [push-telemetry-processor]
 
-  - id: deploy-sms-fallback-gateway
-    name: gcr.io/google.com/cloudsdktool/cloud-sdk:591.0.0@sha256:aa2b2728a6f3eaf1d6d37409133fde8220b28460282f6983e3055b1b2c792228
-    entrypoint: bash
-    args:
-      - -c
-      - |
-        set -euo pipefail
-        gcloud run services update booster-ai-sms-fallback-gateway \
-          --image=${_REGISTRY}/sms-fallback-gateway:${_COMMIT_SHA} \
-          --region=${_REGION} \
-          --platform=managed \
-          --update-labels=commit=${_COMMIT_SHA}
-        bash scripts/deploy/route_to_commit_revision.sh booster-ai-sms-fallback-gateway '${_REGION}' '${_COMMIT_SHA}' '${_REGISTRY}/sms-fallback-gateway:${_COMMIT_SHA}'
-    waitFor: [push-sms-fallback-gateway]
-
   # apps/document-service — consumer de `document.uploaded`, pull o push según
   # `var.document_service_push` (ADR-085). --min-instances y
   # --[no-]cpu-throttling NO van aquí: Terraform los fija junto con el modo
@@ -1215,8 +1182,6 @@ images:
   - ${_REGISTRY}/telemetry-tcp-gateway:bootstrap
   - ${_REGISTRY}/telemetry-processor:${_COMMIT_SHA}
   - ${_REGISTRY}/telemetry-processor:latest
-  - ${_REGISTRY}/sms-fallback-gateway:${_COMMIT_SHA}
-  - ${_REGISTRY}/sms-fallback-gateway:latest
   - ${_REGISTRY}/document-service:${_COMMIT_SHA}
   - ${_REGISTRY}/document-service:latest
   - ${_REGISTRY}/notification-service:${_COMMIT_SHA}
@@ -1246,8 +1211,8 @@ options:
     name: projects/booster-ai-494222/locations/southamerica-west1/workerPools/booster-production-pool
 
 # Timeout global del build. Camino crítico (topes de step, no la suma de
-# los que corren en paralelo). Las 9 imágenes salen juntas (waitFor: ['-']);
-# el costo es el build más lento, no 9 veces.
+# los que corren en paralelo). Las 8 imágenes salen juntas (waitFor: ['-']);
+# el costo es el build más lento, no 8 veces.
 #
 # El release de #793 (Cloud Build c11b1702) murió por TIMEOUT dentro de
 # canary-sleep: unos 30 min de build y deploys más la ventana de 1800 s no
