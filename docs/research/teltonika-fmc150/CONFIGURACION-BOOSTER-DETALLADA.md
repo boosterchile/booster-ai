@@ -25,8 +25,8 @@ Estandarizada para que cualquier device de la flota use el mismo set:
 | `FMC150_Booster_Wave3.cfg` | cfg Wave 3 (TLS dual + DR backup) | rollout post-G2.3 |
 
 El nombre **no incluye patente ni IMEI ni fecha** porque la misma cfg
-sirve para toda la flota — los datos por-device (IMEI, número Twilio
-Authorized) viven en el device, no en la cfg. Si necesitás versionar
+sirve para toda la flota — los datos por-device (IMEI) viven en el
+device, no en la cfg. Si necesitás versionar
 en el tiempo, usar Git para trackear el archivo, no el nombre.
 
 ---
@@ -179,8 +179,9 @@ Sección: **System → I/O Settings → I/O list** — para cada uno:
 ## §4 — SMS Fallback (retirado)
 
 El respaldo por SMS se retiró el 2026-12-27 (`.specs/retirar-respaldo-sms/`).
-No configurar SMS Send Number, SMS Trigger ni SMS Body Format en equipos
-nuevos. Los comandos hacia el equipo por SMS (Truphone → FMC150) siguen
+No configurar eventos SMS en equipos nuevos. `FMC150_Booster_Wave_6.cfg` aún
+trae tres (AVL 247, 252 y 318) hacia el `6260`, el número corto del portal de
+Truphone; no llegan a Booster. Los comandos hacia el equipo por SMS (Truphone → FMC150) siguen
 vigentes: ver `INSTRUCTIVO-WAVE-3.md`, opción B.
 
 ---

@@ -146,7 +146,7 @@ Scripts locales (`scripts/db/connect.sh`, retrospectiva) leen `latest`: no requi
 ## 6. Verificación de la base
 
 - [ ] `/ready` del api responde 200 (por el dominio o el URL del servicio).
-- [ ] Sin errores de autenticación en los 5 servicios desde el apply:
+- [ ] Sin errores de autenticación en los 4 servicios desde el apply:
 
 ```bash
 gcloud logging read 'resource.type="cloud_run_revision" AND "password authentication failed"' \

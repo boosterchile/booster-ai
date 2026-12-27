@@ -28,7 +28,7 @@ Traspasado tal cual desde `docs/handoff/CURRENT.md` el 2026-12-11. Se actualiza 
   del despliegue endurecido; el 2026-12-14 falló con «Error: Cycle» por quitar el `random_password` viejo antes del apply. Última corrida sin diferencias anotada: [45305350284](https://github.com/boosterchile/booster-ai/actions/runs/45305350284) (2026-11-24).
 - **Despliegue endurecido y MFA aplicados** (2026-12-14, PO): `database-url` en versión 6, rollout de §5 en los 5 servicios,
   gateway reiniciado; Auth actualizado a Identity Platform y TOTP habilitado, flag apagado. cursor-agent sin sus 3 permisos.
-- **Conocido**: el ERROR del gateway SMS al arrancar (falta la configuración de Twilio); los 403 de `/webhooks/whatsapp` son el smoke del release (POST sin firma). Las conexiones inactivas a Postgres se cortan sin causa determinada; desde #1053 el proceso no se cae y queda el aviso «conexión inactiva del pool de Postgres terminó con error».
+- **Conocido**: los 403 de `/webhooks/whatsapp` son el smoke del release (POST sin firma). Las conexiones inactivas a Postgres se cortan sin causa determinada; desde #1053 el proceso no se cae y queda el aviso «conexión inactiva del pool de Postgres terminó con error».
 - **Sin ver con sesión real**: el panel de costos del platform-admin (#1006).
 - **Export de precios a BigQuery** (`billing_export.cloud_pricing_export`, transferencia «Pricing BigQuery Transfer»): falló del 2026-11-24 al 2026-12-04 porque Google empezó a exigir `billing.accounts.getPricing` y `billing-export-sa` no tenía rol en la cuenta de facturación. El PO lo reparó el 2026-12-04: `roles/billing.viewer` (fuera de Terraform), credenciales renovadas y backfill de los 11 días, todo `SUCCEEDED`. Runbook en `.specs/acceso-gcp-sesiones-nube/spec.md` §4.1 (#1238). Nada del repo lee esa tabla; el export de costos (panel de Costos) no se vio afectado.
 - **Demo retirada** (T10-03, #748, migración 0088, 2026-11-23).
@@ -46,4 +46,4 @@ En servicio desde el 2026-11-24 ([ADR-083](../adr/083-staging-gemelo-y-extraccio
 
 ## Agente y riesgos
 
-El agente observa y anota; **no** aprueba el Environment `production` (ADR-076). Release vía `release.yml` (dispatch) o `release-on-request.yml` (archivo en `.github/release-requests/`) más aprobación humana. Riesgos: matching `activa` aún sin observación real; SMS de Twilio faltante; certificados solo secundarios.
+El agente observa y anota; **no** aprueba el Environment `production` (ADR-076). Release vía `release.yml` (dispatch) o `release-on-request.yml` (archivo en `.github/release-requests/`) más aprobación humana. Riesgos: matching `activa` aún sin observación real; certificados solo secundarios.

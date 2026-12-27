@@ -24,8 +24,9 @@ export interface PersistResult {
  * UNIQUE (imei, timestamp_device).
  *
  * Si vehicleId es null intentamos resolverlo acá por IMEI contra
- * `vehiculos.teltonika_imei`: el gateway TCP publica vehicleId null
- * mientras el device está pendiente. Si el IMEI tampoco está registrado
+ * `vehiculos.teltonika_imei`: el gateway TCP resuelve el vehículo al
+ * conectar y lo guarda por conexión, así que un device asociado después
+ * sigue llegando con vehicleId null hasta que reconecta. Si el IMEI tampoco está registrado
  * (device pendiente de aprobación), descartamos con warn: el admin verá
  * el device en el panel y al asociar, las próximas telemetrías persisten.
  */

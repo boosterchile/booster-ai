@@ -1211,8 +1211,8 @@ options:
     name: projects/booster-ai-494222/locations/southamerica-west1/workerPools/booster-production-pool
 
 # Timeout global del build. Camino crítico (topes de step, no la suma de
-# los que corren en paralelo). Las 9 imágenes salen juntas (waitFor: ['-']);
-# el costo es el build más lento, no 9 veces.
+# los que corren en paralelo). Las 8 imágenes salen juntas (waitFor: ['-']);
+# el costo es el build más lento, no 8 veces.
 #
 # El release de #793 (Cloud Build c11b1702) murió por TIMEOUT dentro de
 # canary-sleep: unos 30 min de build y deploys más la ventana de 1800 s no
