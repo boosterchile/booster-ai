@@ -165,8 +165,8 @@ variable "traffic_managed_externally" {
     traffic split entre revisiones SIN que Terraform lo revierta al siguiente apply.
 
     **Scope**: SOLO el `service_api` lo activa (per spec §3 SC-1.2.3 + plan-sprint-2b T13 round
-    3 P0-1 fix). Los otros 8 servicios Cloud Run (web, matching-engine, telemetry-processor,
-    notification, sms-fallback, whatsapp-bot, document, etc.) mantienen `traffic_managed_externally
+    3 P0-1 fix). Los demás servicios Cloud Run (web, matching-engine, telemetry-processor,
+    notification, whatsapp-bot, document, etc.) mantienen `traffic_managed_externally
     = false` (default) → Terraform sigue gestionando 100% del traffic a la latest revision para
     ellos. Esto previene scope creep donde el canary pattern aplique unilateralmente.
 
@@ -188,8 +188,7 @@ variable "ingress" {
     Valores:
       - INGRESS_TRAFFIC_ALL: alcanzable directo por su URL *.run.app desde
         internet. NECESARIO para servicios que reciben webhooks externos
-        directo al run.app sin pasar por el GCLB (ej. sms-fallback-gateway:
-        Twilio postea sin NEG en el LB).
+        directo al run.app sin pasar por el GCLB.
       - INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER: solo tráfico interno del
         proyecto (VPC, Cloud Scheduler/Tasks/Pub-Sub mismo proyecto,
         service-to-service) + el Application LB (GCLB + Cloud Armor). El

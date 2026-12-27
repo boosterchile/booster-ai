@@ -17,8 +17,7 @@ import type { RecordMessage } from './persist.js';
  * sostenida los puntos periódicos siguen trayendo el IO y la métrica de
  * operación debe seguir contando. El aviso al cliente
  * (selectCustomerPanicEvents) solo sale en el record-evento y solo para la
- * desconexión. El SMS de respaldo marca eventIoId con el AVL del pánico
- * (wire.ts), así que la desconexión que entra por ese camino sí avisa.
+ * desconexión.
  *
  * El bloqueo de GPS no se avisa desde acá: el registro crítico se
  * clasifica en `procesar-bloqueo-gps.ts` (.specs/alerta-jamming-sin-ruido)

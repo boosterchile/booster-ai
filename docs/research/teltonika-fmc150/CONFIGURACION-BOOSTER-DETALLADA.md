@@ -13,10 +13,6 @@ archivo y se aplica después de cerrar G2.3.
 - Gateway K8s con `loadBalancerIP: 34.176.238.106` (MR !39 mergeada).
 - Pub/Sub topics fan-out `safety-p0`, `security-p1`, `eco-score`,
   `trip-transitions`, `crash-traces` (Wave 2/3 apply).
-- Twilio webhook configurado en `+19383365293` apuntando a
-  `https://booster-ai-sms-fallback-gateway-...run.app/webhook`.
-- `sms-fallback-gateway` Cloud Run con imagen real deployada (MR !43
-  mergeada). Flujo SMS de panic operativo end-to-end.
 
 ## Convención de nombres de archivo `.cfg`
 
@@ -99,7 +95,7 @@ Sección: **GPRS → Server Settings → Network**
 | Network Ping Timeout | `60` segundos | Activa el fix D2 del gateway: el device manda un byte sentinel cada 60s para mantener NAT abierto. Sin esto la sesión TCP se cae cada 1-2 min en redes Entel/Movistar. |
 | Open Link Timeout | `7200` segundos (2h) | Keepalive máximo de la sesión TCP antes de reconectar. |
 | Response Timeout | `30` segundos | Wait antes de declarar timeout en handshake server. |
-| Reconnect Attempts | `5` | Reintentos antes de marcar server unreachable y caer a fallback (SMS). |
+| Reconnect Attempts | `5` | Reintentos antes de marcar server unreachable. |
 
 ---
 
@@ -180,42 +176,12 @@ Sección: **System → I/O Settings → I/O list** — para cada uno:
 
 ---
 
-## §4 — SMS Fallback (Wave 2 Track B4)
+## §4 — SMS Fallback (retirado)
 
-Sección: **GSM → SMS / Call Settings**
-
-| Parámetro | Valor | Nota |
-|---|---|---|
-| SMS Send Number | `+19383365293` | Número Twilio configurado en §1.1 del runbook. |
-| SMS Trigger | Panic events only | Crash (247), Unplug (252), GNSS Jamming critical (318). NO bajar a High events — sería mucho ruido. |
-| SMS Body Format | Custom | Ver §4.1 abajo. |
-
-### §4.1 Formato canónico Booster del SMS
-
-El parser en `apps/sms-fallback-gateway/src/parser.ts` espera este
-formato exacto (separador `|`):
-
-```
-BSTR|<IMEI>|<TIMESTAMP_ISO>|<LAT>,<LON>|<SPEED_KMH>|<RAW_VALUE>|<AVL_ID>
-```
-
-Ejemplo (Crash detectado):
-
-```
-BSTR|863238075489155|20260507T120000|-33.456900,-70.648300|0|1|247
-```
-
-**Configuración en el Configurator**: usar **SMS Macros** (algunos
-firmwares Teltonika lo llaman "SMS Templates") con expansiones:
-
-```
-BSTR|%IMEI%|%TIMESTAMP%|%LAT%,%LON%|%SPEED%|1|%AVL_ID%
-```
-
-Verificar en la doc del firmware del FMC150 los exactos macros
-soportados — varía por versión. Si la versión no soporta macros, hay
-que cargar el formato a mano via SMS template fijo y aceptar que solo
-funciona si el AVL ID es uno conocido.
+El respaldo por SMS se retiró el 2026-12-27 (`.specs/retirar-respaldo-sms/`).
+No configurar SMS Send Number, SMS Trigger ni SMS Body Format en equipos
+nuevos. Los comandos hacia el equipo por SMS (Truphone → FMC150) siguen
+vigentes: ver `INSTRUCTIVO-WAVE-3.md`, opción B.
 
 ---
 

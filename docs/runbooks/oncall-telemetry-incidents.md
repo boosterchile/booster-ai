@@ -81,8 +81,8 @@ calibrado y sus avisos de choque son poco confiables.
 ## Unplug event (P0)
 
 > **✅ ALERTA OPERATIVA desde 2026-06-11**: el telemetry-processor emite
-> `eventName=Unplug` al detectar el IO 252 en cualquier record (incluido
-> el path SMS fallback) — `apps/telemetry-processor/src/panic-events.ts`.
+> `eventName=Unplug` al detectar el IO 252 en cualquier record —
+> `apps/telemetry-processor/src/panic-events.ts`.
 > Mientras la condición persista, cada record re-emite el log (la policy
 > agrega por ventana).
 
