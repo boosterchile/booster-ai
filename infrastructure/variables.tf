@@ -264,7 +264,8 @@ variable "sms_fallback_webhook_url" {
     Override de la URL del webhook del sms-fallback-gateway, tal como Twilio la
     conoce (la incluye en la firma HMAC-SHA1). Vacío = se deriva la URL
     determinística de Cloud Run del entorno (ver local.sms_fallback_webhook_url
-    en compute.tf). Definir solo si el webhook pasa a otro dominio.
+    en compute.tf). Definir solo si el webhook pasa a otro dominio; en prod exige
+    fijar también TF_VAR_sms_fallback_webhook_url en terraform-drift.yml.
   EOT
   type        = string
   default     = ""

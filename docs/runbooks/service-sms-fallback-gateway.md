@@ -66,11 +66,13 @@ Verificación cruzada con Twilio: Console → Monitor → Logs → Messaging, fi
 
 ## El SMS llegó pero el evento no aparece
 
-1. **¿El servicio está rechazando todo (fail-closed)?** Buscar en logs `rechazando todos los webhooks`. Si aparece → falta `TWILIO_AUTH_TOKEN` o `WEBHOOK_PUBLIC_URL` en la revisión activa. Reaplicar secret/env y redeploy:
+1. **¿El servicio está rechazando todo (fail-closed)?** Buscar en logs `rechazando todos los webhooks`. Si aparece → falta `TWILIO_AUTH_TOKEN` o `WEBHOOK_PUBLIC_URL` en la revisión activa. Una variable puede existir y estar vacía, así que se mira su valor:
    ```bash
    gcloud run services describe $SVC --region=$REGION --project=$PROJECT \
-     --format='value(spec.template.spec.containers[0].env[].name)'   # ¿está WEBHOOK_PUBLIC_URL?
+     --format=json | jq -r '.spec.template.spec.containers[0].env[]
+       | select(.name == "WEBHOOK_PUBLIC_URL") | .value'
    ```
+   La URL la deriva Terraform (`local.sms_fallback_webhook_url`, `compute.tf`): si sale vacía, correr `terraform plan` y aplicar. No se carga a mano.
 2. **¿Firma inválida (403)?** `WEBHOOK_PUBLIC_URL` debe coincidir **exactamente** con la URL que Twilio tiene configurada (Console → número → Messaging → webhook entrante). Como este servicio recibe en su `*.run.app` directo, la URL es `https://booster-ai-sms-fallback-gateway-<...>.southamerica-west1.run.app/webhook`. Si el servicio fue recreado y cambió la URL `*.run.app`, hay que **actualizar Twilio Y `WEBHOOK_PUBLIC_URL`** a la nueva.
 3. **¿Fallo de publish a Pub/Sub (500)?** Buscar el error de publish en logs (paso 3). Causas: IAM (el SA del servicio sin `pubsub.publisher` sobre el topic), o el topic `telemetry-events` ausente/renombrado. Como devuelve 500, Twilio reintenta → el evento se recupera al arreglar la causa.
 4. **El parse fue inválido (200, descartado)**: si el `Body` del SMS no cumple el formato `BSTR|…`, el servicio lo descarta a propósito. Eso apunta a un problema de **firmware/config del device** (formato del SMS), no del gateway → ver config del device en `docs/research/teltonika-fmc150/`.
@@ -90,7 +92,7 @@ gcloud run services update $SVC --region=$REGION --project=$PROJECT \
   --update-annotations=last-restart=$(date +%s)
 ```
 
-> Tras recrear el servicio o cambiar su URL `*.run.app`, **siempre** re-sincronizar la URL en Twilio Console y en `WEBHOOK_PUBLIC_URL` — si quedan desalineadas, todo entra como firma inválida.
+> Tras recrear el servicio o cambiar su URL `*.run.app`, **siempre** re-sincronizar la URL en Twilio Console y en `WEBHOOK_PUBLIC_URL` (la fija Terraform) — si quedan desalineadas, todo entra como firma inválida.
 
 ---
 
