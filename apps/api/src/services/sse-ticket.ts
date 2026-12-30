@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import type { Redis } from 'ioredis';
+import type { ClienteKv } from './almacen-efimero/tipos.js';
 
 /**
  * Tickets efímeros de un solo uso para autenticar el SSE de chat
@@ -33,7 +33,7 @@ export interface ConsumedTicket {
  * Fail-closed: si Redis falla al persistir, lanza (el caller responde 503).
  */
 export async function mintStreamTicket(opts: {
-  redis: Redis;
+  redis: ClienteKv;
   uid: string;
   assignmentId: string;
   ttlSec?: number;
@@ -56,7 +56,7 @@ export async function mintStreamTicket(opts: {
  * requests lleguen a la vez.
  */
 export async function consumeStreamTicket(opts: {
-  redis: Redis;
+  redis: ClienteKv;
   ticket: string;
   assignmentId: string;
 }): Promise<ConsumedTicket | null> {

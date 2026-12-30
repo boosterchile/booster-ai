@@ -21,10 +21,10 @@ import type { Logger } from '@booster-ai/logger';
 import { safetyEventSchema } from '@booster-ai/shared-schemas';
 import { OAuth2Client, type TokenPayload } from 'google-auth-library';
 import { Hono } from 'hono';
-import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { issuesPublicos } from '../lib/validation.js';
+import type { ClienteKv } from '../services/almacen-efimero/tipos.js';
 import type { DispatchOutcome } from '../services/dispatch-safety-notification.js';
 import { dispatchSafetyNotification } from '../services/dispatch-safety-notification.js';
 import type { SafetyRouting } from '../services/route-safety-recipients.js';
@@ -55,7 +55,7 @@ export interface InternalSafetyEventsConfig {
 
 export function createInternalSafetyEventsRoutes(opts: {
   db: Db;
-  redis: Redis;
+  redis: ClienteKv;
   logger: Logger;
   config: InternalSafetyEventsConfig;
   sendWhatsapp: (a: {
@@ -80,7 +80,7 @@ export function createInternalSafetyEventsRoutes(opts: {
    * Función de dispatch inyectable para tests. Por default usa la implementación real.
    */
   dispatch?: (opts: {
-    redis: Redis;
+    redis: ClienteKv;
     db: Db;
     logger: Logger;
     event: z.infer<typeof safetyEventSchema>;

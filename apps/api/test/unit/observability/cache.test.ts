@@ -160,4 +160,29 @@ describe('ObservabilityCache', () => {
       fakeStore.get = original;
     }
   });
+
+  it('con un cliente inyectado (almacén efímero) lo usa y close() no lo cierra', async () => {
+    const guardado = new Map<string, string>();
+    const cliente = {
+      get: vi.fn(async (k: string) => guardado.get(k) ?? null),
+      set: vi.fn(async (k: string, v: string) => {
+        guardado.set(k, v);
+        return 'OK' as const;
+      }),
+      del: vi.fn(async (k: string) => (guardado.delete(k) ? 1 : 0)),
+      getdel: vi.fn(),
+      multi: vi.fn(),
+      quit: vi.fn(),
+    };
+    const inyectada = new ObservabilityCache({ cliente: cliente as never, logger: fakeLogger });
+    const fetcher = vi.fn().mockResolvedValue({ n: 1 });
+    expect(await inyectada.getOrFetch('k', 30, fetcher)).toEqual({ n: 1 });
+    await vi.waitFor(() => expect(cliente.set).toHaveBeenCalledWith('obs:k', '{"n":1}', 'EX', 30));
+    expect(await inyectada.getOrFetch('k', 30, fetcher)).toEqual({ n: 1 });
+    expect(fetcher).toHaveBeenCalledOnce();
+    await inyectada.invalidate('k');
+    expect(cliente.del).toHaveBeenCalledWith('obs:k');
+    await inyectada.close();
+    expect(cliente.quit).not.toHaveBeenCalled();
+  });
 });

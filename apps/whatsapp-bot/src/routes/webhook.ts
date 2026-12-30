@@ -2,7 +2,7 @@ import type { Logger } from '@booster-ai/logger';
 import { type CargoType, chileanPhoneSchema } from '@booster-ai/shared-schemas';
 import { type TwilioWhatsAppClient, verifyTwilioSignature } from '@booster-ai/whatsapp-client';
 import { Hono } from 'hono';
-import type Redis from 'ioredis';
+import type { AlmacenBot } from '../almacen/tipos.js';
 import { PROMPTS } from '../conversation/prompts.js';
 import type { ConversationStore } from '../conversation/store.js';
 import type { ApiClient } from '../services/api-client.js';
@@ -31,7 +31,7 @@ export function createWebhookRoutes(opts: {
   store: ConversationStore;
   whatsAppClient: TwilioWhatsAppClient;
   apiClient: ApiClient;
-  redis: Redis;
+  redis: AlmacenBot;
   authToken: string;
   webhookUrl: string;
   /**

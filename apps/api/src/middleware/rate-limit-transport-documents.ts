@@ -1,6 +1,6 @@
 import type { Logger } from '@booster-ai/logger';
 import type { MiddlewareHandler } from 'hono';
-import type Redis from 'ioredis';
+import type { ClienteKv } from '../services/almacen-efimero/tipos.js';
 import { extractClientIp } from './client-ip.js';
 
 /**
@@ -38,7 +38,7 @@ const FAIL_CLOSED_RETRY_AFTER_SECONDS = 30;
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 export interface RateLimitTransportDocumentsOptions {
-  redis: Redis;
+  redis: ClienteKv;
   logger: Logger;
   limit?: number;
   windowSeconds?: number;

@@ -1,7 +1,7 @@
 import type { Logger } from '@booster-ai/logger';
 import { rutSchema } from '@booster-ai/shared-schemas';
 import type { MiddlewareHandler } from 'hono';
-import type Redis from 'ioredis';
+import type { ClienteKv } from '../services/almacen-efimero/tipos.js';
 import { extractClientIp } from './client-ip.js';
 
 /**
@@ -51,7 +51,7 @@ const DEFAULT_WINDOW_SECONDS = 900;
 const FAIL_CLOSED_RETRY_AFTER_SECONDS = 30;
 
 export interface RateLimitPinOptions {
-  redis: Redis;
+  redis: ClienteKv;
   logger: Logger;
   limitPerRut?: number;
   limitPerIp?: number;

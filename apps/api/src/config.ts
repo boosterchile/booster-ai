@@ -1,4 +1,5 @@
 import {
+  almacenEfimeroEnvSchema,
   booleanFlag,
   commonEnvSchema,
   databaseEnvSchema,
@@ -19,6 +20,7 @@ import { checkEmailOutboxInvariants } from './services/notifications/email-sende
 export const apiEnvSchema = commonEnvSchema
   .extend(databaseEnvSchema.shape)
   .extend(redisEnvSchema.shape)
+  .extend(almacenEfimeroEnvSchema.shape)
   .extend(gcpEnvSchema.shape)
   .extend({
     SERVICE_NAME: z.literal('booster-ai-api'),

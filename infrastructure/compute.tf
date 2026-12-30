@@ -145,6 +145,9 @@ module "service_api" {
   env_vars = merge(local.common_env_vars, {
     SERVICE_NAME        = "booster-ai-api"
     FIREBASE_PROJECT_ID = var.project_id
+    # Backend del almacén efímero (.specs/retiro-memorystore). Solo en el api y
+    # el bot: en common_env_vars rotaría la revisión de telemetry-processor.
+    ALMACEN_EFIMERO = var.almacen_efimero
     # T10-24 / ADR-012 Capa 2 — observatorio urbano (observatorio.tf).
     BIGQUERY_OBSERVATORY_DATASET = google_bigquery_dataset.observatory.dataset_id
     # .specs/observatorio-por-presentacion §3: el export manda `presentacion`
@@ -763,6 +766,9 @@ module "service_whatsapp_bot" {
   # networking.tf).
   env_vars = merge(local.common_env_vars, {
     SERVICE_NAME = "booster-ai-whatsapp-bot"
+    # Almacén del bot (.specs/retiro-memorystore): "postgres" = vía
+    # POST /internal/almacen-bot del api.
+    ALMACEN_EFIMERO = var.almacen_efimero
     # bot → api vía el LB público (api.boosterchile.com), NO el *.run.app.
     # Cambiado 2026-06-14 (ADR-062): el api pasa a ingress
     # INTERNAL_LOAD_BALANCER, por lo que su *.run.app deja de ser alcanzable

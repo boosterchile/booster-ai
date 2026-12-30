@@ -1,4 +1,5 @@
 import type { Logger } from '@booster-ai/logger';
+import type { ClienteKv } from '../almacen-efimero/tipos.js';
 import { ObservabilityCache } from './cache.js';
 import { CostsService } from './costs-service.js';
 import { ForecastService } from './forecast-service.js';
@@ -23,8 +24,10 @@ import { WorkspaceService } from './workspace-service.js';
  */
 
 export interface ObservabilityFactoryConfig {
-  redisHost: string;
-  redisPort: number;
+  /** Almacén efímero del server; si viene, la caché no abre conexión propia. */
+  almacen?: ClienteKv;
+  redisHost?: string;
+  redisPort?: number;
   redisPassword?: string;
   redisTls: boolean;
   /** PEM del server CA de Memorystore. Ver apps/api/src/lib/redis-tls.ts. */
@@ -65,6 +68,7 @@ export function buildObservabilityServices(
   logger: Logger,
 ): ObservabilityServices {
   const cache = new ObservabilityCache({
+    cliente: config.almacen,
     host: config.redisHost,
     port: config.redisPort,
     password: config.redisPassword,

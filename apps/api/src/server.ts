@@ -1,4 +1,4 @@
-import { buildRedisTlsOptions } from '@booster-ai/config';
+import { buildRedisTlsOptions, resolverAlmacenEfimero } from '@booster-ai/config';
 import { type Logger, createLogger } from '@booster-ai/logger';
 import { BigQuery } from '@google-cloud/bigquery';
 import type { Auth } from 'firebase-admin/auth';
@@ -74,6 +74,7 @@ import { createFeatureFlagsRoutes } from './routes/feature-flags.js';
 import { createHealthSignupFlowRouter } from './routes/health-signup-flow.js';
 import { createHealthRouter } from './routes/health.js';
 import { createPickupInstructionsRoutes } from './routes/instrucciones-retiro.js';
+import { createInternalAlmacenBotRoutes } from './routes/internal-almacen-bot.js';
 import { createInternalSafetyEventsRoutes } from './routes/internal-safety-events.js';
 import { createMarketplaceReclamarRoutes } from './routes/marketplace-reclamar.js';
 import { createMeClaveNumericaRoutes } from './routes/me-clave-numerica.js';
@@ -112,6 +113,8 @@ import {
   MAX_ARCHIVO_DOCUMENTO_BYTES,
   bucketDocumentosFlotaEfectivo,
 } from './services/almacen-documentos-flota.js';
+import { AlmacenEfimeroPostgres } from './services/almacen-efimero/postgres.js';
+import type { ClienteKv } from './services/almacen-efimero/tipos.js';
 import { bucketEvidenciaEfectivo } from './services/almacen-evidencia-entrega.js';
 import {
   cargarCandidatosBackfill,
@@ -283,27 +286,39 @@ export function createServer(opts: CreateServerOptions): Hono {
     }),
   );
 
-  // T9 SEC-001 — cliente Redis dedicado al rate-limit-pin middleware.
-  // Conexión propia (no comparte pool con ObservabilityCache) para
-  // aislar métricas y errores. lazyConnect=true evita crashear el
-  // startup si Memorystore está unreachable; el middleware loguea el
-  // error y fail-closea con 503 (rate-limit-pin / rate-limit-signup).
-  const rateLimitRedisTls = buildRedisTlsOptions({
-    tls: config.REDIS_TLS,
-    caCert: config.REDIS_CA_CERT,
-    requireCa: config.NODE_ENV === 'production',
-  });
-  const redisForRateLimit = new Redis({
-    host: config.REDIS_HOST,
-    port: config.REDIS_PORT,
-    ...(config.REDIS_PASSWORD ? { password: config.REDIS_PASSWORD } : {}),
-    ...(rateLimitRedisTls ? { tls: rateLimitRedisTls } : {}),
-    maxRetriesPerRequest: 2,
-    lazyConnect: true,
-  });
-  redisForRateLimit.on('error', (err) => {
-    logger.warn({ err: err.message }, 'rate-limit-pin: Redis error');
-  });
+  // Almacén efímero compartido entre instancias (límites de intentos, tickets
+  // del SSE, dedupe de seguridad, cachés). `ALMACEN_EFIMERO` elige el backend
+  // (.specs/retiro-memorystore): `postgres` = tabla UNLOGGED `almacen_efimero`
+  // sobre el pool que ya existe (sin conexiones nuevas); `redis` = Memorystore
+  // como antes (T9 SEC-001: lazyConnect=true para no crashear el startup si
+  // Memorystore no responde; los middlewares fallan cerrados con 503).
+  // Misma interfaz en los dos: la lógica de los middlewares no cambia.
+  const backendAlmacen = resolverAlmacenEfimero(config);
+  let almacenEfimero: ClienteKv;
+  if (backendAlmacen === 'postgres') {
+    const almacenPg = new AlmacenEfimeroPostgres(opts.pool);
+    almacenPg.iniciarLimpieza({ logger });
+    almacenEfimero = almacenPg;
+  } else {
+    const rateLimitRedisTls = buildRedisTlsOptions({
+      tls: config.REDIS_TLS,
+      caCert: config.REDIS_CA_CERT,
+      requireCa: config.NODE_ENV === 'production',
+    });
+    const redisForRateLimit = new Redis({
+      ...(config.REDIS_HOST ? { host: config.REDIS_HOST } : {}),
+      port: config.REDIS_PORT,
+      ...(config.REDIS_PASSWORD ? { password: config.REDIS_PASSWORD } : {}),
+      ...(rateLimitRedisTls ? { tls: rateLimitRedisTls } : {}),
+      maxRetriesPerRequest: 2,
+      lazyConnect: true,
+    });
+    redisForRateLimit.on('error', (err) => {
+      logger.warn({ err: err.message }, 'rate-limit-pin: Redis error');
+    });
+    almacenEfimero = redisForRateLimit;
+  }
+  logger.info({ backend: backendAlmacen }, 'almacen-efimero: backend elegido');
 
   // P3.c — VAPID config global (idempotente). Si las env vars están
   // ausentes, configureWebPush no hace nada y el wire post-INSERT
@@ -356,7 +371,7 @@ export function createServer(opts: CreateServerOptions): Hono {
   // solicitudes_registro. Cloud Armor cascade (1000/min/IP) actúa como
   // pre-filtro upstream — ver docs/qa/rate-limit-cascade.md.
   const rateLimitSignup = createRateLimitSignupMiddleware({
-    redis: redisForRateLimit,
+    redis: almacenEfimero,
     logger,
   });
   app.use('/api/v1/signup-request', rateLimitSignup);
@@ -381,7 +396,7 @@ export function createServer(opts: CreateServerOptions): Hono {
   // API por hit). Mismo patrón que signup-request. Cloud Armor cascade actúa
   // como pre-filtro upstream — docs/qa/rate-limit-cascade.md.
   const rateLimitPublicTracking = createRateLimitPublicTrackingMiddleware({
-    redis: redisForRateLimit,
+    redis: almacenEfimero,
     logger,
   });
   app.use('/public/tracking/*', rateLimitPublicTracking);
@@ -404,6 +419,16 @@ export function createServer(opts: CreateServerOptions): Hono {
   app.use('/trip-requests/*', authMiddleware);
   app.route('/trip-requests', createTripRequestsRoutes({ db: opts.db, logger }));
 
+  // Almacén efímero del bot de WhatsApp (.specs/retiro-memorystore): el bot no
+  // llega a Cloud SQL, así que con ALMACEN_EFIMERO=postgres guarda sus sesiones
+  // y su dedupe acá. Mismo OIDC que /trip-requests; solo claves `bot:`.
+  app.use('/internal/almacen-bot', authMiddleware);
+  app.use('/internal/almacen-bot/*', authMiddleware);
+  app.route(
+    '/internal/almacen-bot',
+    createInternalAlmacenBotRoutes({ almacen: almacenEfimero, logger }),
+  );
+
   // Endpoint interno: POST /internal/safety-events (Task 10).
   // Auth propia vía OIDC (Pub/Sub push SA). NO usa firebaseAuthMiddleware.
   const safetyTwilioClient = opts.notify?.twilioClient ?? null;
@@ -411,7 +436,7 @@ export function createServer(opts: CreateServerOptions): Hono {
     '/internal/safety-events',
     createInternalSafetyEventsRoutes({
       db: opts.db,
-      redis: redisForRateLimit,
+      redis: almacenEfimero,
       logger,
       config: {
         safetyPushCallerSa: config.SAFETY_PUSH_CALLER_SA,
@@ -436,7 +461,7 @@ export function createServer(opts: CreateServerOptions): Hono {
       // SSE de chat: se autentica con ticket efímero por query (no el Firebase
       // ID token, que se filtraba a Cloud Trace/Logging — fix-sse-ticket-auth).
       sseTicketStore: (ticket, assignmentId) =>
-        consumeStreamTicket({ redis: redisForRateLimit, ticket, assignmentId }),
+        consumeStreamTicket({ redis: almacenEfimero, ticket, assignmentId }),
     });
     // Impersonación auditada: guard de escritura. Se monta per-group DESPUÉS de
     // userContext (autoriza solo empresas de prueba). En grupos sin userContext
@@ -575,7 +600,7 @@ export function createServer(opts: CreateServerOptions): Hono {
     app.use(
       '/empresas/onboarding-admin',
       createRateLimitSignupMiddleware({
-        redis: redisForRateLimit,
+        redis: almacenEfimero,
         logger,
         keyPrefix: 'rl:onboarding-alta:',
       }),
@@ -730,7 +755,7 @@ export function createServer(opts: CreateServerOptions): Hono {
     // firebaseAuth (necesita `firebaseClaims.uid`) y antes del handler. Las
     // lecturas (GET) lo atraviesan sin consumir cuota. 20 escrituras/60s.
     const rateLimitTransportDocs = createRateLimitTransportDocumentsMiddleware({
-      redis: redisForRateLimit,
+      redis: almacenEfimero,
       logger,
     });
     for (const prefix of ['/transport-orders/*', '/documents/*']) {
@@ -857,7 +882,7 @@ export function createServer(opts: CreateServerOptions): Hono {
       logger,
       webAppUrl: config.WEB_APP_URL,
       // Redis para emitir los tickets efímeros del SSE (fix-sse-ticket-auth).
-      redis: redisForRateLimit,
+      redis: almacenEfimero,
       ...(config.CHAT_ATTACHMENTS_BUCKET
         ? { attachmentsBucket: config.CHAT_ATTACHMENTS_BUCKET }
         : {}),
@@ -1233,7 +1258,8 @@ export function createServer(opts: CreateServerOptions): Hono {
     // Auth idem otros admin/*. Feature flag OBSERVABILITY_DASHBOARD_ACTIVATED.
     const observability = buildObservabilityServices(
       {
-        redisHost: config.REDIS_HOST,
+        almacen: almacenEfimero,
+        ...(config.REDIS_HOST ? { redisHost: config.REDIS_HOST } : {}),
         redisPort: config.REDIS_PORT,
         ...(config.REDIS_PASSWORD ? { redisPassword: config.REDIS_PASSWORD } : {}),
         redisTls: config.REDIS_TLS,
@@ -1294,7 +1320,7 @@ export function createServer(opts: CreateServerOptions): Hono {
         db: opts.db,
         logger,
         presupuestoPuntos: config.BOOSTER_FLEET_PRESUPUESTO_PUNTOS,
-        redis: redisForRateLimit,
+        redis: almacenEfimero,
       }),
     );
 
@@ -1377,11 +1403,10 @@ export function createServer(opts: CreateServerOptions): Hono {
     // T9 SEC-001 — rate-limit-pin middleware (5/15min/RUT, key
     // `rl:pin-activate:<rutCanonical>`) wireado dentro de
     // createDriverAuthRoutes vía opts.rateLimitPin. La instancia Redis
-    // viene de `redisForRateLimit` arriba; comparte Memorystore con el
-    // resto del proceso pero es una conexión propia (aislamiento de
-    // pool y métricas).
+    // viene de `almacenEfimero` arriba (Postgres o Memorystore según
+    // ALMACEN_EFIMERO).
     const rateLimitPin = createRateLimitPinMiddleware({
-      redis: redisForRateLimit,
+      redis: almacenEfimero,
       logger,
     });
     app.route(
@@ -1403,7 +1428,7 @@ export function createServer(opts: CreateServerOptions): Hono {
     // la clave de 6 dígitos exige brute-force protection per ADR-035 Alt-3;
     // counters separados de driver-activate, misma conexión Redis.
     const rateLimitLogin = createRateLimitPinMiddleware({
-      redis: redisForRateLimit,
+      redis: almacenEfimero,
       logger,
       keyPrefix: 'rl:login-rut:',
       ipKeyPrefix: 'rl:login-rut:ip:',
@@ -1428,13 +1453,13 @@ export function createServer(opts: CreateServerOptions): Hono {
     app.use(
       '/auth/activar',
       createRateLimitSignupMiddleware({
-        redis: redisForRateLimit,
+        redis: almacenEfimero,
         logger,
         keyPrefix: 'rl:activar-cuenta:',
       }),
     );
     const rateLimitActivarPorRut = createRateLimitPinMiddleware({
-      redis: redisForRateLimit,
+      redis: almacenEfimero,
       logger,
       keyPrefix: 'rl:activar-cuenta-rut:',
       ipKeyPrefix: 'rl:activar-cuenta-rut:ip:',
@@ -1460,7 +1485,7 @@ export function createServer(opts: CreateServerOptions): Hono {
         logger,
         firebaseAuth: opts.firebaseAuth,
         rateLimit: createRateLimitPinMiddleware({
-          redis: redisForRateLimit,
+          redis: almacenEfimero,
           logger,
           keyPrefix: 'rl:restablecer-clave-rut:',
           ipKeyPrefix: 'rl:restablecer-clave-rut:ip:',
@@ -1479,7 +1504,7 @@ export function createServer(opts: CreateServerOptions): Hono {
         db: opts.db,
         logger,
         rateLimit: createRateLimitPinMiddleware({
-          redis: redisForRateLimit,
+          redis: almacenEfimero,
           logger,
           ...LIMITES_CODIGO_RECUPERACION,
           keyPrefix: 'rl:restablecer-clave-codigo-rut:',
@@ -1501,7 +1526,7 @@ export function createServer(opts: CreateServerOptions): Hono {
         db: opts.db,
         logger,
         rateLimit: createRateLimitPinMiddleware({
-          redis: redisForRateLimit,
+          redis: almacenEfimero,
           logger,
           ...LIMITES_CODIGO_NUEVO,
           keyPrefix: 'rl:activar-codigo-nuevo-rut:',
@@ -1526,7 +1551,7 @@ export function createServer(opts: CreateServerOptions): Hono {
         logger,
         firebaseAuth: opts.firebaseAuth,
         rateLimit: createRateLimitSignupMiddleware({
-          redis: redisForRateLimit,
+          redis: almacenEfimero,
           logger,
           keyPrefix: 'rl:invitar-cuenta:',
         }),
@@ -1543,7 +1568,7 @@ export function createServer(opts: CreateServerOptions): Hono {
     // pasa directo acá (la sesión del admin no lleva impersonated_by), pero se
     // incluye para satisfacer la cobertura del gate sin excepciones.
     const rateLimitImpersonate = createRateLimitImpersonateMiddleware({
-      redis: redisForRateLimit,
+      redis: almacenEfimero,
       logger,
     });
     app.use('/auth/impersonate', firebaseAuthMiddleware);

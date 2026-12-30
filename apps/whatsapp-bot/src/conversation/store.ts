@@ -1,10 +1,11 @@
 import type { Logger } from '@booster-ai/logger';
-import type Redis from 'ioredis';
 import { type Actor, type Snapshot, createActor } from 'xstate';
+import type { AlmacenBot } from '../almacen/tipos.js';
 import { conversationMachine } from './machine.js';
 
 /**
- * Conversation store backed by Redis.
+ * Conversation store sobre el almacén del bot (Redis o, vía el api, Postgres;
+ * ver `ALMACEN_EFIMERO` y .specs/retiro-memorystore).
  *
  * Cada sesión se serializa a JSON via XState `getPersistedSnapshot()` y se
  * guarda en una key `bot:session:<phoneE164>` con TTL. Cuando llega un mensaje
@@ -24,7 +25,7 @@ import { conversationMachine } from './machine.js';
  */
 export class ConversationStore {
   constructor(
-    private readonly redis: Redis,
+    private readonly redis: AlmacenBot,
     private readonly ttlMs: number,
     private readonly logger: Logger,
   ) {}

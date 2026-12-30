@@ -16,9 +16,9 @@
 import type { Logger } from '@booster-ai/logger';
 import type { SafetyEvent } from '@booster-ai/shared-schemas';
 import type { LoginTicket, OAuth2Client, TokenPayload } from 'google-auth-library';
-import type { Redis } from 'ioredis';
 import { describe, expect, it, vi } from 'vitest';
 import type { Db } from '../db/client.js';
+import type { ClienteKv } from '../services/almacen-efimero/tipos.js';
 import type { DispatchOutcome } from '../services/dispatch-safety-notification.js';
 import type { SafetyRouting } from '../services/route-safety-recipients.js';
 import {
@@ -99,7 +99,7 @@ function makeOAuthClient(opts: {
 const UNSET = Symbol('UNSET');
 
 type DispatchFn = (o: {
-  redis: Redis;
+  redis: ClienteKv;
   db: Db;
   logger: Logger;
   event: SafetyEvent;
@@ -141,7 +141,7 @@ function makeApp(opts: {
   };
 
   const db = {} as unknown as Db;
-  const redis = {} as unknown as Redis;
+  const redis = {} as unknown as ClienteKv;
 
   return createInternalSafetyEventsRoutes({
     db,
