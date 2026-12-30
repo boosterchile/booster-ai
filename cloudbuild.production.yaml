@@ -12,7 +12,8 @@
 #
 # Scope:
 #   - Build + deploy de apps/api, apps/whatsapp-bot, apps/web (PWA),
-#     apps/telemetry-tcp-gateway (GKE), apps/telemetry-processor.
+#     apps/telemetry-tcp-gateway (GKE y, en migración, VM: vm-deploy),
+#     apps/telemetry-processor.
 #   - apps/document-service (worker TED, consumer de `document.uploaded`;
 #     T10-21, ADR-083; pull o push según ADR-085).
 #   - apps/notification-service (canal WhatsApp extraído; consumer de
@@ -540,6 +541,10 @@ steps:
             --started-at "$$START" \
             --result-out "$$RESULT" \
             --manifest-out /tmp/canary-probe-job.json \
+            --cloud-run-manifest-out /tmp/canary-probe-cloud-run.json \
+            --cloud-run-sa "canary-probe@$PROJECT_ID.iam.gserviceaccount.com" \
+            --vpc-network '${_VPC_NETWORK}' \
+            --vpc-subnet '${_VPC_SUBNET}' \
             --image "$$IMAGE" \
             --job-name "$$JOB"
           CODE=$$?
@@ -549,7 +554,29 @@ steps:
             TERMINAL=""
             BORRAR=0
             : > /tmp/canary-probe-job.log
-            if timeout -k 5 30 gcloud container clusters get-credentials booster-ai-telemetry \
+            # Primero el Cloud Run Job (Direct VPC egress, cuenta canary-probe,
+            # infrastructure/telemetry-gateway-vm.tf). Si no se puede crear
+            # (antes del terraform apply), el Job de GKE de siempre, mientras
+            # exista el clúster booster-ai-telemetry.
+            if [ "$$WINDOW" -gt 0 ]; then
+              LIMITE_CR=$$(( START + WINDOW - 45 ))
+            else
+              LIMITE_CR=$$(( START + 600 ))
+            fi
+            CLOUD_RUN=0
+            if [ -f /tmp/canary-probe-cloud-run.json ]; then
+              if bash scripts/deploy/canary_probe_cloud_run.sh /tmp/canary-probe-cloud-run.json \
+                "$$JOB" '${_REGION}' "$$LIMITE_CR" /tmp/canary-probe-job.log > /tmp/canary-probe-cr.out; then
+                CLOUD_RUN=1
+                TERMINAL=$$(tail -n 1 /tmp/canary-probe-cr.out)
+                echo "canary-probe: job=$$JOB (Cloud Run) estado=$$TERMINAL"
+              else
+                echo "canary-probe: sin Cloud Run Job; se usa el Job de GKE"
+              fi
+            fi
+            if [ "$$CLOUD_RUN" = 1 ]; then
+              :
+            elif timeout -k 5 30 gcloud container clusters get-credentials booster-ai-telemetry \
               --region='${_REGION}' --project=$PROJECT_ID --dns-endpoint; then
               kubectl --request-timeout=20s delete job "$$JOB" -n default --ignore-not-found || true
               if kubectl --request-timeout=20s apply -f /tmp/canary-probe-job.json; then
@@ -1116,6 +1143,17 @@ steps:
       - -c
       - |
         set -euo pipefail
+        # Sin clúster (retirado después del corte a la VM,
+        # .specs/gateway-teltonika-vm) no hay nada que desplegar aquí.
+        if ! OUT=$$(gcloud container clusters describe booster-ai-telemetry \
+          --region=${_REGION} --project=$PROJECT_ID --format='value(name)' 2>&1); then
+          if printf '%s' "$$OUT" | grep -qE 'NOT_FOUND|was not found'; then
+            echo "gke-deploy: el clúster booster-ai-telemetry no existe; se omite (el gateway corre en la VM)"
+            exit 0
+          fi
+          printf '%s\n' "$$OUT" >&2
+          exit 1
+        fi
         gcloud container clusters get-credentials booster-ai-telemetry \
           --region=${_REGION} --project=$PROJECT_ID --dns-endpoint
         kubectl set image deployment/telemetry-tcp-gateway \
@@ -1123,6 +1161,30 @@ steps:
           -n telemetry
         kubectl rollout status deployment/telemetry-tcp-gateway \
           -n telemetry --timeout=300s
+    waitFor: [deploy-api, push-telemetry-tcp-gateway]
+
+  # apps/telemetry-tcp-gateway en Compute Engine (MIG telemetry-gateway,
+  # infrastructure/telemetry-gateway-vm.tf; .specs/gateway-teltonika-vm).
+  # Mientras dure la migración corre junto a gke-deploy: las dos copias
+  # reciben la misma imagen y el DNS decide a cuál llegan los equipos.
+  # Mueve el tag vm-prod al digest del commit, hace rolling replace con surge
+  # (la VM vieja sale recién cuando la nueva está sana en el LB) y verifica
+  # guest attributes y salud del backend; si falla, vuelve vm-prod al digest
+  # anterior y el build queda en rojo. Antes del terraform apply el MIG no
+  # existe y el paso se omite. Mismo orden que gke-deploy: después de que el
+  # api se promovió, así un fallo aquí no toca el canary.
+  - id: vm-deploy
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:591.0.0@sha256:aa2b2728a6f3eaf1d6d37409133fde8220b28460282f6983e3055b1b2c792228
+    entrypoint: bash
+    # 420 s: replace + wait-until 180 + verificación 180 + lanzar el rollback.
+    timeout: 420s
+    env:
+      - VM_DEPLOY_TIMEOUT=180
+    args:
+      - scripts/deploy/deploy_gateway_vm.sh
+      - ${_REGISTRY}
+      - ${_COMMIT_SHA}
+      - ${_REGION}
     waitFor: [deploy-api, push-telemetry-tcp-gateway]
 
   # =========================================================================
@@ -1186,6 +1248,10 @@ substitutions:
   # release-staging.yml pasa 0 (ADR-099).
   _CANARY_WINDOW_SECONDS: '1800'
   _REGION: southamerica-west1
+  # Red de la sonda del canary en Cloud Run (Direct VPC egress; misma
+  # subred que el gateway en VM y que los servicios de Cloud Run).
+  _VPC_NETWORK: booster-ai-vpc
+  _VPC_SUBNET: booster-ai-private
   _REGISTRY: southamerica-west1-docker.pkg.dev/booster-ai-494222/containers
   _COMMIT_SHA: manual
   # Host público del api para el smoke del webhook. Staging lo pisa con
@@ -1292,9 +1358,13 @@ options:
 #   canary-sleep          2100 s   ventana 1800 + 300 de gcloud/kubectl
 #   canary-verify          480 s   Monitoring y revertir (3 intentos, backoff
 #                                  2 s y 4 s, cada gcloud a 30 s)
-#   deploy-api + gke +     240 s
-#   smoke
-#   suma                  4920 s   margen 480 s bajo este tope de 5400 s
+#   deploy-api + gke +     480 s   deploy-api ~60 y vm-deploy con tope 420
+#   vm-deploy + smoke              (antes 240: deploy-api + gke + smoke);
+#                                  gke-deploy y smoke van en paralelo
+#   suma                  5160 s   margen 240 s bajo este tope de 5400 s
 #
-# No subir canary-sleep ni canary-verify sin rehacer esta cuenta.
+# El tope no sube: release.yml espera el build 130 min (archivo protegido).
+# El margen bajó de 480 a 240 s por vm-deploy (.specs/gateway-teltonika-vm);
+# "hasta route-canary" guarda además ~300 s sobre lo observado.
+# No subir canary-sleep, canary-verify ni vm-deploy sin rehacer esta cuenta.
 timeout: 5400s

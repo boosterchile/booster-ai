@@ -804,3 +804,42 @@ variable "document_service_push" {
   type        = bool
   default     = true
 }
+
+# =============================================================================
+# Gateway Teltonika en Compute Engine (telemetry-gateway-vm.tf)
+# =============================================================================
+
+variable "telemetry_gateway_machine_type" {
+  description = "Tipo de máquina de la VM del gateway Teltonika. e2-small (2 vCPU compartidas, 2 GB): el pod de GKE pedía 0,5 vCPU y 1 GiB para ≤10 equipos, y el contenedor corre con --memory 1g. Ver .specs/gateway-teltonika-vm."
+  type        = string
+  default     = "e2-small"
+}
+
+variable "telemetry_dns_target" {
+  description = "A dónde apuntan telemetry.<dominio> (5027) y telemetry-tls.<dominio> (5061): \"gke\" (Services LoadBalancer del clúster booster-ai-telemetry) o \"vm\" (Network LB del MIG telemetry-gateway). El corte es cambiar este valor y aplicar. Plan de corte en .specs/gateway-teltonika-vm/spec.md."
+  type        = string
+  default     = "gke"
+
+  validation {
+    condition     = contains(["gke", "vm"], var.telemetry_dns_target)
+    error_message = "telemetry_dns_target debe ser \"gke\" o \"vm\"."
+  }
+}
+
+variable "telemetry_dns_ttl" {
+  description = "TTL (s) de los registros A telemetry y telemetry-tls. 300 durante la migración para que un cambio o un rollback de telemetry_dns_target llegue rápido a los equipos."
+  type        = number
+  default     = 300
+}
+
+variable "telemetry_tls_acme_email" {
+  description = "Correo de la cuenta ACME de Let's Encrypt para el certificado de telemetry-tls (el mismo del ClusterIssuer de cert-manager)."
+  type        = string
+  default     = "dev@boosterchile.com"
+}
+
+variable "telemetry_gateway_certbot_image" {
+  description = "Imagen de certbot con el plugin de Cloud DNS que la VM usa para emitir el certificado de telemetry-tls. Fijada por versión y digest (manifest list de v5.12.1 en Docker Hub, leído el 2026-12-30)."
+  type        = string
+  default     = "docker.io/certbot/dns-google:v5.12.1@sha256:f09d55b5b665eb72c7972040992ce6c2847d5b9f8ac2011bb4df9999a625ef89"
+}

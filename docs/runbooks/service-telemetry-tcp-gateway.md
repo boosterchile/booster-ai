@@ -7,6 +7,22 @@
 
 > Este runbook cubre **el servicio gateway** (restart, rollback de imagen, escalado, conexiones). Las **alertas de telemetría end-to-end** (crash/unplug/jamming, parser errors, consumer stalled, gateway down) están en `oncall-telemetry-incidents.md` — ese es el árbol de respuesta por alerta; éste es la operación del componente. El **primer levantamiento** de un cluster (secret K8s, Workload Identity, Artifact Registry) está en `bootstrap-gke-telemetry-gateway.md`.
 
+> **Migración en curso a Compute Engine** (`.specs/gateway-teltonika-vm/`). Mientras
+> `telemetry_dns_target = "gke"`, lo de abajo sigue siendo la operación vigente. La copia
+> en VM (MIG `telemetry-gateway`, Network LB `booster-telemetry-vm-ip`) recibe la misma
+> imagen en cada release (`vm-deploy`). Operación de la VM:
+>
+> - Estado: `gcloud compute instance-groups managed list-instances telemetry-gateway --region=southamerica-west1`
+>   y `gcloud compute instances get-guest-attributes <vm> --zone=<zona> --query-path=gateway/`
+>   (`status`, `health`, `tls`, `tls-health`, `cert-days`, `image-digest`).
+> - Logs: `resource.type="gce_instance" AND log_id("cos_containers")`.
+> - Reiniciar con drenaje: `gcloud compute instance-groups managed rolling-action replace telemetry-gateway --region=southamerica-west1 --max-surge=3 --max-unavailable=0`.
+> - Rollback de imagen: mover el tag `vm-prod` al digest anterior
+>   (`gcloud artifacts docker tags add <repo>/telemetry-tcp-gateway@<digest> <repo>/telemetry-tcp-gateway:vm-prod`)
+>   y el mismo `rolling-action replace`.
+> - SSH (diagnóstico): `gcloud compute ssh <vm> --zone=<zona> --tunnel-through-iap`;
+>   `journalctl -u telemetry-gateway -u telemetry-gateway-prepare`.
+
 ---
 
 ## Puertos / endpoints

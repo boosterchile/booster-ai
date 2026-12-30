@@ -30,8 +30,7 @@ resource "google_logging_metric" "device_records_per_minute" {
   description = "AVL records procesados por device por minuto. Si =0 por 30min → device offline."
 
   filter = <<-EOT
-    resource.type="k8s_container"
-    resource.labels.container_name="gateway"
+    ${local.telemetry_gateway_log_resource}
     jsonPayload.message="avl packet procesado"
   EOT
 
@@ -61,8 +60,7 @@ resource "google_logging_metric" "tcp_connection_resets" {
   description = "Conexiones TCP cerradas por error de protocolo (preamble/CRC). Network Ping fallando o operador con jitter."
 
   filter = <<-EOT
-    resource.type="k8s_container"
-    resource.labels.container_name="gateway"
+    ${local.telemetry_gateway_log_resource}
     severity>=WARNING
     (jsonPayload.message=~"preamble inesperado" OR jsonPayload.message=~"CRC inválido")
   EOT
@@ -83,8 +81,7 @@ resource "google_logging_metric" "parser_errors" {
   description = "AVL parser errors. Si >5/min sostenido → cambio de protocolo del device o bug en el parser."
 
   filter = <<-EOT
-    resource.type="k8s_container"
-    resource.labels.container_name="gateway"
+    ${local.telemetry_gateway_log_resource}
     jsonPayload.message="parse error, ack 0 + cerramos"
   EOT
 
@@ -567,7 +564,7 @@ resource "google_monitoring_alert_policy" "parser_errors_p1" {
   conditions {
     display_name = "parser errors > 5 per minute over 5 min"
     condition_threshold {
-      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.parser_errors.name}\" AND resource.type=\"k8s_container\""
+      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.parser_errors.name}\" AND resource.type=one_of(\"k8s_container\", \"gce_instance\")"
       duration        = "300s"
       comparison      = "COMPARISON_GT"
       threshold_value = 5
@@ -1001,8 +998,7 @@ resource "google_logging_metric" "gateway_enrollment_rate_limited" {
   description = "Enrollments de IMEI desconocido descartados por rate limit (P1-L). >0 sostenido → flood o limiter mal calibrado tirando devices legítimos."
 
   filter = <<-EOT
-    resource.type="k8s_container"
-    resource.labels.container_name="gateway"
+    ${local.telemetry_gateway_log_resource}
     severity>=WARNING
     jsonPayload.message=~"enrollment rate limit excedido"
   EOT
@@ -1035,8 +1031,7 @@ resource "google_logging_metric" "gateway_connection_cap_reached" {
   description = "Conexiones TCP rechazadas por el cap concurrente del pod (P1-L). >0 → flood de conexiones o cap mal calibrado."
 
   filter = <<-EOT
-    resource.type="k8s_container"
-    resource.labels.container_name="gateway"
+    ${local.telemetry_gateway_log_resource}
     severity>=WARNING
     jsonPayload.message=~"cap de conexiones concurrentes alcanzado"
   EOT
@@ -1070,7 +1065,7 @@ resource "google_monitoring_alert_policy" "gateway_enrollment_rate_limited_p1" {
   conditions {
     display_name = "enrollment rejections sustained > 5 min"
     condition_threshold {
-      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.gateway_enrollment_rate_limited.name}\" AND resource.type=\"k8s_container\""
+      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.gateway_enrollment_rate_limited.name}\" AND resource.type=one_of(\"k8s_container\", \"gce_instance\")"
       duration        = "300s"
       comparison      = "COMPARISON_GT"
       threshold_value = 0
@@ -1100,7 +1095,7 @@ resource "google_monitoring_alert_policy" "gateway_connection_cap_reached_p2" {
   conditions {
     display_name = "connection cap rejections sustained > 5 min"
     condition_threshold {
-      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.gateway_connection_cap_reached.name}\" AND resource.type=\"k8s_container\""
+      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.gateway_connection_cap_reached.name}\" AND resource.type=one_of(\"k8s_container\", \"gce_instance\")"
       duration        = "300s"
       comparison      = "COMPARISON_GT"
       threshold_value = 0

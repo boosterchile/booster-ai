@@ -33,14 +33,16 @@ resource "google_compute_address" "telemetry_tls_lb" {
 # DNS — telemetry-tls.boosterchile.com → IP TLS primary
 # =============================================================================
 
+# Con telemetry_dns_target = "vm" apunta a la IP del Network LB de la VM
+# (telemetry-gateway-vm.tf), que sirve 5027 y 5061 en la misma IP.
 resource "google_dns_record_set" "telemetry_tls" {
   name         = "telemetry-tls.${var.domain}."
   project      = google_project.booster_ai.project_id
   managed_zone = google_dns_managed_zone.main.name
   type         = "A"
-  ttl          = 300
+  ttl          = var.telemetry_dns_ttl
 
-  rrdatas = [google_compute_address.telemetry_tls_lb.address]
+  rrdatas = [var.telemetry_dns_target == "vm" ? google_compute_address.telemetry_gateway_vm.address : google_compute_address.telemetry_tls_lb.address]
 }
 
 # =============================================================================

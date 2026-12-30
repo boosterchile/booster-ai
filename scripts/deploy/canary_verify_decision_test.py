@@ -186,8 +186,9 @@ class DecidirCanaryTest(unittest.TestCase):
         self.assertEqual(suma, filas['suma'])
         self.assertEqual(filas['canary-sleep'], 2100)
         self.assertEqual(filas['canary-verify'], 480)
-        self.assertGreaterEqual(5400 - suma, 300)
-        self.assertIn('margen 480 s', bloque)
+        # 240 s desde vm-deploy (.specs/gateway-teltonika-vm); antes 480.
+        self.assertGreaterEqual(5400 - suma, 240)
+        self.assertIn('margen 240 s', bloque)
         self.assertIn('c11b1702', bloque)
         self.assertIn('ventana 1800', bloque)
         self.assertIn('No se acorta', bloque)

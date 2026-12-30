@@ -569,14 +569,16 @@ resource "google_dns_record_set" "api" {
   rrdatas      = [google_compute_global_address.lb_ipv4.address]
 }
 
-# Telemetry gateway — IP fija separada (TCP directo, no LB HTTPS)
+# Telemetry gateway — IP fija separada (TCP directo, no LB HTTPS).
+# var.telemetry_dns_target elige GKE (Service LoadBalancer) o la VM
+# (telemetry-gateway-vm.tf). TTL corto durante la migración.
 resource "google_dns_record_set" "telemetry" {
   name         = "telemetry.${var.domain}."
   project      = google_project.booster_ai.project_id
   managed_zone = google_dns_managed_zone.main.name
   type         = "A"
-  ttl          = 3600
-  rrdatas      = [google_compute_address.telemetry_lb.address]
+  ttl          = var.telemetry_dns_ttl
+  rrdatas      = [var.telemetry_dns_target == "vm" ? google_compute_address.telemetry_gateway_vm.address : google_compute_address.telemetry_lb.address]
 }
 
 # === Email — Google Workspace ===
