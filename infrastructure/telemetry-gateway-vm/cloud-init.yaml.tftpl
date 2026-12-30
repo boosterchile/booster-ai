@@ -1,0 +1,367 @@
+#cloud-config
+#
+# Gateway Teltonika en Compute Engine (Container-Optimized OS).
+# Lo renderiza infrastructure/telemetry-gateway-vm.tf con templatefile().
+# En COS /etc no persiste: cloud-init vuelve a escribir estos archivos en
+# cada arranque, y cada deploy crea una VM nueva (MIG, rolling replace).
+#
+# Arranque:
+#   1. telemetry-gateway-prepare: credenciales del registry, imagen
+#      `${image_repo}:${image_tag}` resuelta a digest, DATABASE_URL y el
+#      certificado TLS desde Secret Manager (si falta o vence en < 30 días,
+#      certbot lo emite por DNS-01 y lo guarda como versión nueva).
+#   2. telemetry-gateway: el mismo contenedor que corría en GKE, con
+#      --network host (puertos ${plain_port} y ${tls_port}). Sus logs JSON los
+#      sube el fluent-bit de COS al log `cos_containers` (gce_instance): la
+#      línea JSON queda en jsonPayload y `severity` se respeta.
+#   3. telemetry-gateway-health (cada 30 s): publica el estado en guest
+#      attributes (namespace `gateway`), que el deploy de Cloud Build lee.
+#   4. telemetry-gateway-cert (diario): renueva el certificado si vence en
+#      < 30 días y reinicia el gateway con drenaje.
+#
+# Apagado: systemd para el contenedor con `docker stop -t 50`; el gateway
+# recibe SIGTERM y drena (drain.ts, 40 s). Los equipos Teltonika guardan los
+# registros sin ACK y los reenvían al reconectar, por el balanceador, a la VM
+# que queda.
+
+write_files:
+  - path: /var/lib/telemetry-gateway/lib.sh
+    permissions: "0644"
+    owner: root
+    content: |
+      # Funciones comunes. Se carga con `.`; no se ejecuta sola.
+      set -euo pipefail
+      MD=http://metadata.google.internal/computeMetadata/v1
+      PROJECT=${project_id}
+      STATE=/var/lib/telemetry-gateway
+      RUN=/run/telemetry-gateway
+      export HOME=/home/telemetry-gateway
+
+      log() { logger -t telemetry-gateway "$*"; echo "$*"; }
+
+      md() { curl -fsS --retry 5 --retry-delay 2 -H 'Metadata-Flavor: Google' "$MD/$1"; }
+
+      token() {
+        md instance/service-accounts/default/token \
+          | tr -d '\n' \
+          | sed -n 's/.*"access_token" *: *"\([^"]*\)".*/\1/p'
+      }
+
+      # Guest attributes: el deploy los lee con
+      #   gcloud compute instances get-guest-attributes --query-path=gateway/
+      guest_attr() {
+        curl -fsS -X PUT -H 'Metadata-Flavor: Google' --data "$2" \
+          "$MD/instance/guest-attributes/gateway/$1" >/dev/null || log "no se pudo escribir guest attribute $1"
+      }
+
+      # Imprime el payload de la última versión del secreto. Exit 1 si no hay.
+      secret_latest() {
+        local body data
+        body=$(curl -fsS --retry 3 -H "Authorization: Bearer $(token)" \
+          "https://secretmanager.googleapis.com/v1/projects/$PROJECT/secrets/$1/versions/latest:access") || return 1
+        data=$(printf '%s' "$body" | tr -d '\n' | sed -n 's/.*"data" *: *"\([^"]*\)".*/\1/p')
+        [ -n "$data" ] || return 1
+        printf '%s' "$data" | base64 -d
+      }
+
+      # Agrega una versión nueva al secreto con el contenido del archivo $2.
+      secret_add_version() {
+        local data
+        data=$(base64 -w0 < "$2")
+        curl -fsS --retry 3 -X POST -H "Authorization: Bearer $(token)" \
+          -H 'Content-Type: application/json' \
+          --data "{\"payload\":{\"data\":\"$data\"}}" \
+          "https://secretmanager.googleapis.com/v1/projects/$PROJECT/secrets/$1:addVersion" >/dev/null
+      }
+
+      # Días de validez que le quedan al certificado $1 para ${tls_domain}.
+      # -1 si no sirve (no existe, no parsea o no cubre el dominio). Usa el
+      # node de la imagen del gateway, que ya está descargada.
+      cert_days_left() {
+        local dir image
+        dir=$(dirname "$1")
+        image=$(cat "$RUN/image")
+        docker run --rm --network none -v "$dir:/c:ro" --entrypoint node "$image" -e '
+          const { X509Certificate } = require("node:crypto");
+          const fs = require("node:fs");
+          try {
+            const c = new X509Certificate(fs.readFileSync("/c/" + process.argv[1]));
+            if (!c.checkHost(process.argv[2])) { console.log(-1); process.exit(0); }
+            console.log(Math.floor((Date.parse(c.validTo) - Date.now()) / 86400000));
+          } catch (e) { console.log(-1); }
+        ' "$(basename "$1")" "${tls_domain}" 2>/dev/null || echo -1
+      }
+
+      # Separa el PEM combinado ($1: cadena + llave) en tls.crt y tls.key
+      # dentro de $2, legibles solo por el usuario 10001 del contenedor.
+      split_pem() {
+        mkdir -p "$2"
+        sed -n '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/p' "$1" > "$2/tls.crt"
+        sed -n '/-----BEGIN .*PRIVATE KEY-----/,/-----END .*PRIVATE KEY-----/p' "$1" > "$2/tls.key"
+        chown 10001:10001 "$2/tls.crt" "$2/tls.key"
+        chmod 0400 "$2/tls.crt" "$2/tls.key"
+      }
+
+      # Emite un certificado nuevo con certbot (DNS-01 sobre Cloud DNS, con
+      # la cuenta de servicio de la VM) y lo deja en $1 como PEM combinado.
+      issue_cert() {
+        mkdir -p "$STATE/letsencrypt"
+        docker run --rm --network host -v "$STATE/letsencrypt:/etc/letsencrypt" \
+          ${certbot_image} certonly --non-interactive --agree-tos \
+          -m ${acme_email} --dns-google --dns-google-propagation-seconds 90 \
+          --key-type rsa --rsa-key-size 2048 --force-renewal \
+          --cert-name ${tls_domain} -d ${tls_domain}
+        cat "$STATE/letsencrypt/live/${tls_domain}/fullchain.pem" \
+          "$STATE/letsencrypt/live/${tls_domain}/privkey.pem" > "$1"
+        chmod 0600 "$1"
+      }
+
+      # Deja en $RUN/tls un certificado con >= 30 días. Primero el de Secret
+      # Manager (lo comparten todas las VM: Let's Encrypt limita 5 emisiones
+      # iguales por semana); si no sirve, emite uno y lo guarda.
+      # Exit 0 si quedó un certificado válido (renovado o no), 1 si no.
+      ensure_cert() {
+        local pem="$RUN/tls-combined.pem" days
+        umask 077
+        if secret_latest ${tls_secret} > "$pem" 2>/dev/null && [ -s "$pem" ]; then
+          split_pem "$pem" "$RUN/tls"
+          days=$(cert_days_left "$RUN/tls/tls.crt")
+          if [ "$days" -ge 30 ]; then
+            guest_attr cert-days "$days"
+            rm -f "$pem"
+            return 0
+          fi
+          log "certificado de Secret Manager con $days días; se emite uno nuevo"
+        else
+          log "sin certificado en Secret Manager; se emite uno nuevo"
+        fi
+        if issue_cert "$pem"; then
+          split_pem "$pem" "$RUN/tls"
+          days=$(cert_days_left "$RUN/tls/tls.crt")
+          if [ "$days" -ge 30 ]; then
+            secret_add_version ${tls_secret} "$pem" || log "no se pudo guardar el certificado en Secret Manager"
+            guest_attr cert-days "$days"
+            rm -f "$pem"
+            touch "$RUN/cert-renovado"
+            return 0
+          fi
+        fi
+        rm -f "$pem"
+        guest_attr cert-days -1
+        return 1
+      }
+
+  - path: /var/lib/telemetry-gateway/prepare.sh
+    permissions: "0644"
+    owner: root
+    content: |
+      . /var/lib/telemetry-gateway/lib.sh
+      mkdir -p "$HOME" "$RUN" "$RUN/tls"
+      chmod 0711 "$RUN"
+      guest_attr status preparando
+
+      docker-credential-gcr configure-docker --registries=${registry_host}
+
+      # Imagen: el tag que mueve el deploy de Cloud Build, resuelto a digest
+      # al arrancar. La VM corre siempre la versión que se le pidió al crearla.
+      # Solo si el tag todavía no existe (la VM nace con el terraform apply,
+      # antes del primer vm-deploy) usa `latest`, la última imagen que publicó
+      # el release de prod.
+      REF=${image_repo}:${image_tag}
+      for intento in 1 2 3 4 5; do
+        if OUT=$(docker pull "$REF" 2>&1); then break; fi
+        if [ "$REF" = "${image_repo}:${image_tag}" ] && printf '%s' "$OUT" | grep -qiE 'manifest unknown|not found'; then
+          log "sin ${image_tag} todavía; arranque inicial con latest"
+          guest_attr image-source latest
+          REF=${image_repo}:latest
+          continue
+        fi
+        [ "$intento" = 5 ] && { guest_attr status sin-imagen; exit 1; }
+        sleep $((intento * 10))
+      done
+      IMAGE=$(docker inspect --format '{{index .RepoDigests 0}}' "$REF")
+      printf '%s' "$IMAGE" > "$RUN/image"
+      printf 'GATEWAY_IMAGE=%s\n' "$IMAGE" > "$RUN/unit.env"
+      guest_attr image-digest "$${IMAGE##*@}"
+
+      umask 077
+      DB_URL=$(secret_latest ${db_secret}) || { guest_attr status sin-database-url; exit 1; }
+      {
+        printf 'PORT=%s\n' ${plain_port}
+        printf 'GOOGLE_CLOUD_PROJECT=%s\n' "$PROJECT"
+        printf 'PUBSUB_TOPIC_TELEMETRY=%s\n' ${topic_telemetry}
+        printf 'PUBSUB_TOPIC_CRASH_TRACES=%s\n' ${topic_crash}
+        printf 'IDLE_TIMEOUT_SEC=300\n'
+        printf 'MAX_CONCURRENT_CONNECTIONS=5000\n'
+        printf 'ENROLLMENT_RATE_MAX=30\n'
+        printf 'ENROLLMENT_RATE_WINDOW_SEC=60\n'
+        printf 'LOG_LEVEL=info\n'
+        printf 'NODE_ENV=production\n'
+        printf 'DATABASE_URL=%s\n' "$DB_URL"
+      } > "$RUN/env"
+
+      # TLS: sin certificado válido el gateway arranca solo con ${plain_port}
+      # (si se le pasan rutas que no existen, aborta y se cae también el
+      # plano). La alerta del uptime check de ${tls_port} lo avisa.
+      if ensure_cert; then
+        {
+          printf 'TLS_PORT=%s\n' ${tls_port}
+          printf 'TLS_CERT_PATH=/etc/tls/tls.crt\n'
+          printf 'TLS_KEY_PATH=/etc/tls/tls.key\n'
+        } >> "$RUN/env"
+        guest_attr tls habilitado
+      else
+        log "ERROR: sin certificado TLS válido; el gateway arranca solo en ${plain_port}"
+        guest_attr tls deshabilitado
+      fi
+      rm -f "$RUN/cert-renovado"
+      guest_attr status preparado
+
+  - path: /var/lib/telemetry-gateway/health.sh
+    permissions: "0644"
+    owner: root
+    content: |
+      . /var/lib/telemetry-gateway/lib.sh
+      if timeout 3 bash -c 'exec 3<>/dev/tcp/127.0.0.1/${plain_port}' 2>/dev/null; then
+        guest_attr health ok
+        guest_attr status sirviendo
+      else
+        guest_attr health fallo
+      fi
+      if timeout 3 bash -c 'exec 3<>/dev/tcp/127.0.0.1/${tls_port}' 2>/dev/null; then
+        guest_attr tls-health ok
+      else
+        guest_attr tls-health fallo
+      fi
+
+  - path: /var/lib/telemetry-gateway/cert.sh
+    permissions: "0644"
+    owner: root
+    content: |
+      . /var/lib/telemetry-gateway/lib.sh
+      rm -f "$RUN/cert-renovado"
+      ensure_cert || { log "ERROR: renovación del certificado TLS falló"; exit 1; }
+      if [ -f "$RUN/cert-renovado" ]; then
+        # El gateway lee el certificado solo al arrancar: reinicio con drenaje.
+        log "certificado renovado; reiniciando el gateway"
+        rm -f "$RUN/cert-renovado"
+        # Si la VM arrancó sin certificado, el env no trae el listener TLS.
+        if ! grep -q '^TLS_PORT=' "$RUN/env"; then
+          {
+            printf 'TLS_PORT=%s\n' ${tls_port}
+            printf 'TLS_CERT_PATH=/etc/tls/tls.crt\n'
+            printf 'TLS_KEY_PATH=/etc/tls/tls.key\n'
+          } >> "$RUN/env"
+          guest_attr tls habilitado
+        fi
+        systemctl restart telemetry-gateway.service
+      fi
+
+  - path: /etc/systemd/system/telemetry-gateway-prepare.service
+    permissions: "0644"
+    owner: root
+    content: |
+      [Unit]
+      Description=Prepara el gateway Teltonika (imagen, secretos, TLS)
+      Wants=network-online.target
+      After=network-online.target docker.service
+      Requires=docker.service
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      Environment=HOME=/home/telemetry-gateway
+      ExecStart=/bin/bash /var/lib/telemetry-gateway/prepare.sh
+      TimeoutStartSec=600
+
+  - path: /etc/systemd/system/telemetry-gateway.service
+    permissions: "0644"
+    owner: root
+    content: |
+      [Unit]
+      Description=Gateway TCP Teltonika (${plain_port} plano, ${tls_port} TLS)
+      After=telemetry-gateway-prepare.service docker.service
+      Requires=telemetry-gateway-prepare.service docker.service
+
+      [Service]
+      Environment=HOME=/home/telemetry-gateway
+      EnvironmentFile=/run/telemetry-gateway/unit.env
+      ExecStartPre=-/usr/bin/docker rm -f telemetry-gateway
+      ExecStart=/usr/bin/docker run --rm --name telemetry-gateway \
+        --network host \
+        --env-file /run/telemetry-gateway/env \
+        -v /run/telemetry-gateway/tls:/etc/tls:ro \
+        --read-only --tmpfs /tmp:rw,size=64m \
+        --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges \
+        --memory 1g \
+        --log-opt max-size=50m --log-opt max-file=5 \
+        --stop-timeout 50 \
+        $GATEWAY_IMAGE
+      ExecStop=/usr/bin/docker stop -t 50 telemetry-gateway
+      TimeoutStopSec=70
+      Restart=always
+      RestartSec=5
+
+      [Install]
+      WantedBy=multi-user.target
+
+  - path: /etc/systemd/system/telemetry-gateway-health.service
+    permissions: "0644"
+    owner: root
+    content: |
+      [Unit]
+      Description=Estado del gateway Teltonika en guest attributes
+
+      [Service]
+      Type=oneshot
+      ExecStart=/bin/bash /var/lib/telemetry-gateway/health.sh
+
+  - path: /etc/systemd/system/telemetry-gateway-health.timer
+    permissions: "0644"
+    owner: root
+    content: |
+      [Unit]
+      Description=Estado del gateway Teltonika cada 30 s
+
+      [Timer]
+      OnBootSec=60
+      OnUnitActiveSec=30
+      AccuracySec=5
+
+      [Install]
+      WantedBy=timers.target
+
+  - path: /etc/systemd/system/telemetry-gateway-cert.service
+    permissions: "0644"
+    owner: root
+    content: |
+      [Unit]
+      Description=Renovación del certificado TLS del gateway Teltonika
+      After=telemetry-gateway.service
+
+      [Service]
+      Type=oneshot
+      Environment=HOME=/home/telemetry-gateway
+      ExecStart=/bin/bash /var/lib/telemetry-gateway/cert.sh
+
+  - path: /etc/systemd/system/telemetry-gateway-cert.timer
+    permissions: "0644"
+    owner: root
+    content: |
+      [Unit]
+      Description=Revisión diaria del certificado TLS del gateway Teltonika
+
+      [Timer]
+      OnBootSec=1h
+      OnUnitActiveSec=1d
+      RandomizedDelaySec=1h
+
+      [Install]
+      WantedBy=timers.target
+
+runcmd:
+  - mkdir -p /home/telemetry-gateway /var/lib/telemetry-gateway
+  - systemctl daemon-reload
+  - systemctl start telemetry-gateway.service
+  - systemctl start telemetry-gateway-health.timer
+  - systemctl start telemetry-gateway-cert.timer

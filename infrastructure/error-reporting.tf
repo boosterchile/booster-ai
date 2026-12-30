@@ -12,8 +12,9 @@
 #   - Cualquier `fatal` (CRITICAL) de los 4 backends → alerta inmediata.
 #   - Más de 5 errores reportables en 5 min por servicio → alerta.
 # Alcance: api, telemetry-processor, whatsapp-bot (Cloud Run) y
-# telemetry-tcp-gateway (GKE, contenedor `gateway`).
-# La alerta restringe resource.type a esos dos: la API de Monitoring lo exige
+# telemetry-tcp-gateway (GKE, contenedor `gateway`, y la VM de
+# telemetry-gateway-vm.tf mientras conviven).
+# La alerta restringe resource.type a esos tipos: la API de Monitoring lo exige
 # en el filtro, y la serie de la log-based metric hereda el tipo del log.
 # =============================================================================
 
@@ -28,7 +29,7 @@ resource "google_logging_metric" "backend_errores_reportados" {
     severity>=ERROR
     (
       (resource.type="cloud_run_revision" AND resource.labels.service_name=("booster-ai-api" OR "booster-ai-telemetry-processor" OR "booster-ai-whatsapp-bot"))
-      OR (resource.type="k8s_container" AND resource.labels.container_name="gateway")
+      OR ${trimspace(local.telemetry_gateway_log_resource)}
     )
   EOT
 
@@ -64,7 +65,7 @@ resource "google_monitoring_alert_policy" "backend_errores_reportados" {
   conditions {
     display_name = "Falla no controlada (fatal) en un backend"
     condition_threshold {
-      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.backend_errores_reportados.name}\" AND resource.type=one_of(\"cloud_run_revision\", \"k8s_container\") AND metric.label.severidad=\"CRITICAL\""
+      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.backend_errores_reportados.name}\" AND resource.type=one_of(\"cloud_run_revision\", \"k8s_container\", \"gce_instance\") AND metric.label.severidad=\"CRITICAL\""
       duration        = "0s"
       comparison      = "COMPARISON_GT"
       threshold_value = 0
@@ -81,7 +82,7 @@ resource "google_monitoring_alert_policy" "backend_errores_reportados" {
   conditions {
     display_name = "Más de 5 errores reportables en 5 min por servicio"
     condition_threshold {
-      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.backend_errores_reportados.name}\" AND resource.type=one_of(\"cloud_run_revision\", \"k8s_container\")"
+      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.backend_errores_reportados.name}\" AND resource.type=one_of(\"cloud_run_revision\", \"k8s_container\", \"gce_instance\")"
       duration        = "0s"
       comparison      = "COMPARISON_GT"
       threshold_value = 5

@@ -22,7 +22,9 @@ resource "google_artifact_registry_repository" "containers" {
   #   - ...y salvo los tags fijos: `latest`, `bootstrap` (manifiesto inicial
   #     del gateway en k8s/telemetry-tcp-gateway.yaml) y `buildcache` (caché
   #     de capas en `cache/<imagen>`, cloudbuild.production.yaml) y
-  #     `merge-job*` (imagen del job one-off, cloudbuild.merge-job.yaml).
+  #     `merge-job*` (imagen del job one-off, cloudbuild.merge-job.yaml) y
+  #     `vm-prod` (la imagen que corre el gateway en VM; cada VM nueva la
+  #     descarga al arrancar, también por autohealing: telemetry-gateway-vm.tf).
   # La revisión que sirve en Cloud Run y GKE usa la imagen del último
   # release, que siempre está entre las 10 más recientes.
   cleanup_policies {
@@ -47,7 +49,7 @@ resource "google_artifact_registry_repository" "containers" {
     action = "KEEP"
     condition {
       tag_state    = "TAGGED"
-      tag_prefixes = ["latest", "bootstrap", "buildcache", "merge-job"]
+      tag_prefixes = ["latest", "bootstrap", "buildcache", "merge-job", "vm-prod"]
     }
   }
 

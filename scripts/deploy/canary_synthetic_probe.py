@@ -8,6 +8,10 @@ la VPC del proyecto. El pod resuelve el host del tag a private.googleapis.com
 (199.36.153.8): el DNS público de *.run.app sale por Cloud NAT y el ingress
 INTERNAL_LOAD_BALANCER responde 404.
 
+Con --cloud-run-manifest-out también emite la misma sonda como Cloud Run Job
+con Direct VPC egress (canary_probe_cloud_run.sh), que reemplaza al Job de
+GKE cuando se retire el clúster booster-ai-telemetry.
+
 Con --window-seconds 0 (staging, sin ventana; ADR-099) el plan sale de una
 vez, sin repartir.
 
@@ -91,6 +95,38 @@ function pausa(indice) {
   const ms = quedan <= 0 || margen <= 0 ? 0 : Math.min(60000, Math.max(0, margen / quedan));
   return new Promise((resolver) => setTimeout(resolver, ms));
 }
+// Sin hostAliases (Cloud Run Job): CANARY_CONNECT_IP fija la IP a la que se
+// conecta (private.googleapis.com) y el host del tag viaja en SNI y Host.
+const connectIp = process.env.CANARY_CONNECT_IP || '';
+const https = require('node:https');
+async function pedir(path) {
+  if (!connectIp) {
+    const res = await fetch(url + path, {
+      method: 'GET',
+      redirect: 'manual',
+      headers: { Accept: 'application/json', 'User-Agent': 'booster-canary-probe' },
+    });
+    await res.arrayBuffer();
+    return res.status;
+  }
+  return await new Promise((resolver, rechazar) => {
+    const req = https.request(url + path, {
+      method: 'GET',
+      headers: { Accept: 'application/json', 'User-Agent': 'booster-canary-probe' },
+      timeout: 10000,
+      lookup: (_h, opciones, cb) => (opciones && opciones.all
+        ? cb(null, [{ address: connectIp, family: 4 }])
+        : cb(null, connectIp, 4)),
+    }, (res) => {
+      res.resume();
+      res.on('end', () => resolver(res.statusCode));
+      res.on('error', rechazar);
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', rechazar);
+    req.end();
+  });
+}
 function p95(valores) {
   if (!valores.length) return null;
   const orden = valores.slice().sort((a, b) => a - b);
@@ -112,14 +148,8 @@ function p95(valores) {
     if (!paths.includes(path)) process.exit(1);
     try {
       const t0 = Date.now();
-      const res = await fetch(url + path, {
-        method: 'GET',
-        redirect: 'manual',
-        headers: { Accept: 'application/json', 'User-Agent': 'booster-canary-probe' },
-      });
-      await res.arrayBuffer();
+      const status = await pedir(path);
       const ms = Date.now() - t0;
-      const status = res.status;
       if (status >= 500) {
         cincoXx += 1;
         respuestasApp += 1;
@@ -320,6 +350,129 @@ def manifiesto_job(
         },
     }
     return json.dumps(doc)
+
+
+def manifiesto_job_cloud_run(
+    job_name: str,
+    image: str,
+    url: str,
+    tag: str,
+    cantidad: int,
+    deadline_epoch: int,
+    service_account: str,
+    network: str,
+    subnetwork: str,
+) -> str:
+    """Cloud Run Job (run.googleapis.com/v1) con la misma sonda que el Job de GKE.
+
+    Sale por Direct VPC egress (all-traffic) en la subred del proyecto y se
+    conecta a private.googleapis.com (CANARY_CONNECT_IP) con el host del tag
+    en SNI y Host: es lo que hacía hostAliases en el pod de GKE. Lo aplica
+    canary_probe_cloud_run.sh con `gcloud run jobs replace`.
+    """
+    if not url_es_del_tag(url, tag):
+        raise ValueError('el url no es el del tag')
+    if cantidad < 1:
+        raise ValueError('cantidad')
+    if not job_name or not image or ' ' in image or ' ' in job_name:
+        raise ValueError('job o imagen')
+    if not _IMAGEN_DIGEST.match(image):
+        raise ValueError('la imagen del job tiene que ir por digest')
+    if not service_account or not network or not subnetwork:
+        raise ValueError('cuenta o red')
+    doc = {
+        'apiVersion': 'run.googleapis.com/v1',
+        'kind': 'Job',
+        'metadata': {
+            'name': job_name,
+            'labels': {'app': 'canary-probe'},
+        },
+        'spec': {
+            'template': {
+                'metadata': {
+                    'labels': {'app': 'canary-probe'},
+                    'annotations': {
+                        'run.googleapis.com/network-interfaces': json.dumps(
+                            [{'network': network, 'subnetwork': subnetwork}],
+                            separators=(',', ':'),
+                        ),
+                        'run.googleapis.com/vpc-access-egress': 'all-traffic',
+                    },
+                },
+                'spec': {
+                    'taskCount': 1,
+                    'parallelism': 1,
+                    'template': {
+                        'spec': {
+                            'maxRetries': 0,
+                            'timeoutSeconds': 1800,
+                            'serviceAccountName': service_account,
+                            'containers': [
+                                {
+                                    'image': image,
+                                    'command': ['node'],
+                                    'args': ['-e', _SCRIPT_NODE],
+                                    'env': [
+                                        {'name': 'CANARY_URL', 'value': url},
+                                        {'name': 'CANARY_TAG', 'value': tag},
+                                        {'name': 'CANARY_COUNT', 'value': str(cantidad)},
+                                        {'name': 'CANARY_DEADLINE_EPOCH', 'value': str(deadline_epoch)},
+                                        {'name': 'CANARY_CONNECT_IP', 'value': IPS_GOOGLE_PRIVADA[0]},
+                                    ],
+                                    'resources': {'limits': {'cpu': '1', 'memory': '512Mi'}},
+                                }
+                            ],
+                        }
+                    },
+                },
+            },
+        },
+    }
+    return json.dumps(doc)
+
+
+def clasificar_ejecucion(doc: dict[str, Any] | None) -> str:
+    """Estado de una ejecución de Cloud Run Job (`executions describe --format=json`).
+
+    completo: condición Completed=True. fallido: Completed=False con motivo, o
+    alguna tarea fallida. ausente: sin documento. pendiente: sigue corriendo.
+    """
+    if not isinstance(doc, dict) or not doc:
+        return 'ausente'
+    status = doc.get('status') if isinstance(doc.get('status'), dict) else {}
+    for cond in status.get('conditions') or []:
+        if not isinstance(cond, dict) or cond.get('type') != 'Completed':
+            continue
+        if cond.get('status') == 'True':
+            return 'completo'
+        if cond.get('status') == 'False':
+            return 'fallido'
+    if int(status.get('failedCount') or 0) > 0:
+        return 'fallido'
+    if int(status.get('succeededCount') or 0) > 0:
+        return 'completo'
+    return 'pendiente'
+
+
+def lineas_desde_logging(entradas: list[Any]) -> str:
+    """Las entradas de `gcloud logging read --format=json --order=asc` como el log del pod.
+
+    Cloud Run guarda cada línea JSON del stdout como jsonPayload; se vuelve a
+    serializar en una línea para que aplicar_log_job la lea igual que el log
+    del Job de GKE. Las líneas de texto (textPayload) pasan tal cual.
+    """
+    lineas: list[str] = []
+    for entrada in entradas:
+        if not isinstance(entrada, dict):
+            continue
+        payload = entrada.get('jsonPayload')
+        if isinstance(payload, dict):
+            lineas.append(json.dumps(payload, ensure_ascii=False))
+            continue
+        texto = entrada.get('textPayload')
+        if isinstance(texto, str) and texto:
+            lineas.extend(texto.splitlines())
+    return '\n'.join(lineas) + ('\n' if lineas else '')
 
 
 Pedir = Callable[[str, str], tuple[int | None, str, str]]
@@ -641,7 +794,33 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--marcar-job', default='')
     parser.add_argument('--job-estado', default='')
     parser.add_argument('--estado-job', action='store_true')
+    parser.add_argument('--cloud-run-manifest-out', default='')
+    parser.add_argument('--cloud-run-sa', default='')
+    parser.add_argument('--vpc-network', default='')
+    parser.add_argument('--vpc-subnet', default='')
+    parser.add_argument('--estado-ejecucion', action='store_true')
+    parser.add_argument('--lineas-logging', action='store_true')
     args = parser.parse_args(argv)
+
+    if args.estado_ejecucion:
+        raw = sys.stdin.read()
+        try:
+            payload = json.loads(raw) if raw.strip() else None
+        except json.JSONDecodeError:
+            payload = None
+        if payload is not None and not isinstance(payload, dict):
+            payload = None
+        sys.stdout.write(clasificar_ejecucion(payload))
+        return 0
+
+    if args.lineas_logging:
+        raw = sys.stdin.read()
+        try:
+            payload = json.loads(raw) if raw.strip() else []
+        except json.JSONDecodeError:
+            payload = []
+        sys.stdout.write(lineas_desde_logging(payload if isinstance(payload, list) else []))
+        return 0
 
     if args.estado_job:
         raw = sys.stdin.read()
@@ -733,6 +912,25 @@ def main(argv: list[str] | None = None) -> int:
             with open(args.manifest_out, 'w', encoding='utf-8') as fh:
                 fh.write(texto)
             print(f'canary-probe: manifiesto {args.manifest_out} ({corrida["clase"]})')
+            if args.cloud_run_manifest_out:
+                try:
+                    texto_cr = manifiesto_job_cloud_run(
+                        job_name=args.job_name,
+                        image=args.image,
+                        url=args.url.rstrip('/'),
+                        tag=args.tag,
+                        cantidad=total,
+                        deadline_epoch=int(deadline),
+                        service_account=args.cloud_run_sa,
+                        network=args.vpc_network,
+                        subnetwork=args.vpc_subnet,
+                    )
+                except ValueError as err:
+                    print(f'canary-probe: sin manifiesto de Cloud Run ({err})', file=sys.stderr)
+                else:
+                    with open(args.cloud_run_manifest_out, 'w', encoding='utf-8') as fh:
+                        fh.write(texto_cr)
+                    print(f'canary-probe: manifiesto Cloud Run {args.cloud_run_manifest_out}')
         return 2
     print(
         f'canary-probe: respuestas de la app={corrida["llegaron"]}/{len(rutas)} '
