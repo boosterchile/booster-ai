@@ -12,20 +12,42 @@ resource "google_artifact_registry_repository" "containers" {
   format        = "DOCKER"
   description   = "Imágenes Docker de todos los apps Booster AI"
 
+  # Limpieza (2026-12-29, costos). Antes: KEEP de las 20 más recientes y
+  # DELETE solo de versiones SIN tag con más de 30 días. Como cada release
+  # deja su imagen con el tag del commit, las versiones con tag no se
+  # borraban nunca. Ahora:
+  #   - DELETE toda versión (con o sin tag) de más de 7 días...
+  #   - ...salvo las 10 más recientes de cada imagen (KEEP gana sobre
+  #     DELETE): son el margen de rollback, unos 10 releases.
+  #   - ...y salvo los tags fijos: `latest`, `bootstrap` (manifiesto inicial
+  #     del gateway en k8s/telemetry-tcp-gateway.yaml) y `buildcache` (caché
+  #     de capas en `cache/<imagen>`, cloudbuild.production.yaml) y
+  #     `merge-job*` (imagen del job one-off, cloudbuild.merge-job.yaml).
+  # La revisión que sirve en Cloud Run y GKE usa la imagen del último
+  # release, que siempre está entre las 10 más recientes.
   cleanup_policies {
-    id     = "keep-last-20-per-tag"
-    action = "KEEP"
-    most_recent_versions {
-      keep_count = 20
+    id     = "delete-older-than-7d"
+    action = "DELETE"
+    condition {
+      tag_state  = "ANY"
+      older_than = "604800s" # 7 días
     }
   }
 
   cleanup_policies {
-    id     = "delete-untagged-after-30d"
-    action = "DELETE"
+    id     = "keep-last-10-per-image"
+    action = "KEEP"
+    most_recent_versions {
+      keep_count = 10
+    }
+  }
+
+  cleanup_policies {
+    id     = "keep-fixed-tags"
+    action = "KEEP"
     condition {
-      tag_state  = "UNTAGGED"
-      older_than = "2592000s" # 30 días
+      tag_state    = "TAGGED"
+      tag_prefixes = ["latest", "bootstrap", "buildcache", "merge-job"]
     }
   }
 
