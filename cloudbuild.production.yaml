@@ -38,7 +38,7 @@ steps:
   # =========================================================================
   # Antes cada imagen se construía con `docker build --no-cache`: cada release
   # reinstalaba el monorepo pnpm completo 8 veces. Ahora cada build usa
-  # `buildx` con caché `type=registry` en `<imagen>:buildcache` (mode=max, así
+  # `buildx` con caché `type=registry` en `cache/<imagen>:buildcache` (mode=max, así
   # que guarda también las etapas `deps` y `build`, no solo la final). El
   # driver `docker` por defecto no exporta caché a un registry; por eso se
   # crea un builder `docker-container`, con la imagen de BuildKit fijada por
@@ -73,8 +73,8 @@ steps:
       - build
       - --builder=booster-cache
       - --load
-      - --cache-from=type=registry,ref=${_REGISTRY}/api:buildcache
-      - --cache-to=type=registry,ref=${_REGISTRY}/api:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
+      - --cache-from=type=registry,ref=${_REGISTRY}/cache/api:buildcache
+      - --cache-to=type=registry,ref=${_REGISTRY}/cache/api:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
       - --file=apps/api/Dockerfile
       - --tag=${_REGISTRY}/api:${_COMMIT_SHA}
       - --tag=${_REGISTRY}/api:latest
@@ -88,8 +88,8 @@ steps:
       - build
       - --builder=booster-cache
       - --load
-      - --cache-from=type=registry,ref=${_REGISTRY}/whatsapp-bot:buildcache
-      - --cache-to=type=registry,ref=${_REGISTRY}/whatsapp-bot:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
+      - --cache-from=type=registry,ref=${_REGISTRY}/cache/whatsapp-bot:buildcache
+      - --cache-to=type=registry,ref=${_REGISTRY}/cache/whatsapp-bot:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
       - --file=apps/whatsapp-bot/Dockerfile
       - --tag=${_REGISTRY}/whatsapp-bot:${_COMMIT_SHA}
       - --tag=${_REGISTRY}/whatsapp-bot:latest
@@ -105,8 +105,8 @@ steps:
       - build
       - --builder=booster-cache
       - --load
-      - --cache-from=type=registry,ref=${_REGISTRY}/web:buildcache
-      - --cache-to=type=registry,ref=${_REGISTRY}/web:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
+      - --cache-from=type=registry,ref=${_REGISTRY}/cache/web:buildcache
+      - --cache-to=type=registry,ref=${_REGISTRY}/cache/web:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
       - --file=apps/web/Dockerfile
       - --build-arg=VITE_API_URL=${_VITE_API_URL}
       - --build-arg=VITE_FIREBASE_API_KEY=${_VITE_FIREBASE_API_KEY}
@@ -170,7 +170,7 @@ steps:
         # Mismo builder que build-web (buildx-setup): reutiliza su caché local
         # de BuildKit, y la de Artifact Registry si la local no está.
         timeout 420 docker buildx build --builder=booster-cache --load \
-          --cache-from=type=registry,ref=${_REGISTRY}/web:buildcache \
+          --cache-from=type=registry,ref=${_REGISTRY}/cache/web:buildcache \
           --file=apps/web/Dockerfile --target=build \
           --build-arg=VITE_API_URL=${_VITE_API_URL} \
           --build-arg=VITE_FIREBASE_API_KEY=${_VITE_FIREBASE_API_KEY} \
@@ -209,8 +209,8 @@ steps:
       - build
       - --builder=booster-cache
       - --load
-      - --cache-from=type=registry,ref=${_REGISTRY}/telemetry-tcp-gateway:buildcache
-      - --cache-to=type=registry,ref=${_REGISTRY}/telemetry-tcp-gateway:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
+      - --cache-from=type=registry,ref=${_REGISTRY}/cache/telemetry-tcp-gateway:buildcache
+      - --cache-to=type=registry,ref=${_REGISTRY}/cache/telemetry-tcp-gateway:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
       - --file=apps/telemetry-tcp-gateway/Dockerfile
       - --tag=${_REGISTRY}/telemetry-tcp-gateway:${_COMMIT_SHA}
       - --tag=${_REGISTRY}/telemetry-tcp-gateway:latest
@@ -229,8 +229,8 @@ steps:
       - build
       - --builder=booster-cache
       - --load
-      - --cache-from=type=registry,ref=${_REGISTRY}/telemetry-processor:buildcache
-      - --cache-to=type=registry,ref=${_REGISTRY}/telemetry-processor:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
+      - --cache-from=type=registry,ref=${_REGISTRY}/cache/telemetry-processor:buildcache
+      - --cache-to=type=registry,ref=${_REGISTRY}/cache/telemetry-processor:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
       - --file=apps/telemetry-processor/Dockerfile
       - --tag=${_REGISTRY}/telemetry-processor:${_COMMIT_SHA}
       - --tag=${_REGISTRY}/telemetry-processor:latest
@@ -245,8 +245,8 @@ steps:
       - build
       - --builder=booster-cache
       - --load
-      - --cache-from=type=registry,ref=${_REGISTRY}/document-service:buildcache
-      - --cache-to=type=registry,ref=${_REGISTRY}/document-service:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
+      - --cache-from=type=registry,ref=${_REGISTRY}/cache/document-service:buildcache
+      - --cache-to=type=registry,ref=${_REGISTRY}/cache/document-service:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
       - --file=apps/document-service/Dockerfile
       - --tag=${_REGISTRY}/document-service:${_COMMIT_SHA}
       - --tag=${_REGISTRY}/document-service:latest
@@ -261,8 +261,8 @@ steps:
       - build
       - --builder=booster-cache
       - --load
-      - --cache-from=type=registry,ref=${_REGISTRY}/notification-service:buildcache
-      - --cache-to=type=registry,ref=${_REGISTRY}/notification-service:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
+      - --cache-from=type=registry,ref=${_REGISTRY}/cache/notification-service:buildcache
+      - --cache-to=type=registry,ref=${_REGISTRY}/cache/notification-service:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
       - --file=apps/notification-service/Dockerfile
       - --tag=${_REGISTRY}/notification-service:${_COMMIT_SHA}
       - --tag=${_REGISTRY}/notification-service:latest
@@ -277,8 +277,8 @@ steps:
       - build
       - --builder=booster-cache
       - --load
-      - --cache-from=type=registry,ref=${_REGISTRY}/matching-engine:buildcache
-      - --cache-to=type=registry,ref=${_REGISTRY}/matching-engine:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
+      - --cache-from=type=registry,ref=${_REGISTRY}/cache/matching-engine:buildcache
+      - --cache-to=type=registry,ref=${_REGISTRY}/cache/matching-engine:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
       - --file=apps/matching-engine/Dockerfile
       - --tag=${_REGISTRY}/matching-engine:${_COMMIT_SHA}
       - --tag=${_REGISTRY}/matching-engine:latest

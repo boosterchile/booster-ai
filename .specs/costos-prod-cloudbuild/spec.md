@@ -14,7 +14,7 @@ ociosa.
 
 1. `cloudbuild.production.yaml`: paso `buildx-setup` (builder `docker-container`,
    BuildKit v0.35.2 fijado por digest) y los 8 builds con `docker buildx build --load`
-   y caché `type=registry,mode=max` en `<imagen>:buildcache` (Artifact Registry).
+   y caché `type=registry,mode=max` en `cache/<imagen>:buildcache` (Artifact Registry).
    `upload-sourcemaps-web` usa el mismo builder.
 2. `infrastructure/cloudbuild.tf`: pool `e2-highmem-4` (4 vCPU, 32 GB, USD 0,0176/min).
    Mantiene los 32 GB (el OOM del gateway era de RAM).
