@@ -66,27 +66,48 @@ kilobytes, salvo la caché de combustible (un JSON por flota, ≤ 24 h).
 
 ## Plan de despliegue
 
-- **Fase 1 (este PR)**: código + migración + variable `almacen_efimero`
-  (default `redis`, sin cambio). Release normal → la migración crea la tabla.
-  Luego `almacen_efimero = "postgres"` + `terraform apply` (solo api y bot;
-  no toca telemetry-processor). Validar 24–48 h.
-- **Fase 2 (PR aparte, sobre esta)**: borrar `google_redis_instance`, la
-  versión del secret `redis-auth`, `REDIS_*` de Cloud Run, outputs, la variable
-  y la dependencia `ioredis` del bot. Apply.
+El api tiene el tráfico fijado por revisión (`traffic_managed_externally`): un
+apply crea una revisión con 0 % y la que sirve no cambia hasta el próximo
+release. Los demás servicios pasan a la revisión nueva en el apply. Por eso
+son tres PR y el orden importa.
+
+1. **Fase 1 (código, este PR)**: `ClienteKv`, adaptador Postgres, migración
+   0110, ruta interna del bot y variable `almacen_efimero` (default `redis`:
+   nada cambia). Merge → release (la migración crea la tabla al arrancar).
+2. **Cambio de backend**: `almacen_efimero = "postgres"` + apply. El bot pasa
+   en el acto (sus datos van al api, que guarda donde esté su backend). El api
+   pasa con el release siguiente. Validar 24–48 h (ver Verificación).
+3. **Fase 2 (desconectar)**: saca `REDIS_*` y el mount `REDIS_PASSWORD` de
+   todos los servicios; `ALMACEN_EFIMERO = "postgres"` fijo. Merge → apply →
+   release (la revisión del api que sirve queda sin Redis). Memorystore sigue
+   vivo: si algo falla, se vuelve atrás sin recrearlo.
+4. **Fase 3 (borrar)**: borra `google_redis_instance.main`, la versión del
+   secret `redis-auth`, outputs y variables. Solo con la revisión del api que
+   sirve ya sin `REDIS_PASSWORD`: si no, sus arranques en frío fallarían al no
+   encontrar la versión del secret. Merge → apply. Desde acá corre el ahorro.
+
+Durante el canary del release que cambia el backend del api (paso 2), las dos
+revisiones sirven a la vez con almacenes distintos: los límites quedan
+partidos (hasta ~2× de intentos por ≤ 30 min) y un ticket SSE emitido en una
+revisión no sirve en la otra (el chat cae al polling y reintenta). Para
+evitarlo, ese release puede promoverse directo al 100 %.
 
 ## Rollback
 
-- Fase 1: `almacen_efimero = "redis"` + apply (o `gcloud run services update
-  --update-env-vars ALMACEN_EFIMERO=redis` en api y bot). Los contadores
-  parten en cero, como tras un reinicio de Redis.
-- Fase 2: revertir el PR + apply recrea Memorystore (instancia nueva, ~10 min;
-  la CA y el auth string se derivan solos) y volver a `redis`.
+- Paso 2: `almacen_efimero = "redis"` + apply (y release para el api). Los
+  contadores parten en cero, como tras un reinicio de Redis.
+- Fase 2: revertir el PR + apply + release.
+- Fase 3: revertir el PR + apply recrea Memorystore (instancia nueva, ~10 min;
+  host, CA y auth string se derivan solos) + fase 2 revertida.
+- La tabla `almacen_efimero` puede quedarse: vacía no molesta.
 
 ## Fuera de alcance
 
-- telemetry-processor: código intacto. La fase 2 sí le cambia env (`REDIS_*`
-  salen de `common_env_vars`), lo que rota su revisión una vez, igual que en
-  cada release; Pub/Sub reentrega lo no confirmado, sin pérdida.
+- telemetry-processor: código intacto (no usa Redis). Fase 1 no lo toca. La
+  fase 2 le saca `REDIS_*` del env, lo que rota su revisión una vez, igual que
+  cada release; Pub/Sub (StreamingPull) reentrega lo no confirmado, sin
+  pérdida. Conviene hacer ese apply en horario de poco tráfico y mirar
+  `telemetry_consumer_stalled_p1`.
 - Cloud SQL tier, GKE, LB.
 - `iam.tf` (permiso `redis.instances.getAuthString` del rol de drift) y el
   contenedor del secret `redis-auth` en `security.tf`: archivos protegidos,
