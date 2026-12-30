@@ -286,6 +286,11 @@ export const ROUTE_CLASSIFICATION: Record<string, RouteClassificationEntry> = {
     category: 'INTERNAL',
     rationale: 'service-to-service: OIDC SA authMiddleware (ALLOWED_CALLER_SA).',
   },
+  createInternalAlmacenBotRoutes: {
+    category: 'INTERNAL',
+    rationale:
+      'service-to-service: OIDC SA authMiddleware (ALLOWED_CALLER_SA), igual que /trip-requests. Almacén efímero del bot (.specs/retiro-memorystore); solo claves bot:.',
+  },
   createAdminJobsRoutes: {
     category: 'INTERNAL',
     rationale: 'cron: Cloud Scheduler OIDC (cronAuthMiddleware, INTERNAL_CRON_CALLER_SA).',
