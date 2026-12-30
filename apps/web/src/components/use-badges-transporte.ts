@@ -5,6 +5,7 @@ import {
   fetchOfertasPendientes,
 } from '../lib/consultas-transportista.js';
 import { useEmpresaScope } from '../lib/empresa-activa.js';
+import { esErrorDeRed } from '../lib/error-de-red.js';
 
 export interface BadgeNav {
   n: number;
@@ -23,6 +24,19 @@ export function contarSinConductor(filas: readonly { driver: unknown; status: st
 /** La cifra de documentos pendientes, la misma de Flota, el Inicio y Cumplimiento. */
 function contarPendientes(data: { resumen: { total_pendientes: number } }): number {
   return data.resumen.total_pendientes;
+}
+
+/** Reintentos ante un corte de red: los conteos del menú no merecen más. */
+export const REINTENTOS_RED_BADGES = 2;
+
+/**
+ * Solo un error de red se reintenta, y a lo más `REINTENTOS_RED_BADGES` veces
+ * (con la espera exponencial por defecto de TanStack Query: 1 s, 2 s). Una
+ * respuesta HTTP de error o una respuesta inválida no se reintenta: repetirla
+ * da lo mismo y el error tiene que verse.
+ */
+export function reintentarBadge(failureCount: number, error: unknown): boolean {
+  return esErrorDeRed(error) && failureCount < REINTENTOS_RED_BADGES;
 }
 
 function badge(n: number | undefined, tono: BadgeNav['tono']): BadgeNav | null {
@@ -48,7 +62,7 @@ export function useBadgesTransporte(enabled: boolean): {
     queryFn: () => fetchOfertasPendientes(scope.init),
     select: contarOfertas,
     enabled,
-    retry: false,
+    retry: reintentarBadge,
     staleTime: 15_000,
   });
 
@@ -57,7 +71,7 @@ export function useBadgesTransporte(enabled: boolean): {
     queryFn: () => fetchAsignaciones(scope.init),
     select: contarSinConductor,
     enabled,
-    retry: false,
+    retry: reintentarBadge,
   });
 
   const cumplimientoQ = useQuery({
@@ -65,7 +79,7 @@ export function useBadgesTransporte(enabled: boolean): {
     queryFn: () => fetchCumplimiento(scope.init),
     select: contarPendientes,
     enabled,
-    retry: false,
+    retry: reintentarBadge,
   });
 
   return {

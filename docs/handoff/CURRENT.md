@@ -38,7 +38,7 @@ Contrato: `CLAUDE.md`. Operación de prod, staging y releases recientes: [`opera
 | Entrar como un usuario: regla única | código, PR en borrador | visto para fusionar | [estado](../../.specs/entrar-como-usuario-regla-personal/estado.md) |
 | Aprovechar el Teltonika | entregas 1 a 3 en main; 4 (mantenciones) y 5 (alertas) en código | nada | [estado](../../.specs/aprovechar-teltonika/estado.md) |
 | Programa TRL 10 | 11 de 30 criterios | E2 a E8 | [estado](../../.specs/trl10/estado.md) |
-| Sentry por entorno | main, en solicitud de release | aprobar el deploy | [estado](../../.specs/sentry-entorno-staging/estado.md) |
+| Sentry: ruido de red y sourcemaps | main al fusionar | aprobar el release | [estado](../../.specs/sentry-ruido-red-y-sourcemaps/estado.md) |
 
 ## Esperan al PO
 

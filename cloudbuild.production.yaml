@@ -151,6 +151,9 @@ steps:
   # proyecto javascript-react). Los .map viven SOLO en la stage `build` del
   # Dockerfile (apartados del runtime image); se extraen reusando la caché
   # de BuildKit que dejó build-web en el builder booster-cache. Sin token o sin DSN: skip explícito, exit 0.
+  # Los .js que se suben salen de la imagen publicada (web:${_COMMIT_SHA},
+  # cargada por build-web), no del rebuild: solo sube los .map cuyo .js
+  # existe tal cual en esa imagen, y avisa si el rebuild no calza.
   - id: upload-sourcemaps-web
     name: gcr.io/cloud-builders/docker@sha256:fbc05705e6f24467e40ae8a4097ab9b8fae1116551f838fa2c55f4367427fc36
     entrypoint: bash
@@ -159,7 +162,7 @@ steps:
       - |
         # OPS-SENTRY-NOBLOCK: cualquier fallo de Sentry (504, token inválido,
         # cuelgue) sale 0 con WARNING; el build y el deploy siguen.
-        trap 'echo "WARNING: [sourcemaps] subida de sourcemaps saltada (exit $$?); re-subir con: docker run --rm -v <dir>:/work -e SENTRY_AUTH_TOKEN=<token> getsentry/sentry-cli:2 sourcemaps upload --org=booster-chile --project=javascript-react --release=${_COMMIT_SHA} --url-prefix=~/assets /work/sourcemaps-web /work/dist-web/assets (ver PR OPS-SENTRY-NOBLOCK)"; exit 0' ERR
+        trap 'echo "WARNING: [sourcemaps] subida de sourcemaps saltada (exit $$?); re-subir con: docker run --rm -v <dir>:/work -e SENTRY_AUTH_TOKEN=<token> getsentry/sentry-cli:2 sourcemaps upload --org=booster-chile --project=javascript-react --release=${_COMMIT_SHA} --url-prefix=~/assets /work/sourcemaps-upload (ver PR OPS-SENTRY-NOBLOCK)"; exit 0' ERR
         set -eEuo pipefail
         TOKEN=$$(cat /workspace/.sentry-token 2>/dev/null || true)
         if [ -z "$$TOKEN" ] || [ -z "${_VITE_SENTRY_DSN}" ]; then
@@ -188,13 +191,35 @@ steps:
           -t web-build-stage .
         docker create --name webbuild web-build-stage
         docker cp webbuild:/app/sourcemaps ./sourcemaps-web
-        docker cp webbuild:/app/apps/web/dist ./dist-web
         docker rm webbuild
+        # Los .js publicados: los de la imagen que se despliega, no los del rebuild.
+        docker create --name webruntime ${_REGISTRY}/web:${_COMMIT_SHA}
+        docker cp webruntime:/usr/share/nginx/html ./dist-web
+        docker rm webruntime
+        mkdir -p ./sourcemaps-upload
+        PUBLICADOS=0
+        CON_MAPA=0
+        for js in ./dist-web/assets/*.js; do
+          PUBLICADOS=$$((PUBLICADOS + 1))
+          nombre=$$(basename "$$js")
+          if [ -f "./sourcemaps-web/$$nombre.map" ]; then
+            cp "$$js" "./sourcemaps-web/$$nombre.map" ./sourcemaps-upload/
+            CON_MAPA=$$((CON_MAPA + 1))
+          fi
+        done
+        echo "[sourcemaps] $$CON_MAPA de $$PUBLICADOS .js publicados tienen su .map del mismo build"
+        if [ "$$CON_MAPA" -lt "$$PUBLICADOS" ]; then
+          echo "WARNING: [sourcemaps] el rebuild no calza con la imagen publicada; los .js sin .map quedan minificados en Sentry"
+        fi
+        if [ "$$CON_MAPA" -eq 0 ]; then
+          echo "WARNING: [sourcemaps] ningún .map calza con la imagen publicada — no se sube nada"
+          exit 0
+        fi
         timeout 150 docker run --rm --init -v /workspace:/work -e SENTRY_AUTH_TOKEN="$$TOKEN" \
           getsentry/sentry-cli:2@sha256:2a60d341709d8ae040b842556c66f98443cc6d59101cab751f9811f3a1df9362 \
           sourcemaps upload --org=booster-chile --project=javascript-react \
           --release=${_COMMIT_SHA} --url-prefix='~/assets' \
-          /work/sourcemaps-web /work/dist-web/assets
+          /work/sourcemaps-upload
     allowFailure: true
     # 600s: margen para el docker build (79-389s); el corte a Sentry es el timeout 150.
     timeout: 600s

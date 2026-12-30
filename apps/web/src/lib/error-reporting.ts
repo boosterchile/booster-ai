@@ -1,7 +1,8 @@
 import * as Sentry from '@sentry/react';
 import type { BrowserOptions, ErrorEvent, EventHint } from '@sentry/react';
 import { env } from './env.js';
-import { setLoggerErrorSink } from './logger.js';
+import { esErrorDeRed } from './error-de-red.js';
+import { logger, setLoggerErrorSink } from './logger.js';
 
 /**
  * Sink de errores client-side — implementación de ADR-074
@@ -267,9 +268,19 @@ export function initErrorReporting(): void {
 /**
  * Punto único de captura de los 4 wirings. Sin cliente activo: no-op.
  * Si el error trae un diagnóstico (ADR-101), lo adjunta como contexto.
+ *
+ * Un error de red transitorio (`esErrorDeRed`: `Failed to fetch`,
+ * `Load failed`, `NetworkError…`, `AbortError`) no va a Sentry: el API no
+ * llegó a contestar y no hay nada que corregir en el código. Queda como
+ * aviso en la consola. Los errores HTTP (`ApiError`) y de validación de la
+ * respuesta sí se informan.
  */
 export function reportError(error: unknown): void {
   if (!Sentry.getClient()) {
+    return;
+  }
+  if (esErrorDeRed(error)) {
+    logger.warn({ err: error }, 'error de red transitorio: no se informa a Sentry');
     return;
   }
   try {

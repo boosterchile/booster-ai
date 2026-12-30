@@ -7,6 +7,7 @@ import { sincronizarEmpresaEntrePestanas } from './lib/empresa-entre-pestanas.js
 import { initErrorReporting, reportError } from './lib/error-reporting.js';
 import { logger } from './lib/logger.js';
 import { installPwaUpdate } from './lib/pwa-update.js';
+import { registrarServiceWorker } from './lib/registrar-service-worker.js';
 import { router } from './router.js';
 import './styles.css';
 
@@ -20,8 +21,17 @@ initAccent();
 initErrorReporting();
 // El SW hace skipWaiting + clients.claim. Esta pestaña se recarga una vez
 // en controllerchange y contesta el ping para que el SW no navegue además.
-// registerSW.js (vite-plugin-pwa, autoUpdate) sigue registrando el worker.
+// El worker lo registra `registrarServiceWorker` (no el registerSW.js de
+// vite-plugin-pwa), solo en el build y nunca con la IP como host.
 if ('serviceWorker' in navigator) {
+  if (import.meta.env.PROD) {
+    registrarServiceWorker({
+      serviceWorker: navigator.serviceWorker,
+      hostname: window.location.hostname,
+      ventana: window,
+      report: (error) => reportError(error),
+    });
+  }
   installPwaUpdate({
     serviceWorker: navigator.serviceWorker,
     reply: (message) => {

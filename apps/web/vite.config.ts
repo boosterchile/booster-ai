@@ -24,7 +24,9 @@ export default defineConfig({
       srcDir: 'src',
       filename: 'sw.ts',
       registerType: 'autoUpdate',
-      injectRegister: 'auto',
+      // El registro lo hace src/lib/registrar-service-worker.ts desde
+      // main.tsx: mismo /sw.js y scope /, pero no con la IP como host.
+      injectRegister: false,
       injectManifest: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         // SDK de Picovoice (~3,5 MB con el WASM embebido, ADR-036/T10-22):

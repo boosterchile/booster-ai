@@ -10,6 +10,9 @@ vi.mock('./env.js', () => ({
   },
 }));
 
+// `api-client` (ApiError) arrastra Firebase: sin config real no inicializa.
+vi.mock('./firebase.js', () => ({ firebaseAuth: { currentUser: null } }));
+
 const { buildSentryOptions, initErrorReporting, reportError, scrubEvent } = await import(
   './error-reporting.js'
 );
@@ -421,6 +424,33 @@ describe('aceptación: crash tipo LatLngBounds bajo el router', () => {
         expect(['filename', 'function', 'lineno', 'colno']).toContain(k);
       }
     }
+  });
+
+  it('un error de red transitorio no llega a Sentry (Chrome, Safari, Firefox, abort)', async () => {
+    reportError(new TypeError('Failed to fetch'));
+    reportError(new TypeError('Load failed'));
+    reportError(new TypeError('NetworkError when attempting to fetch resource.'));
+    reportError(new DOMException('The user aborted a request.', 'AbortError'));
+    await Sentry.flush(2000);
+
+    expect(extraerEventos()).toHaveLength(0);
+  });
+
+  it('un error HTTP del API (ApiError 500) sí llega a Sentry', async () => {
+    const { ApiError } = await import('./api-client.js');
+    reportError(new ApiError(500, 'internal_error', null));
+    await Sentry.flush(2000);
+
+    const eventos = extraerEventos();
+    expect(eventos).toHaveLength(1);
+    expect(eventos[0]?.exception?.values?.[0]?.type).toBe('ApiError');
+  });
+
+  it('un TypeError que no es de red sí llega a Sentry', async () => {
+    reportError(new TypeError("Cannot read properties of undefined (reading 'offers')"));
+    await Sentry.flush(2000);
+
+    expect(extraerEventos()).toHaveLength(1);
   });
 
   it('ADR-101: un Error común llega sin contexto de diagnóstico', async () => {
