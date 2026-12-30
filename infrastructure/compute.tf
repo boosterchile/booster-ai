@@ -460,7 +460,9 @@ module "service_api" {
     } : {},
   )
 
-  vpc_connector = google_vpc_access_connector.serverless.id
+  # Direct VPC egress (sin connector): ver google_vpc_access_connector.serverless en data.tf.
+  vpc_network    = google_compute_network.vpc.name
+  vpc_subnetwork = google_compute_subnetwork.private.name
 
   # Público para que el browser pueda hacer preflight OPTIONS desde la PWA
   # (los CORS preflight no llevan Authorization header — Cloud Run sin
@@ -577,7 +579,9 @@ module "service_matching_engine" {
   })
   secrets = local.common_secrets
 
-  vpc_connector = google_vpc_access_connector.serverless.id
+  # Direct VPC egress (sin connector): ver google_vpc_access_connector.serverless en data.tf.
+  vpc_network    = google_compute_network.vpc.name
+  vpc_subnetwork = google_compute_subnetwork.private.name
 
   public = false
 
@@ -646,7 +650,9 @@ module "service_telemetry_processor" {
   })
   secrets = local.common_secrets
 
-  vpc_connector = google_vpc_access_connector.serverless.id
+  # Direct VPC egress (sin connector): ver google_vpc_access_connector.serverless en data.tf.
+  vpc_network    = google_compute_network.vpc.name
+  vpc_subnetwork = google_compute_subnetwork.private.name
 
   public = false
 
@@ -796,7 +802,9 @@ module "service_whatsapp_bot" {
 
   # Necesario para llegar a Redis (172.25.0.4) que vive en VPC privado.
   # Sin esto, las conexiones a Memorystore Redis fallan con ETIMEDOUT.
-  vpc_connector = google_vpc_access_connector.serverless.id
+  # Direct VPC egress (sin connector): ver google_vpc_access_connector.serverless en data.tf.
+  vpc_network    = google_compute_network.vpc.name
+  vpc_subnetwork = google_compute_subnetwork.private.name
 
   public = true # webhook público — Twilio postea sin IAM; el bot valida X-Twilio-Signature
 
@@ -861,9 +869,11 @@ module "service_document" {
   # quedan para evaluación/destrucción en F4 (recepción de DTE de terceros).
   secrets = local.common_secrets
 
-  # T10-21: Cloud SQL es IP privada; sin el connector el worker no reclama ni
-  # persiste ninguna fila (mismo connector que api y telemetry-processor).
-  vpc_connector = google_vpc_access_connector.serverless.id
+  # T10-21: Cloud SQL es IP privada; sin salida a la VPC el worker no reclama
+  # ni persiste ninguna fila (misma salida que api y telemetry-processor).
+  # Direct VPC egress (sin connector): ver google_vpc_access_connector.serverless en data.tf.
+  vpc_network    = google_compute_network.vpc.name
+  vpc_subnetwork = google_compute_subnetwork.private.name
 
   # public=false: Cloud Run IAM exige el OIDC del push (run.invoker solo para
   # document-push-invoker, messaging.tf) antes de que el request llegue al
