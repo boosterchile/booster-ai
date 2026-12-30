@@ -684,22 +684,11 @@ variable "tfstate_bucket" {
 
   # El state de prod guarda la contraseña de la base. Fuera de prod, este
   # bucket recibe bindings de identidades del entorno (SA de drift): nunca
-  # puede ser el de prod. Ver tfstate-staging.tf.
+  # puede ser el de prod.
   validation {
     condition     = var.environment == "prod" || var.tfstate_bucket != "booster-ai-tfstate-494222"
     error_message = "Fuera de prod, tfstate_bucket no puede ser el bucket de state de prod (booster-ai-tfstate-494222). Usa el bucket propio del entorno."
   }
-}
-
-variable "staging_nameservers" {
-  description = <<-EOT
-    Solo en prod: nameservers de la zona DNS del proyecto de staging
-    (output `dns_zone_name_servers` del apply de staging). Si no está vacío, prod
-    delega `staging.<domain>` a esa zona con un registro NS. Vacío = sin
-    delegación (staging aún no existe).
-  EOT
-  type        = list(string)
-  default     = []
 }
 
 # ---------------------------------------------------------------------------

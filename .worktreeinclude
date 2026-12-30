@@ -1,4 +1,3 @@
 # Archivos ignorados por git que Claude Code copia a cada worktree que crea (claude -w).
 apps/web/.env
 infrastructure/terraform.tfvars
-infrastructure/environments/staging/terraform.tfvars

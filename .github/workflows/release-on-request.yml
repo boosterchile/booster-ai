@@ -20,9 +20,8 @@ name: Release on request
 #      ni de este workflow en curso. Es una comprobación, no un lock: dos
 #      aprobaciones en el mismo instante pueden pasarla las dos.
 #
-# Antes del gate humano, `verificar-staging` exige que el E2E de staging
-# (`e2e-staging.yml`, disparado tras `release-staging.yml`) haya pasado sobre
-# este mismo commit. La aprobación solo se pide con staging probado.
+# Staging se retiró en diciembre de 2026 (docs/retiro-staging-2026-12.md):
+# la aprobación de prod ya no espera un E2E de staging sobre el commit.
 #
 # Diferencia declarada con `release.yml`: acá no corre `version-or-publish`
 # (Changesets). Ese job necesita `contents: write` y `pull-requests: write`,
@@ -96,47 +95,9 @@ jobs:
             echo "hay_solicitud=false" >> "$GITHUB_OUTPUT"
           fi
 
-  verificar-staging:
-    name: E2E de staging verde sobre este commit
-    needs: validar-solicitud
-    if: needs.validar-solicitud.outputs.hay_solicitud == 'true'
-    runs-on: ubuntu-latest
-    # El deploy a staging puede tardar hasta 75 min y el E2E hasta 30.
-    timeout-minutes: 120
-    steps:
-      - name: Esperar el E2E de staging de este commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          # e2e-staging.yml titula cada run con el commit que prueba.
-          for i in $(seq 1 110); do
-            run=$(gh api "repos/${REPO}/actions/workflows/e2e-staging.yml/runs?event=workflow_run&per_page=30" \
-              --jq "[.workflow_runs[] | select(.display_title == \"E2E Staging ${SHA}\")][0] // empty | \"\(.status) \(.conclusion) \(.html_url)\"")
-            if [ -n "$run" ]; then
-              read -r estado conclusion url <<<"$run"
-              echo "intento $i/110: ${estado} ${conclusion} ${url}"
-              if [ "$estado" = "completed" ]; then
-                if [ "$conclusion" = "success" ]; then
-                  echo "✓ E2E de staging verde sobre ${SHA}"
-                  exit 0
-                fi
-                echo "::error::El E2E de staging sobre ${SHA} terminó en '${conclusion}' (${url}). No se pide la aprobación de prod."
-                exit 1
-              fi
-            else
-              echo "intento $i/110: aún no hay E2E de staging para ${SHA}"
-            fi
-            sleep 60
-          done
-          echo "::error::No hubo E2E de staging verde sobre ${SHA} en 110 min. Si el deploy a staging de este commit se canceló o falló, revisa release-staging.yml y pide el release sobre un commit que haya pasado por staging. Staging despliega de noche, con cada solicitud de release y a mano (ADR-099): para un dispatch manual sobre un commit que aún no pasó por staging, lanza antes «Deploy staging» a mano sobre main."
-          exit 1
-
   deploy-production:
     name: Deploy to production (on request)
-    needs: [validar-solicitud, verificar-staging]
+    needs: [validar-solicitud]
     if: needs.validar-solicitud.outputs.hay_solicitud == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 130
@@ -239,7 +200,7 @@ jobs:
           echo "✓ Sin otros deploys a prod en curso"
       - name: Trigger Cloud Build (production)
         run: |
-          # Bucket de fuentes explícito (cloudbuild.tf), como release-staging.yml.
+          # Bucket de fuentes explícito (cloudbuild.tf).
           # Con el bucket por defecto gcloud además lista los buckets del
           # proyecto (storage.buckets.list) para comprobar a quién pertenece, y
           # github-deployer ya no tiene permisos de Storage a nivel de proyecto

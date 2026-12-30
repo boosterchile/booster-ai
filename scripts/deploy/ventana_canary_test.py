@@ -93,12 +93,12 @@ class PipelineTest(unittest.TestCase):
         self.assertIn("f'{consulta}s'", verify)
         self.assertNotIn('timedelta(minutes=30)', verify)
 
-    def test_solo_staging_pasa_la_ventana(self) -> None:
+    def test_prod_no_pasa_la_ventana(self) -> None:
+        # Staging (el único que pasaba 0) se retiró en dic 2026
+        # (docs/retiro-staging-2026-12.md); prod usa siempre el default.
         for nombre in ('release.yml', 'release-on-request.yml'):
             with self.subTest(workflow=nombre):
                 self.assertNotIn('_CANARY_WINDOW_SECONDS', (WORKFLOWS / nombre).read_text(encoding='utf-8'))
-        staging = (WORKFLOWS / 'release-staging.yml').read_text(encoding='utf-8')
-        self.assertIn('subs+=",_CANARY_WINDOW_SECONDS=0"', staging)
 
     def test_sin_sustituciones_que_se_descartaron(self) -> None:
         # El processor de staging en 0 quedó como propuesta (informe §4.3).

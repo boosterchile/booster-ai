@@ -55,7 +55,6 @@ Cada entrega declara el nivel que alcanzó, y solo el que tiene evidencia:
 
 - **código**: `pnpm run ci` corrido en el momento, salida en el PR, y una revisión independiente del cambio (`/code-review` o un subagente que no lo escribió) contra la spec. Cada hallazgo queda corregido o respondido en el PR.
 - **main**: PR fusionado con todos los checks en verde (commit).
-- **staging**: `release-staging` en verde y la prueba de la spec pasada en staging.
 - **prod**: release terminado y el criterio de aceptación comprobado con un dato real.
 
 «En prod sin ver» no es terminado: queda como pendiente con nombre y con quién lo verifica. Sin placeholders ni `TODO`; ningún `catch` traga errores. Un test que no puede fallar (mock de lo que se prueba, selector que ya no existe) no es evidencia.
