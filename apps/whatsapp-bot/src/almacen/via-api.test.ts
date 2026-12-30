@@ -11,7 +11,7 @@ vi.mock('google-auth-library', () => ({
 const logger = { warn: vi.fn() } as unknown as Logger;
 
 function crear(respuestas: Array<{ status: number; data: unknown }>) {
-  const request = vi.fn(async () => respuestas.shift() ?? { status: 500, data: {} });
+  const request = vi.fn(async (_p: unknown) => respuestas.shift() ?? { status: 500, data: {} });
   const cliente = { request } as unknown as ClienteOidc;
   const almacen = new AlmacenBotViaApi({
     apiUrl: 'https://api.test',
