@@ -9,10 +9,10 @@
 # subnet privada de NUESTRO VPC (range 10.x.0.0/24 reservado) y pueden
 # alcanzar el GKE control plane via authorized network.
 #
-# Costo aproximado:
-#   - e2-standard-2 (2 vCPU, 8GB) en southamerica-west1
-#   - $0.080/hr * uso real ~ 50hr/mo (asumiendo 100min/dia builds)
-#   - ~$5-10/mo
+# Costo: precio de lista de private pools por minuto de build
+# (https://cloud.google.com/build/pricing): e2-highmem-4 USD 0,0176/min
+# (antes e2-standard-8, USD 0,024/min). Un release de prod dura ~65-70 min,
+# 30 de ellos en la ventana del canary.
 #
 # Tradeoff: builds dentro del pool tienen acceso al VPC interno (Cloud SQL
 # privada, Redis, Pub/Sub) — ya no necesitan VPC connector aparte para tests
@@ -24,10 +24,13 @@ resource "google_cloudbuild_worker_pool" "production" {
   location = var.region
 
   worker_config {
-    # e2-standard-8 (8 vCPU, 32GB). El build de telemetry-tcp-gateway
-    # cayo con exit 137 (falta de memoria) en e2-standard-2 (2 vCPU, 8GB).
-    # Sube la RAM; no es un ajuste porque el build sea CPU-bound.
-    machine_type = "e2-standard-8"
+    # e2-highmem-4 (4 vCPU, 32GB). El build de telemetry-tcp-gateway
+    # cayo con exit 137 (falta de memoria) en e2-standard-2 (2 vCPU, 8GB) y
+    # se subio a e2-standard-8 (8 vCPU, 32GB) por la RAM, no por CPU.
+    # highmem-4 conserva los 32GB con la mitad de vCPU y cuesta 27% menos
+    # por minuto. Los builds van con cache de capas (cloudbuild.production.yaml,
+    # buildx-setup), asi que la menor CPU pesa menos en el tramo de build.
+    machine_type = "e2-highmem-4"
 
     # Disk default 100GB es suficiente para cache + intermediate layers de
     # los 6 servicios buildeados en paralelo en cloudbuild.production.yaml.
