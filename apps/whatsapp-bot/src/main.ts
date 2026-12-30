@@ -1,10 +1,12 @@
-import { buildRedisTlsOptions } from '@booster-ai/config';
+import { buildRedisTlsOptions, resolverAlmacenEfimero } from '@booster-ai/config';
 import { createLogger, registrarErroresNoControlados } from '@booster-ai/logger';
 import { TwilioWhatsAppClient } from '@booster-ai/whatsapp-client';
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { secureHeaders } from 'hono/secure-headers';
 import Redis from 'ioredis';
+import type { AlmacenBot } from './almacen/tipos.js';
+import { AlmacenBotViaApi } from './almacen/via-api.js';
 import { config } from './config.js';
 import { ConversationStore } from './conversation/store.js';
 import { healthRouter } from './routes/health.js';
@@ -20,39 +22,51 @@ const logger = createLogger({
 // T10-16: fallas no controladas → fatal con stack → Error Reporting.
 registrarErroresNoControlados(logger);
 
-// Redis client compartido — conversation store + futuras features (rate limit,
-// dedup de mensajes Twilio, etc.). Modo lazy connect para que el startup probe
-// del Cloud Run no se bloquee si Redis arranca lento.
+// Almacén del bot: sesiones de conversación + dedupe de webhooks de Twilio.
+// `ALMACEN_EFIMERO` elige (.specs/retiro-memorystore): `postgres` = vía
+// `POST /internal/almacen-bot` del api (que guarda en Cloud SQL; el bot no
+// llega a la base), `redis` = Memorystore como antes.
 //
-// TLS: Memorystore (SERVER_AUTHENTICATION) presenta cert firmado por una CA
-// privada por-instancia. `buildRedisTlsOptions` pinnea esa CA (REDIS_CA_CERT) y
-// mantiene la validación de cadena — NO se usa rejectUnauthorized:false. Misma
+// Redis: lazy connect no, pero con retryStrategy para que el startup no se
+// caiga si Memorystore arranca lento. TLS: `buildRedisTlsOptions` pinnea la CA
+// privada de Memorystore (REDIS_CA_CERT) sin rejectUnauthorized:false. Misma
 // postura que apps/api. Ver packages/config/src/redis-tls.ts.
-const redisTls = buildRedisTlsOptions({
-  tls: config.REDIS_TLS,
-  caCert: config.REDIS_CA_CERT,
-  requireCa: config.NODE_ENV === 'production',
-});
-const redis = new Redis({
-  host: config.REDIS_HOST,
-  port: config.REDIS_PORT,
-  password: config.REDIS_PASSWORD,
-  ...(redisTls ? { tls: redisTls } : {}),
-  // Reintentar conexión con backoff exponencial — sin esto, una caída de Redis
-  // tira el proceso entero.
-  retryStrategy: (times) => Math.min(times * 200, 2000),
-  maxRetriesPerRequest: 3,
-  lazyConnect: false,
-});
-
-redis.on('error', (err) => {
-  // Loggear pero no crashear — los handlers del bot manejan errores de Redis
-  // localmente. Si Redis se cae, las conversaciones nuevas fallan pero el bot
-  // sigue serving (puede responder con mensaje de error gracioso).
-  logger.error({ err }, 'redis connection error');
-});
-
-redis.on('connect', () => logger.info('redis connected'));
+const backendAlmacen = resolverAlmacenEfimero(config);
+let redis: Redis | null = null;
+let almacen: AlmacenBot;
+if (backendAlmacen === 'postgres') {
+  almacen = new AlmacenBotViaApi({
+    apiUrl: config.API_URL,
+    audience: config.API_OIDC_AUDIENCE,
+    logger,
+  });
+} else {
+  const redisTls = buildRedisTlsOptions({
+    tls: config.REDIS_TLS,
+    caCert: config.REDIS_CA_CERT,
+    requireCa: config.NODE_ENV === 'production',
+  });
+  redis = new Redis({
+    ...(config.REDIS_HOST ? { host: config.REDIS_HOST } : {}),
+    port: config.REDIS_PORT,
+    ...(config.REDIS_PASSWORD ? { password: config.REDIS_PASSWORD } : {}),
+    ...(redisTls ? { tls: redisTls } : {}),
+    // Reintentar conexión con backoff exponencial — sin esto, una caída de Redis
+    // tira el proceso entero.
+    retryStrategy: (times) => Math.min(times * 200, 2000),
+    maxRetriesPerRequest: 3,
+    lazyConnect: false,
+  });
+  redis.on('error', (err) => {
+    // Loggear pero no crashear — los handlers del bot manejan errores de Redis
+    // localmente. Si Redis se cae, las conversaciones nuevas fallan pero el bot
+    // sigue serving (puede responder con mensaje de error gracioso).
+    logger.error({ err }, 'redis connection error');
+  });
+  redis.on('connect', () => logger.info('redis connected'));
+  almacen = redis;
+}
+logger.info({ backend: backendAlmacen }, 'almacen-bot: backend elegido');
 
 const whatsAppClient = new TwilioWhatsAppClient({
   accountSid: config.TWILIO_ACCOUNT_SID,
@@ -67,7 +81,7 @@ const apiClient = new ApiClient({
   logger,
 });
 
-const store = new ConversationStore(redis, config.CONVERSATION_TTL_MS, logger);
+const store = new ConversationStore(almacen, config.CONVERSATION_TTL_MS, logger);
 
 const app = new Hono();
 
@@ -95,7 +109,7 @@ app.route(
     store,
     whatsAppClient,
     apiClient,
-    redis,
+    redis: almacen,
     authToken: config.TWILIO_AUTH_TOKEN,
     webhookUrl: config.TWILIO_WEBHOOK_URL,
     statusWebhookUrl: config.TWILIO_STATUS_CALLBACK_URL,
@@ -125,6 +139,9 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     logger.info({ signal }, 'shutdown signal received');
     server.close(() => {
       // Cerrar Redis después del HTTP server para drenar requests in-flight.
+      if (!redis) {
+        process.exit(0);
+      }
       redis.quit().finally(() => process.exit(0));
     });
   });

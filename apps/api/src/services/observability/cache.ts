@@ -1,6 +1,7 @@
 import { buildRedisTlsOptions } from '@booster-ai/config';
 import type { Logger } from '@booster-ai/logger';
 import Redis from 'ioredis';
+import type { ClienteKv } from '../almacen-efimero/tipos.js';
 
 /**
  * Wrapper Redis con TTL para cachear queries caras del Observability
@@ -29,8 +30,14 @@ import Redis from 'ioredis';
 const KEY_PREFIX = 'obs:';
 
 export interface ObservabilityCacheOpts {
-  host: string;
-  port: number;
+  /**
+   * Almacén efímero ya creado por el server (Postgres o Redis, ver
+   * `.specs/retiro-memorystore`). Si viene, se usa y no se abre conexión
+   * propia; `close()` no lo cierra porque lo comparte el proceso.
+   */
+  cliente?: ClienteKv | undefined;
+  host?: string | undefined;
+  port?: number | undefined;
   password?: string | undefined;
   tls?: boolean | undefined;
   /** PEM del server CA de Memorystore. Ver apps/api/src/lib/redis-tls.ts. */
@@ -39,15 +46,21 @@ export interface ObservabilityCacheOpts {
 }
 
 export class ObservabilityCache {
-  private readonly redis: Redis;
+  private readonly redis: ClienteKv;
+  private readonly propia: Redis | null;
   private readonly logger: Logger;
 
   constructor(opts: ObservabilityCacheOpts) {
     this.logger = opts.logger;
+    if (opts.cliente) {
+      this.redis = opts.cliente;
+      this.propia = null;
+      return;
+    }
     const tlsOptions = buildRedisTlsOptions({ tls: opts.tls ?? false, caCert: opts.tlsCa });
-    this.redis = new Redis({
-      host: opts.host,
-      port: opts.port,
+    const propia = new Redis({
+      ...(opts.host ? { host: opts.host } : {}),
+      ...(opts.port ? { port: opts.port } : {}),
       ...(opts.password ? { password: opts.password } : {}),
       ...(tlsOptions ? { tls: tlsOptions } : {}),
       // No reintentos infinitos — si Redis cae, el cache "miss" se vuelve
@@ -58,10 +71,12 @@ export class ObservabilityCache {
       lazyConnect: true,
     });
 
-    this.redis.on('error', (err) => {
+    propia.on('error', (err) => {
       // No spam: 1 log por minuto.
       this.logger.warn({ err: err.message }, 'observability cache: Redis error');
     });
+    this.redis = propia;
+    this.propia = propia;
   }
 
   /**
@@ -125,6 +140,6 @@ export class ObservabilityCache {
    * Cierra la conexión Redis. Solo en shutdown del proceso.
    */
   async close(): Promise<void> {
-    await this.redis.quit();
+    await this.propia?.quit();
   }
 }

@@ -209,6 +209,22 @@ variable "redis_memory_gb" {
   default     = 1
 }
 
+# Backend del almacén efímero del api y del bot (.specs/retiro-memorystore):
+# límites de intentos, tickets del SSE, dedupe, cachés y sesiones del bot.
+# "redis" = Memorystore (como hasta ahora); "postgres" = tabla UNLOGGED
+# `almacen_efimero` en Cloud SQL (el bot pasa por el api). Fase 1: queda en
+# "redis" y se cambia a "postgres" con un apply, ya desplegado el código. Fase 2:
+# se borra Memorystore y esta variable.
+variable "almacen_efimero" {
+  description = "Backend del almacén efímero: redis o postgres"
+  type        = string
+  default     = "redis"
+  validation {
+    condition     = contains(["redis", "postgres"], var.almacen_efimero)
+    error_message = "almacen_efimero debe ser \"redis\" o \"postgres\"."
+  }
+}
+
 # -----------------------------------------------------------------------------
 # T3 SEC-001 — Migration ordering gating
 # -----------------------------------------------------------------------------

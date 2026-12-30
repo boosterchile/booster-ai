@@ -1,4 +1,10 @@
-import { commonEnvSchema, gcpEnvSchema, parseEnv, redisEnvSchema } from '@booster-ai/config';
+import {
+  almacenEfimeroEnvSchema,
+  commonEnvSchema,
+  gcpEnvSchema,
+  parseEnv,
+  redisEnvSchema,
+} from '@booster-ai/config';
 import { z } from 'zod';
 
 /**
@@ -15,6 +21,7 @@ import { z } from 'zod';
 const whatsAppBotEnvSchema = commonEnvSchema
   .extend(gcpEnvSchema.shape)
   .extend(redisEnvSchema.shape)
+  .extend(almacenEfimeroEnvSchema.shape)
   .extend({
     SERVICE_NAME: z.literal('booster-ai-whatsapp-bot'),
 

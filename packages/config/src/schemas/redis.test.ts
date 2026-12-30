@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { redisEnvSchema } from './redis.js';
+import { almacenEfimeroEnvSchema, redisEnvSchema, resolverAlmacenEfimero } from './redis.js';
 
 describe('redisEnvSchema', () => {
   it('parsea minimal válido y aplica defaults (port=6379, TLS=false)', () => {
@@ -41,5 +41,36 @@ describe('redisEnvSchema', () => {
 
   it('rechaza REDIS_PORT no-positivo', () => {
     expect(() => redisEnvSchema.parse({ REDIS_HOST: 'h', REDIS_PORT: '0' })).toThrow();
+  });
+});
+
+describe('almacén efímero (retiro de Memorystore)', () => {
+  it('REDIS_HOST es opcional', () => {
+    const env = redisEnvSchema.parse({});
+    expect(env.REDIS_HOST).toBeUndefined();
+  });
+
+  it('ALMACEN_EFIMERO acepta redis y postgres, y nada más', () => {
+    expect(almacenEfimeroEnvSchema.parse({ ALMACEN_EFIMERO: 'postgres' }).ALMACEN_EFIMERO).toBe(
+      'postgres',
+    );
+    expect(almacenEfimeroEnvSchema.parse({}).ALMACEN_EFIMERO).toBeUndefined();
+    expect(() => almacenEfimeroEnvSchema.parse({ ALMACEN_EFIMERO: 'memoria' })).toThrow();
+  });
+
+  it('sin valor: redis si hay REDIS_HOST, postgres si no', () => {
+    expect(resolverAlmacenEfimero({ REDIS_HOST: 'h' })).toBe('redis');
+    expect(resolverAlmacenEfimero({})).toBe('postgres');
+  });
+
+  it('el valor explícito manda', () => {
+    expect(resolverAlmacenEfimero({ ALMACEN_EFIMERO: 'postgres', REDIS_HOST: 'h' })).toBe(
+      'postgres',
+    );
+    expect(resolverAlmacenEfimero({ ALMACEN_EFIMERO: 'redis', REDIS_HOST: 'h' })).toBe('redis');
+  });
+
+  it('redis sin REDIS_HOST no arranca', () => {
+    expect(() => resolverAlmacenEfimero({ ALMACEN_EFIMERO: 'redis' })).toThrow(/REDIS_HOST/);
   });
 });

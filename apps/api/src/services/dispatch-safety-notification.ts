@@ -13,8 +13,8 @@
 
 import type { Logger } from '@booster-ai/logger';
 import type { SafetyEvent } from '@booster-ai/shared-schemas';
-import type { Redis } from 'ioredis';
 import type { Db } from '../db/client.js';
+import type { ClienteKv } from './almacen-efimero/tipos.js';
 import type { SafetyRouting } from './route-safety-recipients.js';
 import { safetyEventLabel } from './safety-event-labels.js';
 import type { ChatPushPayload } from './web-push.js';
@@ -38,7 +38,7 @@ function formatHoraLocal(occurredAt: string): string {
 }
 
 export async function dispatchSafetyNotification(opts: {
-  redis: Redis;
+  redis: ClienteKv;
   db: Db;
   logger: Logger;
   event: SafetyEvent;

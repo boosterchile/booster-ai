@@ -33,7 +33,6 @@ import { and, desc, eq, isNull, lt, ne } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
-import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import { ctxDeUserContext, esSoloLectura, veSoloSuViaje } from '../auth/capacidades.js';
 import { asignacionDelViaje } from '../db/asignacion-del-viaje.js';
@@ -41,6 +40,7 @@ import type { Db } from '../db/client.js';
 import { conductorDeAsignacion } from '../db/configuracion-de-asignacion.js';
 import { assignments, chatMessages, trips, users as usersTable } from '../db/schema.js';
 import { zValidator } from '../lib/validation.js';
+import type { ClienteKv } from '../services/almacen-efimero/tipos.js';
 import { createEphemeralChatSubscription, publishChatMessage } from '../services/chat-pubsub.js';
 import { mintStreamTicket } from '../services/sse-ticket.js';
 import { notifyChatMessageViaPush } from '../services/web-push.js';
@@ -131,7 +131,7 @@ export function createChatRoutes(opts: {
    * abrir el stream (realtime degrada a polling). El SSE valida el ticket
    * con el mismo Redis vía el sseTicketStore inyectado en firebaseAuth.
    */
-  redis?: Redis;
+  redis?: ClienteKv;
 }) {
   const app = new Hono();
 

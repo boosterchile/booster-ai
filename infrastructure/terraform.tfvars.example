@@ -64,6 +64,8 @@ cloudsql_high_availability = false
 # Volver a "STANDARD_HA" al firmar B2B con SLA de uptime.
 redis_tier      = "BASIC" # "STANDARD_HA" para HA con failover
 redis_memory_gb = 1
+# "postgres" tras desplegar el código de .specs/retiro-memorystore
+almacen_efimero = "redis"
 
 # =============================================================================
 # ALERTAS + BILLING
