@@ -193,23 +193,6 @@ variable "cloudsql_high_availability" {
 }
 
 # -----------------------------------------------------------------------------
-# Memorystore Redis
-# -----------------------------------------------------------------------------
-variable "redis_tier" {
-  description = "Redis tier: BASIC (single node) o STANDARD_HA (con failover)"
-  type        = string
-  # Pre-comercial: BASIC (cache medido practicamente vacio). STANDARD_HA al
-  # firmar B2B con SLA. Ver .specs/cost-optimization-precomercial.
-  default = "BASIC"
-}
-
-variable "redis_memory_gb" {
-  description = "Memoria Redis en GB"
-  type        = number
-  default     = 1
-}
-
-# -----------------------------------------------------------------------------
 # T3 SEC-001 — Migration ordering gating
 # -----------------------------------------------------------------------------
 # Si true, runMigrations falla → server NO arranca (fail-closed). Si false,

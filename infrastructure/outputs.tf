@@ -35,16 +35,6 @@ output "cloudsql_private_ip" {
   sensitive   = true
 }
 
-output "redis_host" {
-  description = "Host Memorystore Redis"
-  value       = google_redis_instance.main.host
-  sensitive   = true
-}
-
-output "redis_port" {
-  value = google_redis_instance.main.port
-}
-
 output "artifact_registry_url" {
   description = "URL del repo Docker. Base para imágenes: <url>/<service>:<tag>"
   value       = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.containers.repository_id}"

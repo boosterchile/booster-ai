@@ -154,7 +154,7 @@ Inventario exacto de `local.secret_names` (nombres y propósito; sin valores):
 
 - `firebase-admin-key` — JSON del service account Firebase Admin, si hace falta fuera de Cloud Run.
 - `database-url` — versión real en `data.tf`. Sin placeholder.
-- `redis-auth` — `auth_string` de Memorystore; versión real `redis_auth` en `data.tf`. Sin placeholder.
+- `redis-auth` — sin uso desde el retiro de Memorystore (.specs/retiro-memorystore); queda el shell sin versión hasta un PR que lo borre (`security.tf`, protegido).
 
 ### Proveedores de IA y mapas
 

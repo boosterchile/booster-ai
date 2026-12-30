@@ -1,4 +1,5 @@
-# Data layer — Cloud SQL (Postgres), Memorystore (Redis), Firestore, BigQuery.
+# Data layer — Cloud SQL (Postgres), Firestore, BigQuery. Memorystore se retiró
+# el 2026-12 (.specs/retiro-memorystore): su rol lo cumple la tabla almacen_efimero.
 
 # =============================================================================
 # VPC — necesario para peering con Cloud SQL privada
@@ -84,7 +85,7 @@ resource "google_service_networking_connection" "private_vpc" {
   ]
 }
 
-# Serverless VPC Access para que Cloud Run pueda llegar a Cloud SQL privada + Redis.
+# Serverless VPC Access para que Cloud Run pueda llegar a Cloud SQL privada.
 #
 # En retiro (2026-12-29): los 5 servicios de Cloud Run que salían por aquí
 # (api, matching-engine, telemetry-processor, whatsapp-bot, document-service)
@@ -93,7 +94,7 @@ resource "google_service_networking_connection" "private_vpc" {
 # revisión (traffic_managed_externally) y la revisión nueva que crea el apply
 # queda con 0 %; la que sirve sigue usando el connector hasta que el próximo
 # release promueva una revisión con Direct VPC. Recién entonces se borra este
-# recurso, en un PR aparte. Borrarlo antes deja al api sin Cloud SQL ni Redis.
+# recurso, en un PR aparte. Borrarlo antes deja al api sin Cloud SQL.
 # Instance-based sizing (moderno). `throughput` es legacy y conflictúa con `instances`.
 resource "google_vpc_access_connector" "serverless" {
   name          = "booster-serverless-vpc"
@@ -342,53 +343,6 @@ resource "google_secret_manager_secret_version" "database_url" {
       google_sql_user.app.id,
     ]
   }
-}
-
-# =============================================================================
-# MEMORYSTORE REDIS
-# =============================================================================
-
-# Version del secret `redis-auth`: el auth_string de Memorystore. Auto-derivado
-# del recurso (NO un placeholder) — patrón idéntico a `database_url`, evita el
-# modo de falla de INC-2026-06-19 (placeholder que no matchea formato). Mueve el
-# auth_string de un plaintext env var (visible en la config de la revisión Cloud
-# Run) a un secret-mount. El runtime SA ya tiene secretAccessor a nivel proyecto
-# (security.tf:312), así que los 7 services lo leen sin IAM extra.
-resource "google_secret_manager_secret_version" "redis_auth" {
-  secret      = google_secret_manager_secret.secrets["redis-auth"].id
-  secret_data = google_redis_instance.main.auth_string
-}
-
-resource "google_redis_instance" "main" {
-  name           = "booster-ai-redis"
-  project        = google_project.booster_ai.project_id
-  tier           = var.redis_tier
-  memory_size_gb = var.redis_memory_gb
-  region         = var.region
-  redis_version  = "REDIS_7_2"
-
-  authorized_network = google_compute_network.vpc.id
-  connect_mode       = "PRIVATE_SERVICE_ACCESS"
-
-  auth_enabled            = true
-  transit_encryption_mode = "SERVER_AUTHENTICATION"
-
-  maintenance_policy {
-    weekly_maintenance_window {
-      day = "SUNDAY"
-      start_time {
-        hours   = 5
-        minutes = 0
-      }
-    }
-  }
-
-  labels = {
-    env        = var.environment
-    managed_by = "terraform"
-  }
-
-  depends_on = [google_service_networking_connection.private_vpc]
 }
 
 # =============================================================================
