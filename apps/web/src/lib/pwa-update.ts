@@ -1,9 +1,8 @@
 /**
  * La PWA instalada se queda en el bundle viejo: el service worker hace
- * `skipWaiting` + `clients.claim`, y el `registerSW.js` de vite-plugin-pwa
- * (`registerType: 'autoUpdate'`) solo recarga en el evento `activated` de
- * workbox-window. Ese evento no llega si el worker ya activó cuando la
- * página engancha el listener. En iOS la misma sesión puede durar días.
+ * `skipWaiting` + `clients.claim`, y el registro del worker
+ * (`registrar-service-worker.ts`) no recarga la página: solo llama a
+ * `register`. En iOS la misma sesión puede durar días.
  *
  * Acá: al cambiar el controller, `location.reload()` una sola vez por
  * pestaña. La marca en sessionStorage frena el loop si el reload (o un
