@@ -85,6 +85,15 @@ resource "google_service_networking_connection" "private_vpc" {
 }
 
 # Serverless VPC Access para que Cloud Run pueda llegar a Cloud SQL privada + Redis.
+#
+# En retiro (2026-12-29): los 5 servicios de Cloud Run que salían por aquí
+# (api, matching-engine, telemetry-processor, whatsapp-bot, document-service)
+# pasan a Direct VPC egress sobre la subred booster-ai-private (compute.tf).
+# El connector se queda en este paso: el api tiene el tráfico fijado por
+# revisión (traffic_managed_externally) y la revisión nueva que crea el apply
+# queda con 0 %; la que sirve sigue usando el connector hasta que el próximo
+# release promueva una revisión con Direct VPC. Recién entonces se borra este
+# recurso, en un PR aparte. Borrarlo antes deja al api sin Cloud SQL ni Redis.
 # Instance-based sizing (moderno). `throughput` es legacy y conflictúa con `instances`.
 resource "google_vpc_access_connector" "serverless" {
   name          = "booster-serverless-vpc"

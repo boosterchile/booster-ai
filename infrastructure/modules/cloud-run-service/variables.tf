@@ -118,6 +118,24 @@ variable "vpc_connector" {
   default = null
 }
 
+variable "vpc_network" {
+  description = "Red de la VPC para Direct VPC egress. Se usa solo con vpc_subnetwork."
+  type        = string
+  default     = null
+}
+
+variable "vpc_subnetwork" {
+  description = "Subred para Direct VPC egress. Con valor, reemplaza a vpc_connector."
+  type        = string
+  default     = null
+}
+
+variable "vpc_network_tags" {
+  description = "Network tags de las instancias con Direct VPC egress (para reglas de firewall)."
+  type        = list(string)
+  default     = []
+}
+
 variable "vpc_egress" {
   type    = string
   default = "PRIVATE_RANGES_ONLY" # enum API valores: ALL_TRAFFIC | PRIVATE_RANGES_ONLY
