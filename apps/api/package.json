@@ -76,7 +76,7 @@
     "hono": "^4.13.11",
     "import-in-the-middle": "^1.13.0",
     "ioredis": "^5.4.2",
-    "node-forge": "^1.4.2",
+    "node-forge": "^1.6.0",
     "pdf-lib": "^1.17.1",
     "pg": "^8.13.1",
     "pino": "^9.5.0",
