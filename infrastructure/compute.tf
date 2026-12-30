@@ -16,34 +16,13 @@ locals {
     LOG_LEVEL            = "info"
     GOOGLE_CLOUD_PROJECT = var.project_id
     SERVICE_VERSION      = "0.0.0"
-    # Memorystore Redis — compartido entre services para conversation store +
-    # caching de OIDC tokens + rate limiting. Privado por VPC con AUTH +
-    # transit encryption (SERVER_AUTHENTICATION) requeridos.
-    REDIS_HOST = google_redis_instance.main.host
-    REDIS_PORT = tostring(google_redis_instance.main.port)
-    # REDIS_PASSWORD se movió a `common_secrets` (Secret Manager) para no exponer
-    # el auth_string en plaintext en la config de la revisión Cloud Run
-    # (redis-password-to-secret-manager). El valor se auto-deriva del recurso vía la
-    # version `redis_auth` (data.tf, secret_data = google_redis_instance.main.auth_string).
-    # `redis-auth` está EXCLUIDO del for_each de placeholders en security.tf: si no,
-    # coexistiría un ROTATE_ME y el mount version="latest" podría montarlo → Redis AUTH
-    # rota (patrón INC-2026-06-19). Con la exclusión, la única version es la real.
-    REDIS_TLS = "true"
-    # Server CA de Memorystore (SERVER_AUTHENTICATION): cert firmado por CA privada
-    # por-instancia que NO está en el bundle público del sistema. Sin pinnearla,
-    # ioredis falla con UNABLE_TO_VERIFY_LEAF_SIGNATURE (incidente 2026-06-07 tras
-    # el replace de la instancia en ADR-058). Ver packages/config/src/redis-tls.ts.
-    # Se inyectan TODOS los server_ca_certs (no solo [0]) para sobrevivir una
-    # rotación de CA, durante la cual Memorystore expone el saliente + el entrante
-    # a la vez; Node parsea todos los PEM del string.
-    REDIS_CA_CERT = join("\n", google_redis_instance.main.server_ca_certs[*].cert)
+    # Sin Memorystore (.specs/retiro-memorystore, fase 2): el almacén efímero
+    # del api y del bot vive en Cloud SQL (tabla almacen_efimero). Ningún
+    # servicio recibe ya REDIS_*.
   }
 
   common_secrets = {
     DATABASE_URL = google_secret_manager_secret.secrets["database-url"].secret_id
-    # Auth string de Memorystore como secret-mount (antes plaintext env). Valor
-    # auto-derivado vía la version `redis_auth` (secret_data = auth_string).
-    REDIS_PASSWORD = google_secret_manager_secret.secrets["redis-auth"].secret_id
   }
 
   # Content SIDs de templates WhatsApp (validados `^HX` en config.ts). Mapa
@@ -145,9 +124,8 @@ module "service_api" {
   env_vars = merge(local.common_env_vars, {
     SERVICE_NAME        = "booster-ai-api"
     FIREBASE_PROJECT_ID = var.project_id
-    # Backend del almacén efímero (.specs/retiro-memorystore). Solo en el api y
-    # el bot: en common_env_vars rotaría la revisión de telemetry-processor.
-    ALMACEN_EFIMERO = var.almacen_efimero
+    # Almacén efímero en Cloud SQL (.specs/retiro-memorystore).
+    ALMACEN_EFIMERO = "postgres"
     # T10-24 / ADR-012 Capa 2 — observatorio urbano (observatorio.tf).
     BIGQUERY_OBSERVATORY_DATASET = google_bigquery_dataset.observatory.dataset_id
     # .specs/observatorio-por-presentacion §3: el export manda `presentacion`
@@ -641,8 +619,6 @@ module "service_telemetry_processor" {
 
   env_vars = merge(local.common_env_vars, {
     SERVICE_NAME = "booster-ai-telemetry-processor"
-    REDIS_HOST   = google_redis_instance.main.host
-    REDIS_PORT   = tostring(google_redis_instance.main.port)
     # Wave 2 B3 — crash trace persistence
     GCS_CRASH_TRACES_BUCKET          = google_storage_bucket.crash_traces.name
     BIGQUERY_CRASH_DATASET           = google_bigquery_dataset.telemetry.dataset_id
@@ -716,13 +692,10 @@ module "service_notification" {
     TWILIO_FROM_NUMBER = var.twilio_from_number
   })
 
-  # Credenciales Twilio (mismos secrets que api y bot). REDIS_PASSWORD se
-  # mantiene montado: common_env_vars inyecta REDIS_HOST/PORT a todos los
-  # servicios y retirarlo es un cambio aparte.
+  # Credenciales Twilio (mismos secrets que api y bot).
   secrets = {
     TWILIO_ACCOUNT_SID = google_secret_manager_secret.secrets["twilio-account-sid"].secret_id
     TWILIO_AUTH_TOKEN  = google_secret_manager_secret.secrets["twilio-auth-token"].secret_id
-    REDIS_PASSWORD     = google_secret_manager_secret.secrets["redis-auth"].secret_id
   }
 
   public = false
@@ -766,9 +739,9 @@ module "service_whatsapp_bot" {
   # networking.tf).
   env_vars = merge(local.common_env_vars, {
     SERVICE_NAME = "booster-ai-whatsapp-bot"
-    # Almacén del bot (.specs/retiro-memorystore): "postgres" = vía
-    # POST /internal/almacen-bot del api.
-    ALMACEN_EFIMERO = var.almacen_efimero
+    # Almacén del bot vía POST /internal/almacen-bot del api
+    # (.specs/retiro-memorystore).
+    ALMACEN_EFIMERO = "postgres"
     # bot → api vía el LB público (api.boosterchile.com), NO el *.run.app.
     # Cambiado 2026-06-14 (ADR-062): el api pasa a ingress
     # INTERNAL_LOAD_BALANCER, por lo que su *.run.app deja de ser alcanzable
@@ -798,16 +771,12 @@ module "service_whatsapp_bot" {
   secrets = {
     TWILIO_ACCOUNT_SID = google_secret_manager_secret.secrets["twilio-account-sid"].secret_id
     TWILIO_AUTH_TOKEN  = google_secret_manager_secret.secrets["twilio-auth-token"].secret_id
-    # REDIS_PASSWORD → secret redis-auth (Memorystore con AUTH_ENABLED=True). El
-    # bot conecta a Redis (ver vpc_connector abajo); sin este mount un apply
-    # dropea el REDIS_PASSWORD vivo (valor plano) → auth failure en runtime.
-    REDIS_PASSWORD = google_secret_manager_secret.secrets["redis-auth"].secret_id
     # ADR-037: GEMINI_API_KEY eliminada. El bot WhatsApp no usa Gemini en
     # código — era binding huérfano.
   }
 
-  # Necesario para llegar a Redis (172.25.0.4) que vive en VPC privado.
-  # Sin esto, las conexiones a Memorystore Redis fallan con ETIMEDOUT.
+  # Antes, para llegar a Memorystore; hoy el bot solo habla con el api por el
+  # LB público. Se deja: Direct VPC egress no cuesta y sacarlo es otro cambio.
   # Direct VPC egress (sin connector): ver google_vpc_access_connector.serverless en data.tf.
   vpc_network    = google_compute_network.vpc.name
   vpc_subnetwork = google_compute_subnetwork.private.name
