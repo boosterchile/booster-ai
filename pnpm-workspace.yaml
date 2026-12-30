@@ -57,6 +57,11 @@ overrides:
   # vía web → @tanstack/react-router. Quitar cuando router-core traiga
   # seroval >=1.6.11 por su cuenta.
   "seroval@<1.6.11": ">=1.6.11 <2"
+  # 2026-12-29: GHSA-q5xr-2c22-5qfr, GHSA-4f2g-8g52-xpr2 y GHSA-9qhm-wq3j-j774
+  # (high) en node-forge <1.5.0, directo en api, telemetry-tcp-gateway y
+  # certificate-generator, y vía firebase-admin. 1.6.0 suma 3 moderate más.
+  # Quitar cuando firebase-admin traiga node-forge >=1.6.0 por su cuenta.
+  "node-forge@<1.6.0": ">=1.6.0 <2"
 
 onlyBuiltDependencies:
   - "@biomejs/biome"
