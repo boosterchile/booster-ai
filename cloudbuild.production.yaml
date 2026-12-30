@@ -34,37 +34,79 @@
 # tag y digest juntos en todos los pasos.
 steps:
   # =========================================================================
+  # Builder de BuildKit con caché de capas en Artifact Registry
+  # =========================================================================
+  # Antes cada imagen se construía con `docker build --no-cache`: cada release
+  # reinstalaba el monorepo pnpm completo 8 veces. Ahora cada build usa
+  # `buildx` con caché `type=registry` en `cache/<imagen>:buildcache` (mode=max, así
+  # que guarda también las etapas `deps` y `build`, no solo la final). El
+  # driver `docker` por defecto no exporta caché a un registry; por eso se
+  # crea un builder `docker-container`, con la imagen de BuildKit fijada por
+  # digest (OPS-002). HOME (/builder/home) es compartido entre pasos, así que
+  # el builder creado aquí lo ven los 8 builds y el de sourcemaps.
+  #
+  # Qué invalida la caché: el digest de la imagen base (node:24-alpine) se
+  # resuelve en cada build y un cambio la invalida; `COPY . .` invalida la
+  # etapa `build` con cualquier cambio del repo. Lo que se reutiliza es sobre
+  # todo `pnpm install` (etapa `deps`) mientras no cambien el lockfile ni los
+  # package.json copiados. `ignore-error=true`: si exportar la caché falla, el
+  # build sigue (solo pierde la caché para el próximo); sin caché previa
+  # (primer release) `--cache-from` solo avisa y construye de cero.
+  - id: buildx-setup
+    name: gcr.io/cloud-builders/docker@sha256:fbc05705e6f24467e40ae8a4097ab9b8fae1116551f838fa2c55f4367427fc36
+    args:
+      - buildx
+      - create
+      - --name=booster-cache
+      - --driver=docker-container
+      - --driver-opt=image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+      - --bootstrap
+    waitFor: ['-']
+
+  # =========================================================================
   # Build images en paralelo
   # =========================================================================
   - id: build-api
     name: gcr.io/cloud-builders/docker@sha256:fbc05705e6f24467e40ae8a4097ab9b8fae1116551f838fa2c55f4367427fc36
     args:
+      - buildx
       - build
-      - --no-cache
+      - --builder=booster-cache
+      - --load
+      - --cache-from=type=registry,ref=${_REGISTRY}/cache/api:buildcache
+      - --cache-to=type=registry,ref=${_REGISTRY}/cache/api:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
       - --file=apps/api/Dockerfile
       - --tag=${_REGISTRY}/api:${_COMMIT_SHA}
       - --tag=${_REGISTRY}/api:latest
       - .
-    waitFor: ['-']
+    waitFor: [buildx-setup]
 
   - id: build-whatsapp-bot
     name: gcr.io/cloud-builders/docker@sha256:fbc05705e6f24467e40ae8a4097ab9b8fae1116551f838fa2c55f4367427fc36
     args:
+      - buildx
       - build
-      - --no-cache
+      - --builder=booster-cache
+      - --load
+      - --cache-from=type=registry,ref=${_REGISTRY}/cache/whatsapp-bot:buildcache
+      - --cache-to=type=registry,ref=${_REGISTRY}/cache/whatsapp-bot:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
       - --file=apps/whatsapp-bot/Dockerfile
       - --tag=${_REGISTRY}/whatsapp-bot:${_COMMIT_SHA}
       - --tag=${_REGISTRY}/whatsapp-bot:latest
       - .
-    waitFor: ['-']
+    waitFor: [buildx-setup]
 
   # apps/web — PWA Vite. Las VITE_* env vars se inyectan a build-time
   # como --build-arg porque Vite las reemplaza textualmente en el bundle.
   - id: build-web
     name: gcr.io/cloud-builders/docker@sha256:fbc05705e6f24467e40ae8a4097ab9b8fae1116551f838fa2c55f4367427fc36
     args:
+      - buildx
       - build
-      - --no-cache
+      - --builder=booster-cache
+      - --load
+      - --cache-from=type=registry,ref=${_REGISTRY}/cache/web:buildcache
+      - --cache-to=type=registry,ref=${_REGISTRY}/cache/web:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
       - --file=apps/web/Dockerfile
       - --build-arg=VITE_API_URL=${_VITE_API_URL}
       - --build-arg=VITE_FIREBASE_API_KEY=${_VITE_FIREBASE_API_KEY}
@@ -85,7 +127,7 @@ steps:
       - --tag=${_REGISTRY}/web:${_COMMIT_SHA}
       - --tag=${_REGISTRY}/web:latest
       - .
-    waitFor: ['-']
+    waitFor: [buildx-setup]
 
   # ADR-074 — token para subir sourcemaps a Sentry. SOFT-GATED: si el secret
   # `sentry-auth-token` no existe (o el SA no puede leerlo), deja el archivo
@@ -107,8 +149,8 @@ steps:
 
   # ADR-074 — upload de sourcemaps del web a Sentry (org booster-chile,
   # proyecto javascript-react). Los .map viven SOLO en la stage `build` del
-  # Dockerfile (apartados del runtime image); se extraen reusando el layer
-  # cache del build-web. Sin token o sin DSN: skip explícito, exit 0.
+  # Dockerfile (apartados del runtime image); se extraen reusando la caché
+  # de BuildKit que dejó build-web en el builder booster-cache. Sin token o sin DSN: skip explícito, exit 0.
   - id: upload-sourcemaps-web
     name: gcr.io/cloud-builders/docker@sha256:fbc05705e6f24467e40ae8a4097ab9b8fae1116551f838fa2c55f4367427fc36
     entrypoint: bash
@@ -125,7 +167,11 @@ steps:
           exit 0
         fi
         # 420s tope del docker build (máx. observado 389s); 420 + 150 < 600.
-        timeout 420 docker build --file=apps/web/Dockerfile --target=build \
+        # Mismo builder que build-web (buildx-setup): reutiliza su caché local
+        # de BuildKit, y la de Artifact Registry si la local no está.
+        timeout 420 docker buildx build --builder=booster-cache --load \
+          --cache-from=type=registry,ref=${_REGISTRY}/cache/web:buildcache \
+          --file=apps/web/Dockerfile --target=build \
           --build-arg=VITE_API_URL=${_VITE_API_URL} \
           --build-arg=VITE_FIREBASE_API_KEY=${_VITE_FIREBASE_API_KEY} \
           --build-arg=VITE_FIREBASE_AUTH_DOMAIN=${_VITE_FIREBASE_AUTH_DOMAIN} \
@@ -159,8 +205,12 @@ steps:
   - id: build-telemetry-tcp-gateway
     name: gcr.io/cloud-builders/docker@sha256:fbc05705e6f24467e40ae8a4097ab9b8fae1116551f838fa2c55f4367427fc36
     args:
+      - buildx
       - build
-      - --no-cache
+      - --builder=booster-cache
+      - --load
+      - --cache-from=type=registry,ref=${_REGISTRY}/cache/telemetry-tcp-gateway:buildcache
+      - --cache-to=type=registry,ref=${_REGISTRY}/cache/telemetry-tcp-gateway:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
       - --file=apps/telemetry-tcp-gateway/Dockerfile
       - --tag=${_REGISTRY}/telemetry-tcp-gateway:${_COMMIT_SHA}
       - --tag=${_REGISTRY}/telemetry-tcp-gateway:latest
@@ -169,55 +219,71 @@ steps:
       # kubectl set image al SHA real post-deploy.
       - --tag=${_REGISTRY}/telemetry-tcp-gateway:bootstrap
       - .
-    waitFor: ['-']
+    waitFor: [buildx-setup]
 
   # apps/telemetry-processor — consumer Pub/Sub. Cloud Run.
   - id: build-telemetry-processor
     name: gcr.io/cloud-builders/docker@sha256:fbc05705e6f24467e40ae8a4097ab9b8fae1116551f838fa2c55f4367427fc36
     args:
+      - buildx
       - build
-      - --no-cache
+      - --builder=booster-cache
+      - --load
+      - --cache-from=type=registry,ref=${_REGISTRY}/cache/telemetry-processor:buildcache
+      - --cache-to=type=registry,ref=${_REGISTRY}/cache/telemetry-processor:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
       - --file=apps/telemetry-processor/Dockerfile
       - --tag=${_REGISTRY}/telemetry-processor:${_COMMIT_SHA}
       - --tag=${_REGISTRY}/telemetry-processor:latest
       - .
-    waitFor: ['-']
+    waitFor: [buildx-setup]
 
   # apps/document-service — worker TED (consumer Pub/Sub, pull o push según ADR-085). T10-21.
   - id: build-document-service
     name: gcr.io/cloud-builders/docker@sha256:fbc05705e6f24467e40ae8a4097ab9b8fae1116551f838fa2c55f4367427fc36
     args:
+      - buildx
       - build
-      - --no-cache
+      - --builder=booster-cache
+      - --load
+      - --cache-from=type=registry,ref=${_REGISTRY}/cache/document-service:buildcache
+      - --cache-to=type=registry,ref=${_REGISTRY}/cache/document-service:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
       - --file=apps/document-service/Dockerfile
       - --tag=${_REGISTRY}/document-service:${_COMMIT_SHA}
       - --tag=${_REGISTRY}/document-service:latest
       - .
-    waitFor: ['-']
+    waitFor: [buildx-setup]
 
   # apps/notification-service — consumer Pub/Sub pull (canal WhatsApp). T10-21.
   - id: build-notification-service
     name: gcr.io/cloud-builders/docker@sha256:fbc05705e6f24467e40ae8a4097ab9b8fae1116551f838fa2c55f4367427fc36
     args:
+      - buildx
       - build
-      - --no-cache
+      - --builder=booster-cache
+      - --load
+      - --cache-from=type=registry,ref=${_REGISTRY}/cache/notification-service:buildcache
+      - --cache-to=type=registry,ref=${_REGISTRY}/cache/notification-service:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
       - --file=apps/notification-service/Dockerfile
       - --tag=${_REGISTRY}/notification-service:${_COMMIT_SHA}
       - --tag=${_REGISTRY}/notification-service:latest
       - .
-    waitFor: ['-']
+    waitFor: [buildx-setup]
 
   # apps/matching-engine — POST /ranking (cómputo puro). T10-21.
   - id: build-matching-engine
     name: gcr.io/cloud-builders/docker@sha256:fbc05705e6f24467e40ae8a4097ab9b8fae1116551f838fa2c55f4367427fc36
     args:
+      - buildx
       - build
-      - --no-cache
+      - --builder=booster-cache
+      - --load
+      - --cache-from=type=registry,ref=${_REGISTRY}/cache/matching-engine:buildcache
+      - --cache-to=type=registry,ref=${_REGISTRY}/cache/matching-engine:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
       - --file=apps/matching-engine/Dockerfile
       - --tag=${_REGISTRY}/matching-engine:${_COMMIT_SHA}
       - --tag=${_REGISTRY}/matching-engine:latest
       - .
-    waitFor: ['-']
+    waitFor: [buildx-setup]
 
   # =========================================================================
   # Push a Artifact Registry
@@ -1205,7 +1271,7 @@ options:
   # Ver `terraform output cloudbuild_worker_pool_name` post-apply.
   #
   # machineType es ignorado cuando se usa pool.name — los workers del pool
-  # tienen su propio machine_type (e2-standard-2) configurado en
+  # tienen su propio machine_type (e2-highmem-4) configurado en
   # infrastructure/cloudbuild.tf > google_cloudbuild_worker_pool.production.
   pool:
     name: projects/booster-ai-494222/locations/southamerica-west1/workerPools/booster-production-pool
